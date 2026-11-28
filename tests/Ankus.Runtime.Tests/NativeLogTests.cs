@@ -288,7 +288,7 @@ public sealed partial class NativeLogTests
         PgLog.Write(PgLogLevel.Warning, diagnostic);
         Assert.AreSequenceEqual<string?>(
             [message, "detail é", "", "context", "schema", "table", "column", "type", "constraint", "SELECT '🐘'", "source.cs", "Report", "server only", null,
-                "test_extension_domain"],
+                "test_extension_domain", null, null],
             fixture.Fields);
         Assert.AreEqual(50_856_066, fixture.SqlState);
         Assert.AreEqual(7, fixture.Position);

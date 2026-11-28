@@ -53,6 +53,11 @@ public unsafe struct NativeCallError
     internal int _reportLevel;
 
     /// <summary>
+    /// Contains the <c>errno</c> value that the error's <c>%m</c> expanded.
+    /// </summary>
+    internal int _savedErrno;
+
+    /// <summary>
     /// Copies native diagnostics into a managed exception before the native buffer expires.
     /// </summary>
     /// <returns>A managed PostgreSQL exception.</returns>
@@ -81,6 +86,9 @@ public unsafe struct NativeCallError
                 DetailLog = Read(NativeDiagnosticField.DetailLog),
                 Backtrace = Read(NativeDiagnosticField.Backtrace),
                 Domain = Read(NativeDiagnosticField.Domain),
+                MessageId = Read(NativeDiagnosticField.MessageId),
+                ContextDomain = Read(NativeDiagnosticField.ContextDomain),
+                SavedErrno = _savedErrno,
                 Position = _position,
                 InternalPosition = _internalPosition,
                 Line = _line,
@@ -119,6 +127,7 @@ public unsafe struct NativeCallError
         _flags = 0;
         _fields = default;
         _reportLevel = 0;
+        _savedErrno = 0;
     }
 
     /// <summary>

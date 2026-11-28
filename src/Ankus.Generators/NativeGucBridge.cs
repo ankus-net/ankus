@@ -919,9 +919,10 @@ internal static class NativeGucBridge
                 data->message, data->detail, data->hint, data->context,
                 data->schema_name, data->table_name, data->column_name, data->datatype_name,
                 data->constraint_name, data->internalquery, data->filename, data->funcname,
-                data->detail_log, data->backtrace, data->domain
+                data->detail_log, data->backtrace, data->domain, data->message_id, data->context_domain
             };
             error->sqlstate = data->sqlerrcode;
+            error->saved_errno = data->saved_errno;
             error->position = data->cursorpos;
             error->internal_position = data->internalpos;
             error->line = data->lineno;
@@ -1233,6 +1234,18 @@ internal static class NativeGucBridge
                 (level >= ERROR ? MemoryContextStrdup(ErrorContext, data.filename) : data.filename);
             data.funcname = data.funcname == NULL ? "ankus_guc_report" :
                 (level >= ERROR ? MemoryContextStrdup(ErrorContext, data.funcname) : data.funcname);
+            /* A rethrow keeps these pointers as they are, so they need the same lifetime. */
+            data.domain = ankus_guc_error_field(error, ANKUS_ERROR_DOMAIN);
+            data.message_id = ankus_guc_error_field(error, ANKUS_ERROR_MESSAGE_ID);
+            data.context_domain = ankus_guc_error_field(error, ANKUS_ERROR_CONTEXT_DOMAIN);
+            if (level >= ERROR)
+            {
+                data.domain = data.domain == NULL ? NULL : MemoryContextStrdup(ErrorContext, data.domain);
+                data.message_id = data.message_id == NULL ? NULL : MemoryContextStrdup(ErrorContext, data.message_id);
+                data.context_domain = data.context_domain == NULL ? NULL : MemoryContextStrdup(ErrorContext, data.context_domain);
+            }
+
+            data.saved_errno = error->saved_errno;
             data.assoc_context = CurrentMemoryContext;
             if (level == ERROR && (error->flags & ANKUS_ERROR_RETHROW) != 0)
                 ReThrowError(&data);

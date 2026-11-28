@@ -48,6 +48,47 @@ public sealed class PgDiagnosticTests(TestContext context)
     }
 
     /// <summary>
+    /// A rethrown ERROR keeps the fields its report carries but no client sees: the untranslated message, the domain of
+    /// its context lines and the errno its <c>%m</c> expanded, as pgrx's copy of a caught ERROR does. A log hook sees the
+    /// original's message and errno in the rethrow, and the context domain of the SPI context line it was caught with.
+    /// </summary>
+    [TestMethod]
+    public async Task RethrownErrorsKeepTheirReportIdentity()
+    {
+        // Npgsql closes the connection after a class 58 error, such as a missing file's, so the fixture raises 22000.
+        const string sql = "SELECT tests.errno_error()";
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        await using var command = new NpgsqlCommand("SELECT tests.error_identity_arm()", connection);
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = sql;
+        PostgresException original = await Assert.ThrowsExactlyAsync<PostgresException>(() => command.ExecuteNonQueryAsync(token));
+        Assert.AreEqual(PostgresErrorCodes.DataException, original.SqlState);
+        command.CommandText = "SELECT tests.error_identity()";
+        string direct = Assert.IsInstanceOfType<string>(await command.ExecuteScalarAsync(token));
+        // The fixture's text domain is the module's, here PL/pgSQL's, and ENOENT is 2 on Linux, macOS and Windows.
+        Assert.MatchesRegex(@"^errno probe %s: %m\|([a-z]+-\d+)\|\1\|2$", direct);
+        command.CommandText = "SELECT datatype.diagnostic_cache($1)";
+        command.Parameters.AddWithValue(sql);
+        Assert.AreEqual(PostgresErrorCodes.DataException, await command.ExecuteScalarAsync(token));
+        command.Parameters.Clear();
+        command.CommandText = "SELECT tests.error_identity_arm()";
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = "SELECT datatype.diagnostic_rethrow()";
+        PostgresException rethrown = await Assert.ThrowsExactlyAsync<PostgresException>(() => command.ExecuteNonQueryAsync(token));
+        Assert.AreEqual(original.MessageText, rethrown.MessageText);
+        Assert.Contains("SQL statement", rethrown.Where ?? string.Empty);
+        command.CommandText = "SELECT tests.error_identity()";
+        string[] expected = direct.Split('|');
+        string[] actual = Assert.IsInstanceOfType<string>(await command.ExecuteScalarAsync(token)).Split('|');
+        Assert.AreEqual(expected[0], actual[0]);
+        Assert.AreEqual(expected[1], actual[1]);
+        Assert.AreEqual(expected[3], actual[3]);
+        // SPI added its "SQL statement" context line in PostgreSQL's own domain before the error was caught.
+        Assert.MatchesRegex(@"^postgres-\d+$", actual[2]);
+    }
+
+    /// <summary>
     /// A backend ERROR caught in managed code carries a stack trace naming the failing backend call and the catching method.
     /// </summary>
     [TestMethod]

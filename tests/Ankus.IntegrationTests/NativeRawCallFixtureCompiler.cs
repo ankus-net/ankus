@@ -44,6 +44,12 @@ internal static class NativeRawCallFixtureCompiler
         AS '{{ModuleFileName}}', 'ankus_test_pending_error_cleanup' LANGUAGE c STRICT;
         CREATE FUNCTION tests.unmarked_composite(anyelement) RETURNS anyelement
         AS '{{ModuleFileName}}', 'ankus_test_unmarked_composite' LANGUAGE c STRICT;
+        CREATE FUNCTION tests.error_identity_arm() RETURNS void
+        AS '{{ModuleFileName}}', 'ankus_test_error_identity_arm' LANGUAGE c STRICT;
+        CREATE FUNCTION tests.error_identity() RETURNS text
+        AS '{{ModuleFileName}}', 'ankus_test_error_identity' LANGUAGE c STRICT;
+        CREATE FUNCTION tests.errno_error() RETURNS void
+        AS '{{ModuleFileName}}', 'ankus_test_errno_error' LANGUAGE c STRICT;
         """;
 
     /// <summary>

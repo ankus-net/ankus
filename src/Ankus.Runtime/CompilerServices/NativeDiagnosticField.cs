@@ -79,4 +79,14 @@ internal enum NativeDiagnosticField
     /// Contains the message domain recorded by errstart.
     /// </summary>
     Domain,
+
+    /// <summary>
+    /// Contains the untranslated primary message format.
+    /// </summary>
+    MessageId,
+
+    /// <summary>
+    /// Contains the message domain of the context lines.
+    /// </summary>
+    ContextDomain,
 }
