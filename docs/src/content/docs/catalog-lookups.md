@@ -24,8 +24,8 @@ distinct from SQL NULL. OIDs identify objects within a particular catalog;
 the same number can identify different objects in different catalogs. See
 [PostgreSQL's object identifier documentation](https://www.postgresql.org/docs/18/datatype-oid.html).
 
-`PgBuiltInOid` provides typed numeric constants from pgrx's PostgreSQL 13–18
-and 19 beta catalogs. Cast a member to `uint` when an API needs a raw OID:
+`PgBuiltInOid` provides typed numeric constants from pgrx's PostgreSQL 13–19
+catalogs. Cast a member to `uint` when an API needs a raw OID:
 
 ```csharp
 uint integerType = (uint)PgBuiltInOid.Int4Oid; // 23

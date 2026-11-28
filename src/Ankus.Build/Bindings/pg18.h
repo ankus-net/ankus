@@ -9,6 +9,8 @@
 //LICENSE Use of this source code is governed by the MIT license that can be found in the LICENSE file.
 
 #include "postgres.h"
+#include "datatype/timestamp.h"
+#include "common/scram-common.h"
 #include "pg_config.h"
 
 #include "access/amapi.h"
@@ -501,6 +503,7 @@
 #include "utils/datetime.h"
 #include "utils/datum.h"
 #include "utils/elog.h"
+#include "utils/errcodes.h"
 #include "utils/float.h"
 #include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
@@ -527,15 +530,10 @@
 #include "utils/sortsupport.h"
 #include "utils/spccache.h"
 #include "utils/syscache.h"
+#include "utils/timeout.h"
 #include "utils/tuplesort.h"
 #include "utils/tuplestore.h"
 #include "utils/typcache.h"
 #include "utils/varlena.h"
 #include "utils/wait_event.h"
 #include "varatt.h"
-
-#if PG_VERSION_NUM < 140000
-#ifndef WIN32
-#define PGERROR ERROR
-#endif
-#endif

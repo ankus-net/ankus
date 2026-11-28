@@ -3,7 +3,8 @@ using System.Text;
 namespace Ankus.Build;
 
 /// <summary>
-/// Generates the deterministic PostgreSQL header manifest used by pgrx 0.19.3.
+/// Generates the deterministic PostgreSQL header manifest used by pgrx: 0.20.1's for PostgreSQL 15 through 19, and
+/// 0.19.3's for 13 and 14, which pgrx 0.20 dropped.
 /// </summary>
 internal static class NativeBindingHeaderManifest
 {
@@ -47,6 +48,7 @@ internal static class NativeBindingHeaderManifest
         "utils/datetime.h",
         "utils/datum.h",
         "utils/elog.h",
+        "utils/errcodes.h",
         "utils/float.h",
         "utils/fmgroids.h",
         "utils/fmgrprotos.h",
@@ -74,6 +76,7 @@ internal static class NativeBindingHeaderManifest
         "utils/sortsupport.h",
         "utils/spccache.h",
         "utils/syscache.h",
+        "utils/timeout.h",
         "utils/tuplesort.h",
         "utils/tuplestore.h",
         "utils/typcache.h",
@@ -81,6 +84,13 @@ internal static class NativeBindingHeaderManifest
         "utils/wait_event.h",
         "varatt.h",
     ];
+
+    // Files that pgrx 0.20's manifests list and 0.19.3's, which 13 and 14 keep, don't.
+    private static readonly HashSet<string> s_addedFiles = new(StringComparer.Ordinal)
+    {
+        "utils/errcodes.h",
+        "utils/timeout.h",
+    };
 
     private static readonly HashSet<string> s_excludedHeaders = new(StringComparer.Ordinal)
     {
@@ -110,10 +120,17 @@ internal static class NativeBindingHeaderManifest
         "//LICENSE\n" +
         "//LICENSE Use of this source code is governed by the MIT license that can be found in the LICENSE file.\n" +
         "\n" +
-        "#include \"postgres.h\"\n" +
-        "#include \"pg_config.h\"\n\n";
+        "#include \"postgres.h\"\n";
 
-    private const string Suffix =
+    // pgrx 0.20 includes these before pg_config.h.
+    private const string AddedPreludeIncludes =
+        "#include \"datatype/timestamp.h\"\n" +
+        "#include \"common/scram-common.h\"\n";
+
+    private const string ConfigInclude = "#include \"pg_config.h\"\n\n";
+
+    // pgrx 0.19.3 ends with this; 0.20 removed it with PostgreSQL 13.
+    private const string LegacySuffix =
         "\n" +
         "#if PG_VERSION_NUM < 140000\n" +
         "#ifndef WIN32\n" +
@@ -125,9 +142,11 @@ internal static class NativeBindingHeaderManifest
     /// Generates an include manifest from an installed PostgreSQL server-header directory.
     /// </summary>
     /// <param name="serverIncludeDirectory">The directory reported by <c>pg_config --includedir-server</c>.</param>
+    /// <param name="major">The PostgreSQL major, which selects pgrx's rules for it.</param>
     /// <returns>The exact UTF-8 text of the generated header manifest.</returns>
-    internal static string Generate(string serverIncludeDirectory)
+    internal static string Generate(string serverIncludeDirectory, int major)
     {
+        bool legacy = major <= 14;
         ArgumentException.ThrowIfNullOrWhiteSpace(serverIncludeDirectory);
         string root = Path.GetFullPath(serverIncludeDirectory);
         if (!Directory.Exists(root))
@@ -149,7 +168,7 @@ internal static class NativeBindingHeaderManifest
             }
         }
 
-        foreach (string header in s_headerFiles)
+        foreach (string header in s_headerFiles.Where(header => !legacy || !s_addedFiles.Contains(header)))
         {
             string path = Path.Join(root, header.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(path))
@@ -158,13 +177,13 @@ internal static class NativeBindingHeaderManifest
             }
         }
 
-        var manifest = new StringBuilder(Preamble);
+        StringBuilder manifest = new StringBuilder(Preamble).Append(legacy ? string.Empty : AddedPreludeIncludes).Append(ConfigInclude);
         foreach (string header in headers)
         {
             manifest.Append("#include \"").Append(header).Append("\"\n");
         }
 
-        return manifest.Append(Suffix).ToString();
+        return manifest.Append(legacy ? LegacySuffix : string.Empty).ToString();
     }
 
     private static void Add(SortedSet<string> headers, string root, string path)

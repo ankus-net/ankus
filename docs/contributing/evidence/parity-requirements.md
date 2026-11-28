@@ -8,7 +8,8 @@ See [current status](../../../PROGRESS.md) and the [historical evidence](port-hi
 ## Repository-derived parity inventory
 
 Reference: [pgrx](https://github.com/pgcentralfoundation/pgrx), commit `fc91c63ebad11784647b50ee7e265c1fd9c9924f`,
-workspace version `0.19.3`. Paths in this section are relative to that read-only repository.
+workspace version `0.19.3`. Paths in this section are relative to that read-only repository. Native binding
+inputs for PostgreSQL 15 through 19 now come from 0.20.1, commit `357d7580436f0b637d81741aa68fdb1a4c3d394d`.
 The inventory originated with 0.19.2. The complete 0.19.3 release delta below is
 also required, including correctness, safety, maintenance and command changes.
 Updating native inputs does not establish full API-by-API parity.
@@ -33,7 +34,8 @@ PostgreSQL releases (#2420, #2501, #2523, #2498, #2499):
 | 19.0 and the November minors | Development and CI servers move to 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 on every platform; the header manifests are current for all seven. Done on 2026-11-28; full suites pending. |
 | CVE-2026-6460, `33ca1d85` | Typed composite arguments read through `DatumGetHeapTupleHeader` and `heap_deform_tuple`, which check datum versions on fixed releases. A raw `PgDatum` copy of a composite now also gets its header through `DatumGetHeapTupleHeader`, so a datum formed before the minor upgrade is marked and checked rather than re-stamped as current by `toast_flatten_tuple_to_datum`. `CompositeDatumTests` covers a rolled-back `ALTER TYPE` and unmarked datums through both paths. |
 | SQLSTATE 22P07, `3ce5366a` | `PgSqlStates` is generated from `REL_13_23`, `REL_14_25`, `REL_15_20`, `REL_16_16`, `REL_17_12`, `REL_18_7` and `REL_19_0` and includes `DatumVersionMismatch`. Done. |
-| Binding pin, `e0995ebd`, `357d7580` | Open: pin 15–19 to `357d7580` and keep 13–14 on `fc91c63e`; regenerate raw catalogs, OIDs, manifests and attribution; add `utils/timeout.h` (`d8e43231`) and the other new includes; record `DatumGetHeapTupleHeader` and `DatumGetHeapTupleHeaderCopy`, functions from 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 and macros before, in the helper transitions. |
+| Binding pin, `e0995ebd`, `357d7580` | Done: 15–19 read `357d7580` and 13–14 stay on `fc91c63e`; catalogs, OIDs and attribution are regenerated, and the manifests for 15–19 follow 0.20.1's rules, with `utils/timeout.h` (`d8e43231`), `utils/errcodes.h`, `datatype/timestamp.h` and `common/scram-common.h`, and match its bytes. `TimeoutTests` checks `get_timeout_active` under a set and an unset `statement_timeout` on 15–19. The helper transitions record `DatumGetHeapTupleHeader`, `DatumGetHeapTupleHeaderCopy` and `HeapTupleHeaderGetTypMod`, which minor releases turned into functions. |
+| Header derivation under 0.20.1, `4a4a74da`, `0a522c80`, `42f0b2ff` | Open: extension builds derive bindings under 0.19.3's bindgen configuration. Port 0.20.1's for 15–19: bindgen 0.73's bitfield alignment fields and documentation trimming, the removed blocklist entries that bind `MemoryContextSwitchTo`, `GETSTRUCT`, `heap_getattr`, `varsize_any` and the `TransactionIdPrecedes` family, about 650 evaluated macro constants, and the same declarations for assert-enabled and release headers. |
 
 Open ports, smallest first:
 

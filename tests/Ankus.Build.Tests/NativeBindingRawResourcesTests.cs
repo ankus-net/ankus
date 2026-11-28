@@ -18,16 +18,16 @@ public sealed class NativeBindingRawResourcesTests
     [TestMethod]
     [DataRow(13, 8666, 552, 5664, 283, 15)]
     [DataRow(14, 9058, 580, 6353, 305, 16)]
-    [DataRow(15, 9294, 595, 6473, 316, 16)]
-    [DataRow(16, 9622, 615, 6564, 510, 16)]
-    [DataRow(17, 9814, 636, 6691, 567, 16)]
-    [DataRow(18, 10204, 686, 6861, 650, 17)]
-    [DataRow(19, 10424, 750, 6939, 731, 17)]
+    [DataRow(15, 9377, 597, 7141, 349, 16)]
+    [DataRow(16, 9711, 617, 7206, 542, 16)]
+    [DataRow(17, 9882, 638, 7340, 578, 16)]
+    [DataRow(18, 10272, 684, 7518, 661, 17)]
+    [DataRow(19, 10493, 747, 7629, 746, 17)]
     public void PackagedRawDeclarationsRetainVersionedContracts(int major, int functions, int globals, int constants, int shims, int variadics)
     {
         NativeBindingRawCatalog catalog = NativeBindingResources.ReadRawCatalog(major);
         Assert.AreEqual(major, catalog.PostgresMajor);
-        Assert.AreEqual("fc91c63ebad11784647b50ee7e265c1fd9c9924f", catalog.SourceRevision);
+        Assert.AreEqual(NativeBindingCatalogCommand.RevisionFor(major), catalog.SourceRevision);
         Assert.HasCount(functions, catalog.Functions);
         Assert.HasCount(globals, catalog.Globals);
         Assert.HasCount(constants, catalog.ReferenceConstants);

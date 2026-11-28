@@ -13,11 +13,13 @@ try
         throw new InvalidOperationException("Run from the repository root: dotnet run --file eng/Ankus.Oids.cs -- <pgrx-checkout> [--check]");
     }
 
-    const string Revision = "fc91c63ebad11784647b50ee7e265c1fd9c9924f";
+    // pgrx 0.20.1 for 15 through 19; 0.20 dropped 13 and 14, which stay on 0.19.3, as the binding catalogs do.
+    const string Revision = "357d7580436f0b637d81741aa68fdb1a4c3d394d";
+    const string LegacyRevision = "fc91c63ebad11784647b50ee7e265c1fd9c9924f";
     var definitions = new Dictionary<string, (uint Value, List<int> Versions)>(StringComparer.Ordinal);
     for (int major = 13; major <= 19; major++)
     {
-        string source = await ReadCatalog(args[0], Revision, major);
+        string source = await ReadCatalog(args[0], major <= 14 ? LegacyRevision : Revision, major);
         var values = new HashSet<uint>();
         bool inEnum = false;
         foreach (string line in source.Split('\n').Select(static line => line.Trim()))

@@ -18,7 +18,8 @@ public sealed class NativeBindingHeaderManifestTests(TestContext context)
     public void Cleanup() => Directory.Delete(_root, recursive: true);
 
     /// <summary>
-    /// Supported headers are sorted and generated PostgreSQL inputs are excluded exactly.
+    /// Supported headers are sorted and generated PostgreSQL inputs are excluded exactly, under pgrx 0.19.3's rules, which
+    /// PostgreSQL 13 and 14 keep.
     /// </summary>
     [TestMethod]
     public void GenerateSortsSupportedHeadersAndExcludesGeneratedInputs()
@@ -53,7 +54,7 @@ public sealed class NativeBindingHeaderManifestTests(TestContext context)
         Add("varatt.h");
         Add("unsupported/ignored.h");
 
-        string manifest = NativeBindingHeaderManifest.Generate(_root);
+        string manifest = NativeBindingHeaderManifest.Generate(_root, 14);
         const string Expected =
             "//LICENSE Portions Copyright 2019-2021 ZomboDB, LLC.\n" +
             "//LICENSE\n" +
@@ -89,6 +90,45 @@ public sealed class NativeBindingHeaderManifestTests(TestContext context)
     }
 
     /// <summary>
+    /// PostgreSQL 15 through 19 follow pgrx 0.20.1's rules: the date and SCRAM headers come before pg_config.h, the
+    /// SQLSTATE and timeout headers are listed, and no PG13 compatibility suffix follows.
+    /// </summary>
+    [TestMethod]
+    public void GenerateFollowsPgrx020ForLaterMajors()
+    {
+        Add("access/alpha.h");
+        Add("utils/elog.h");
+        Add("utils/errcodes.h");
+        Add("utils/timeout.h");
+        Add("utils/tuplesort.h");
+
+        string manifest = NativeBindingHeaderManifest.Generate(_root, 15);
+        const string Expected =
+            "//LICENSE Portions Copyright 2019-2021 ZomboDB, LLC.\n" +
+            "//LICENSE\n" +
+            "//LICENSE Portions Copyright 2021-2023 Technology Concepts & Design, Inc.\n" +
+            "//LICENSE\n" +
+            "//LICENSE Portions Copyright 2023-2023 PgCentral Foundation, Inc. <contact@pgcentral.org>\n" +
+            "//LICENSE\n" +
+            "//LICENSE All rights reserved.\n" +
+            "//LICENSE\n" +
+            "//LICENSE Use of this source code is governed by the MIT license that can be found in the LICENSE file.\n" +
+            "\n" +
+            "#include \"postgres.h\"\n" +
+            "#include \"datatype/timestamp.h\"\n" +
+            "#include \"common/scram-common.h\"\n" +
+            "#include \"pg_config.h\"\n" +
+            "\n" +
+            "#include \"access/alpha.h\"\n" +
+            "#include \"utils/elog.h\"\n" +
+            "#include \"utils/errcodes.h\"\n" +
+            "#include \"utils/timeout.h\"\n" +
+            "#include \"utils/tuplesort.h\"\n";
+        Assert.AreEqual(Expected, manifest);
+        Assert.DoesNotContain("utils/timeout.h", NativeBindingHeaderManifest.Generate(_root, 14));
+    }
+
+    /// <summary>
     /// Missing server-header roots fail before producing an incomplete manifest.
     /// </summary>
     [TestMethod]
@@ -96,7 +136,7 @@ public sealed class NativeBindingHeaderManifestTests(TestContext context)
     {
         string missing = Path.Join(_root, "missing");
         DirectoryNotFoundException failure = Assert.ThrowsExactly<DirectoryNotFoundException>(() =>
-            NativeBindingHeaderManifest.Generate(missing));
+            NativeBindingHeaderManifest.Generate(missing, 19));
         Assert.Contains(Path.GetFullPath(missing), failure.Message, StringComparison.Ordinal);
     }
 

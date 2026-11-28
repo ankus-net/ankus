@@ -14,15 +14,17 @@ public sealed class NativeBindingHeaderTransitionsTests
     {
         Dictionary<int, NativeBindingRawCatalog> inventories = Enumerable.Range(13, 7)
             .ToDictionary(static major => major, static major => NativeBindingResources.ReadRawCatalog(major));
-        Assert.HasCount(252, NativeBindingHeaderTransitions.All);
-        Assert.HasCount(250, NativeBindingHeaderTransitions.All.Select(static transition => transition.Name).Distinct(StringComparer.Ordinal));
+        Assert.HasCount(254, NativeBindingHeaderTransitions.All);
+        Assert.HasCount(252, NativeBindingHeaderTransitions.All.Select(static transition => transition.Name).Distinct(StringComparer.Ordinal));
         foreach (NativeBindingHeaderTransition transition in NativeBindingHeaderTransitions.All)
         {
             Assert.IsGreaterThanOrEqualTo(13, transition.First, transition.Name);
             Assert.IsLessThanOrEqualTo(19, transition.Last, transition.Name);
             Assert.IsLessThanOrEqualTo(transition.Last, transition.First, transition.Name);
             int[] wrapped = [.. Enumerable.Range(transition.First, transition.Last - transition.First + 1)];
-            Assert.DoesNotContain(major => inventories[major].Functions.ContainsKey(transition.Name), wrapped, transition.Name);
+            // A pinned major declares the function only when its pinned release is one a minor release changed.
+            Assert.DoesNotContain(major => inventories[major].Functions.ContainsKey(transition.Name) &&
+                !DeclaresSince(transition, inventories[major]), wrapped, transition.Name);
             Assert.Contains(major => inventories[major].Functions.ContainsKey(transition.Name), inventories.Keys.Except(wrapped), transition.Name);
         }
 
@@ -33,7 +35,15 @@ public sealed class NativeBindingHeaderTransitionsTests
             HashSet<string> requests = [.. NativeBindingHeaderHelpers.Requests(inventories[major]).Select(static request => request.Name)];
             foreach (NativeBindingHeaderTransition transition in NativeBindingHeaderTransitions.Read(major))
             {
-                Assert.Contains(transition.Name, requests);
+                // A release that declares the function, as a later minor release may, calls it rather than a wrapper.
+                if (inventories[major].Functions.ContainsKey(transition.Name))
+                {
+                    Assert.DoesNotContain(transition.Name, requests);
+                }
+                else
+                {
+                    Assert.Contains(transition.Name, requests);
+                }
             }
         }
     }
@@ -85,4 +95,13 @@ public sealed class NativeBindingHeaderTransitionsTests
 
     private static string Body(string name, int major)
         => NativeBindingHeaderTransitions.Body(NativeBindingHeaderTransitions.Read(major).Single(transition => transition.Name == name));
+
+    // Whether the transition names a minor release of the inventory's major at or before the release it was generated from.
+    private static bool DeclaresSince(NativeBindingHeaderTransition transition, NativeBindingRawCatalog inventory)
+    {
+        string pinned = inventory.ReferenceConstants["PG_VERSION"].Expression.Trim('c', '"');
+        Version release = Version.Parse(pinned.Contains('.', StringComparison.Ordinal) ? pinned : pinned + ".0");
+        return transition.FunctionSince is not null && transition.FunctionSince.Split(", ").Select(Version.Parse)
+            .Any(since => since.Major == release.Major && since <= release);
+    }
 }

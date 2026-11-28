@@ -2287,39 +2287,10 @@
       "IsVariadic": false,
       "Attributes": []
     },
-    "AssertBufferLocksPermitCatalogRead": {
-      "NativeSymbol": "AssertBufferLocksPermitCatalogRead",
-      "Abi": "C-unwind",
-      "Parameters": [],
-      "ReturnType": "()",
-      "IsVariadic": false,
-      "Attributes": []
-    },
     "AssertCouldGetRelation": {
       "NativeSymbol": "AssertCouldGetRelation",
       "Abi": "C-unwind",
       "Parameters": [],
-      "ReturnType": "()",
-      "IsVariadic": false,
-      "Attributes": []
-    },
-    "AssertPendingSyncs_RelationCache": {
-      "NativeSymbol": "AssertPendingSyncs_RelationCache",
-      "Abi": "C-unwind",
-      "Parameters": [],
-      "ReturnType": "()",
-      "IsVariadic": false,
-      "Attributes": []
-    },
-    "AssertTransactionIdInAllowableRange": {
-      "NativeSymbol": "AssertTransactionIdInAllowableRange",
-      "Abi": "C-unwind",
-      "Parameters": [
-        {
-          "Name": "xid",
-          "Representation": "TransactionId"
-        }
-      ],
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
@@ -2805,6 +2776,19 @@
         },
         {
           "Name": "parallel",
+          "Representation": "bool"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "AtEOXact_RI": {
+      "NativeSymbol": "AtEOXact_RI",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "isCommit",
           "Representation": "bool"
         }
       ],
@@ -6231,6 +6215,27 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "CheckAttributeVersions": {
+      "NativeSymbol": "CheckAttributeVersions",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "td",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "relname",
+          "Representation": "*const ::core::ffi::c_char"
+        },
+        {
+          "Name": "elevel",
+          "Representation": "::core::ffi::c_int"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "CheckBufferIsPinnedOnce": {
       "NativeSymbol": "CheckBufferIsPinnedOnce",
       "Abi": "C-unwind",
@@ -6673,6 +6678,27 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "CheckSubscriptionTargetRel": {
+      "NativeSymbol": "CheckSubscriptionTargetRel",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "relid",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "nspname",
+          "Representation": "*const ::core::ffi::c_char"
+        },
+        {
+          "Name": "relname",
+          "Representation": "*const ::core::ffi::c_char"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "CheckTableForSerializableConflictIn": {
       "NativeSymbol": "CheckTableForSerializableConflictIn",
       "Abi": "C-unwind",
@@ -6700,6 +6726,48 @@
         }
       ],
       "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "CheckTypeDependencyInExpr": {
+      "NativeSymbol": "CheckTypeDependencyInExpr",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "expr",
+          "Representation": "*mut Node"
+        },
+        {
+          "Name": "rtable",
+          "Representation": "*mut List"
+        },
+        {
+          "Name": "typeId",
+          "Representation": "Oid"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "CheckTypeDependencyInSingleRelExpr": {
+      "NativeSymbol": "CheckTypeDependencyInSingleRelExpr",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "expr",
+          "Representation": "*mut Node"
+        },
+        {
+          "Name": "relId",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "typeId",
+          "Representation": "Oid"
+        }
+      ],
+      "ReturnType": "bool",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -9579,6 +9647,49 @@
         "#[link_name = \u0022DatumGetGinTernaryValue__pgrx_cshim\u0022]"
       ]
     },
+    "DatumGetHeapTupleHeader": {
+      "NativeSymbol": "DatumGetHeapTupleHeader",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "t",
+          "Representation": "Datum"
+        }
+      ],
+      "ReturnType": "*mut HeapTupleHeaderData",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "DatumGetHeapTupleHeaderCopy": {
+      "NativeSymbol": "DatumGetHeapTupleHeaderCopy",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "t",
+          "Representation": "Datum"
+        }
+      ],
+      "ReturnType": "*mut HeapTupleHeaderData",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "DatumGetHeapTupleHeaderExt": {
+      "NativeSymbol": "DatumGetHeapTupleHeaderExt",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "t",
+          "Representation": "Datum"
+        },
+        {
+          "Name": "was_datum",
+          "Representation": "*mut bool"
+        }
+      ],
+      "ReturnType": "*mut HeapTupleHeaderData",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "DatumGetInt16": {
       "NativeSymbol": "DatumGetInt16__pgrx_cshim",
       "Abi": "C-unwind",
@@ -12169,6 +12280,19 @@
         {
           "Name": "showError",
           "Representation": "bool"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "DropQueryEnvPortals": {
+      "NativeSymbol": "DropQueryEnvPortals",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "queryEnv",
+          "Representation": "*mut QueryEnvironment"
         }
       ],
       "ReturnType": "()",
@@ -14877,6 +15001,19 @@
     },
     "ExecCloseResultRelations": {
       "NativeSymbol": "ExecCloseResultRelations",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "estate",
+          "Representation": "*mut EState"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "ExecCloseTrigTargetRelations": {
+      "NativeSymbol": "ExecCloseTrigTargetRelations",
       "Abi": "C-unwind",
       "Parameters": [
         {
@@ -25749,14 +25886,6 @@
       "IsVariadic": false,
       "Attributes": []
     },
-    "GetLockMethodLocalHash": {
-      "NativeSymbol": "GetLockMethodLocalHash",
-      "Abi": "C-unwind",
-      "Parameters": [],
-      "ReturnType": "*mut HTAB",
-      "IsVariadic": false,
-      "Attributes": []
-    },
     "GetLockNameFromTagType": {
       "NativeSymbol": "GetLockNameFromTagType",
       "Abi": "C-unwind",
@@ -25834,6 +25963,19 @@
       "Abi": "C-unwind",
       "Parameters": [],
       "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "GetMemoryChunkContext": {
+      "NativeSymbol": "GetMemoryChunkContext",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "pointer",
+          "Representation": "*mut ::core::ffi::c_void"
+        }
+      ],
+      "ReturnType": "MemoryContext",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -26010,6 +26152,14 @@
         }
       ],
       "ReturnType": "FullTransactionId",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "GetNextAttributeVersion": {
+      "NativeSymbol": "GetNextAttributeVersion",
+      "Abi": "C-unwind",
+      "Parameters": [],
+      "ReturnType": "XLogRecPtr",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -27765,6 +27915,27 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "HasVersionedAttributes": {
+      "NativeSymbol": "HasVersionedAttributes",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "relation",
+          "Representation": "Relation"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "HaveCompleteError": {
+      "NativeSymbol": "HaveCompleteError",
+      "Abi": "C-unwind",
+      "Parameters": [],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "HaveNFreeProcs": {
       "NativeSymbol": "HaveNFreeProcs",
       "Abi": "C-unwind",
@@ -27933,6 +28104,21 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "HeapTupleHeaderClearDatum": {
+      "NativeSymbol": "HeapTupleHeaderClearDatum__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*mut HeapTupleHeaderData"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderClearDatum__pgrx_cshim\u0022]"
+      ]
+    },
     "HeapTupleHeaderGetCmax": {
       "NativeSymbol": "HeapTupleHeaderGetCmax",
       "Abi": "C-unwind",
@@ -27972,6 +28158,51 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "HeapTupleHeaderGetTypMod": {
+      "NativeSymbol": "HeapTupleHeaderGetTypMod__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*const HeapTupleHeaderData"
+        }
+      ],
+      "ReturnType": "int32",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderGetTypMod__pgrx_cshim\u0022]"
+      ]
+    },
+    "HeapTupleHeaderGetVersion": {
+      "NativeSymbol": "HeapTupleHeaderGetVersion__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*const HeapTupleHeaderData"
+        }
+      ],
+      "ReturnType": "XLogRecPtr",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderGetVersion__pgrx_cshim\u0022]"
+      ]
+    },
+    "HeapTupleHeaderIsDatum": {
+      "NativeSymbol": "HeapTupleHeaderIsDatum__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*const HeapTupleHeaderData"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderIsDatum__pgrx_cshim\u0022]"
+      ]
+    },
     "HeapTupleHeaderIsOnlyLocked": {
       "NativeSymbol": "HeapTupleHeaderIsOnlyLocked",
       "Abi": "C-unwind",
@@ -27984,6 +28215,70 @@
       "ReturnType": "bool",
       "IsVariadic": false,
       "Attributes": []
+    },
+    "HeapTupleHeaderIsVersionedDatum": {
+      "NativeSymbol": "HeapTupleHeaderIsVersionedDatum__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*const HeapTupleHeaderData"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderIsVersionedDatum__pgrx_cshim\u0022]"
+      ]
+    },
+    "HeapTupleHeaderReallyIsDatum": {
+      "NativeSymbol": "HeapTupleHeaderReallyIsDatum__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*const HeapTupleHeaderData"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderReallyIsDatum__pgrx_cshim\u0022]"
+      ]
+    },
+    "HeapTupleHeaderSetDatum": {
+      "NativeSymbol": "HeapTupleHeaderSetDatum__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*mut HeapTupleHeaderData"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderSetDatum__pgrx_cshim\u0022]"
+      ]
+    },
+    "HeapTupleHeaderSetVersion": {
+      "NativeSymbol": "HeapTupleHeaderSetVersion__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "*mut HeapTupleHeaderData"
+        },
+        {
+          "Name": "version",
+          "Representation": "XLogRecPtr"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022HeapTupleHeaderSetVersion__pgrx_cshim\u0022]"
+      ]
     },
     "HeapTupleIsSurelyDead": {
       "NativeSymbol": "HeapTupleIsSurelyDead",
@@ -28960,6 +29255,14 @@
           "Representation": "*const ::core::ffi::c_char"
         }
       ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "InitializeTimeouts": {
+      "NativeSymbol": "InitializeTimeouts",
+      "Abi": "C-unwind",
+      "Parameters": [],
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
@@ -32829,19 +33132,6 @@
       "IsVariadic": false,
       "Attributes": []
     },
-    "MemoryContextCheck": {
-      "NativeSymbol": "MemoryContextCheck",
-      "Abi": "C-unwind",
-      "Parameters": [
-        {
-          "Name": "context",
-          "Representation": "MemoryContext"
-        }
-      ],
-      "ReturnType": "()",
-      "IsVariadic": false,
-      "Attributes": []
-    },
     "MemoryContextDelete": {
       "NativeSymbol": "MemoryContextDelete",
       "Abi": "C-unwind",
@@ -33080,6 +33370,21 @@
       "ReturnType": "*mut ::core::ffi::c_char",
       "IsVariadic": false,
       "Attributes": []
+    },
+    "MemoryContextSwitchTo": {
+      "NativeSymbol": "MemoryContextSwitchTo__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "context",
+          "Representation": "MemoryContext"
+        }
+      ],
+      "ReturnType": "MemoryContext",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022MemoryContextSwitchTo__pgrx_cshim\u0022]"
+      ]
     },
     "MinimumActiveBackends": {
       "NativeSymbol": "MinimumActiveBackends",
@@ -35425,6 +35730,21 @@
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
+    },
+    "PageValidateSpecialPointer": {
+      "NativeSymbol": "PageValidateSpecialPointer__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "page",
+          "Representation": "Page"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022PageValidateSpecialPointer__pgrx_cshim\u0022]"
+      ]
     },
     "PageXLogRecPtrGet": {
       "NativeSymbol": "PageXLogRecPtrGet__pgrx_cshim",
@@ -39048,6 +39368,14 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "RecoverySubtransInitialized": {
+      "NativeSymbol": "RecoverySubtransInitialized",
+      "Abi": "C-unwind",
+      "Parameters": [],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "RefreshMatViewByOid": {
       "NativeSymbol": "RefreshMatViewByOid",
       "Abi": "C-unwind",
@@ -39270,6 +39598,23 @@
         }
       ],
       "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "RegisterTimeout": {
+      "NativeSymbol": "RegisterTimeout",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "handler",
+          "Representation": "timeout_handler_proc"
+        }
+      ],
+      "ReturnType": "TimeoutId::Type",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -39704,6 +40049,39 @@
         {
           "Name": "idxoid",
           "Representation": "Oid"
+        },
+        {
+          "Name": "lockmode",
+          "Representation": "LockTupleMode::Type"
+        },
+        {
+          "Name": "searchslot",
+          "Representation": "*mut TupleTableSlot"
+        },
+        {
+          "Name": "outslot",
+          "Representation": "*mut TupleTableSlot"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "RelationFindReplTupleByIndexExt": {
+      "NativeSymbol": "RelationFindReplTupleByIndexExt",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "rel",
+          "Representation": "Relation"
+        },
+        {
+          "Name": "idxoid",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "skipduplicates",
+          "Representation": "bool"
         },
         {
           "Name": "lockmode",
@@ -41362,6 +41740,10 @@
           "Representation": "TransactionId"
         },
         {
+          "Name": "subxid",
+          "Representation": "TransactionId"
+        },
+        {
           "Name": "lsn",
           "Representation": "XLogRecPtr"
         },
@@ -41442,6 +41824,31 @@
         {
           "Name": "lsn",
           "Representation": "XLogRecPtr"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "ReorderBufferCleanupAbortedTupleCids": {
+      "NativeSymbol": "ReorderBufferCleanupAbortedTupleCids",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "rb",
+          "Representation": "*mut ReorderBuffer"
+        },
+        {
+          "Name": "xid",
+          "Representation": "TransactionId"
+        },
+        {
+          "Name": "nsubxacts",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "subxacts",
+          "Representation": "*mut TransactionId"
         }
       ],
       "ReturnType": "()",
@@ -46140,6 +46547,48 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "SetAttributeVersionInTuple": {
+      "NativeSymbol": "SetAttributeVersionInTuple",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "attrelation",
+          "Representation": "Relation"
+        },
+        {
+          "Name": "tuple",
+          "Representation": "HeapTuple"
+        },
+        {
+          "Name": "version",
+          "Representation": "XLogRecPtr"
+        }
+      ],
+      "ReturnType": "HeapTuple",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "SetAttributeVersions": {
+      "NativeSymbol": "SetAttributeVersions",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "rel",
+          "Representation": "Relation"
+        },
+        {
+          "Name": "fromAttnum",
+          "Representation": "AttrNumber"
+        },
+        {
+          "Name": "version",
+          "Representation": "XLogRecPtr"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "SetAuthenticatedUserId": {
       "NativeSymbol": "SetAuthenticatedUserId",
       "Abi": "C-unwind",
@@ -46435,6 +46884,14 @@
           "Representation": "bool"
         }
       ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "SetRecoverySubtransInitialized": {
+      "NativeSymbol": "SetRecoverySubtransInitialized",
+      "Abi": "C-unwind",
+      "Parameters": [],
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
@@ -47413,23 +47870,6 @@
         {
           "Name": "segno",
           "Representation": "int64"
-        }
-      ],
-      "ReturnType": "()",
-      "IsVariadic": false,
-      "Attributes": []
-    },
-    "SlruPagePrecedesUnitTests": {
-      "NativeSymbol": "SlruPagePrecedesUnitTests",
-      "Abi": "C-unwind",
-      "Parameters": [
-        {
-          "Name": "ctl",
-          "Representation": "SlruCtl"
-        },
-        {
-          "Name": "per_page",
-          "Representation": "::core::ffi::c_int"
         }
       ],
       "ReturnType": "()",
@@ -50447,6 +50887,40 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "TupleDescCopySize": {
+      "NativeSymbol": "TupleDescCopySize",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "src",
+          "Representation": "TupleDesc"
+        }
+      ],
+      "ReturnType": "Size",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "TupleDescCopySized": {
+      "NativeSymbol": "TupleDescCopySized",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "dst",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "dstsize",
+          "Representation": "Size"
+        },
+        {
+          "Name": "src",
+          "Representation": "TupleDesc"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "TupleDescGetAttInMetadata": {
       "NativeSymbol": "TupleDescGetAttInMetadata",
       "Abi": "C-unwind",
@@ -50457,6 +50931,23 @@
         }
       ],
       "ReturnType": "*mut AttInMetadata",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "TupleDescGetAttrVersion": {
+      "NativeSymbol": "TupleDescGetAttrVersion",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tupdesc",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "attnum",
+          "Representation": "AttrNumber"
+        }
+      ],
+      "ReturnType": "XLogRecPtr",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -50474,6 +50965,19 @@
         }
       ],
       "ReturnType": "*mut Node",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "TupleDescGetVersion": {
+      "NativeSymbol": "TupleDescGetVersion",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tupdesc",
+          "Representation": "TupleDesc"
+        }
+      ],
+      "ReturnType": "XLogRecPtr",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -50558,6 +51062,44 @@
         {
           "Name": "collationid",
           "Representation": "Oid"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "TupleDescSetAttrVersion": {
+      "NativeSymbol": "TupleDescSetAttrVersion",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tupdesc",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "attnum",
+          "Representation": "AttrNumber"
+        },
+        {
+          "Name": "version",
+          "Representation": "XLogRecPtr"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "TupleDescSetVersion": {
+      "NativeSymbol": "TupleDescSetVersion",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tupdesc",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "version",
+          "Representation": "XLogRecPtr"
         }
       ],
       "ReturnType": "()",
@@ -51449,6 +51991,35 @@
       "NativeSymbol": "UpdateFullPageWrites",
       "Abi": "C-unwind",
       "Parameters": [],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "UpdateOperatorLinks": {
+      "NativeSymbol": "UpdateOperatorLinks",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "baseId",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "commId",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "negId",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "oprResultId",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "isDelete",
+          "Representation": "bool"
+        }
+      ],
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
@@ -60474,6 +61045,33 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "att_addlength_pointer_overflow": {
+      "NativeSymbol": "att_addlength_pointer_overflow__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "cur_offset",
+          "Representation": "Size"
+        },
+        {
+          "Name": "attlen",
+          "Representation": "int16"
+        },
+        {
+          "Name": "attptr",
+          "Representation": "*const ::core::ffi::c_void"
+        },
+        {
+          "Name": "overflow",
+          "Representation": "*mut bool"
+        }
+      ],
+      "ReturnType": "Size",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022att_addlength_pointer_overflow__pgrx_cshim\u0022]"
+      ]
+    },
     "att_isnull": {
       "NativeSymbol": "att_isnull__pgrx_cshim",
       "Abi": "C-unwind",
@@ -60562,6 +61160,44 @@
         }
       ],
       "ReturnType": "Oid",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "attoptions_get_version": {
+      "NativeSymbol": "attoptions_get_version",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "attoptions",
+          "Representation": "Datum"
+        },
+        {
+          "Name": "isnull",
+          "Representation": "bool"
+        }
+      ],
+      "ReturnType": "XLogRecPtr",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "attoptions_set_version": {
+      "NativeSymbol": "attoptions_set_version",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "attoptions",
+          "Representation": "Datum"
+        },
+        {
+          "Name": "isnull",
+          "Representation": "bool"
+        },
+        {
+          "Name": "version",
+          "Representation": "XLogRecPtr"
+        }
+      ],
+      "ReturnType": "Datum",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -61018,6 +61654,19 @@
     },
     "binary_upgrade_set_next_array_pg_type_oid": {
       "NativeSymbol": "binary_upgrade_set_next_array_pg_type_oid",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "fcinfo",
+          "Representation": "FunctionCallInfo"
+        }
+      ],
+      "ReturnType": "Datum",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "binary_upgrade_set_next_attribute_versions": {
+      "NativeSymbol": "binary_upgrade_set_next_attribute_versions",
       "Abi": "C-unwind",
       "Parameters": [
         {
@@ -67523,25 +68172,6 @@
       "IsVariadic": false,
       "Attributes": []
     },
-    "castNodeImpl": {
-      "NativeSymbol": "castNodeImpl__pgrx_cshim",
-      "Abi": "C-unwind",
-      "Parameters": [
-        {
-          "Name": "type_",
-          "Representation": "NodeTag"
-        },
-        {
-          "Name": "ptr",
-          "Representation": "*mut ::core::ffi::c_void"
-        }
-      ],
-      "ReturnType": "*mut Node",
-      "IsVariadic": false,
-      "Attributes": [
-        "#[link_name = \u0022castNodeImpl__pgrx_cshim\u0022]"
-      ]
-    },
     "changeDependenciesOf": {
       "NativeSymbol": "changeDependenciesOf",
       "Abi": "C-unwind",
@@ -70881,6 +71511,19 @@
     },
     "contain_var_clause": {
       "NativeSymbol": "contain_var_clause",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "node",
+          "Representation": "*mut Node"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "contain_var_or_representative": {
+      "NativeSymbol": "contain_var_or_representative",
       "Abi": "C-unwind",
       "Parameters": [
         {
@@ -76442,10 +77085,57 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "disable_all_timeouts": {
+      "NativeSymbol": "disable_all_timeouts",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "keep_indicators",
+          "Representation": "bool"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "disable_startup_progress_timeout": {
       "NativeSymbol": "disable_startup_progress_timeout",
       "Abi": "C-unwind",
       "Parameters": [],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "disable_timeout": {
+      "NativeSymbol": "disable_timeout",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "keep_indicator",
+          "Representation": "bool"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "disable_timeouts": {
+      "NativeSymbol": "disable_timeouts",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "timeouts",
+          "Representation": "*const DisableTimeoutParams"
+        },
+        {
+          "Name": "count",
+          "Representation": "::core::ffi::c_int"
+        }
+      ],
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
@@ -78866,6 +79556,78 @@
       "NativeSymbol": "enable_startup_progress_timeout",
       "Abi": "C-unwind",
       "Parameters": [],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "enable_timeout_after": {
+      "NativeSymbol": "enable_timeout_after",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "delay_ms",
+          "Representation": "::core::ffi::c_int"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "enable_timeout_at": {
+      "NativeSymbol": "enable_timeout_at",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "fin_time",
+          "Representation": "TimestampTz"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "enable_timeout_every": {
+      "NativeSymbol": "enable_timeout_every",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "fin_time",
+          "Representation": "TimestampTz"
+        },
+        {
+          "Name": "delay_ms",
+          "Representation": "::core::ffi::c_int"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "enable_timeouts": {
+      "NativeSymbol": "enable_timeouts",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "timeouts",
+          "Representation": "*const EnableTimeoutParams"
+        },
+        {
+          "Name": "count",
+          "Representation": "::core::ffi::c_int"
+        }
+      ],
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
@@ -90282,6 +91044,62 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "get_timeout_active": {
+      "NativeSymbol": "get_timeout_active",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "get_timeout_finish_time": {
+      "NativeSymbol": "get_timeout_finish_time",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        }
+      ],
+      "ReturnType": "TimestampTz",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "get_timeout_indicator": {
+      "NativeSymbol": "get_timeout_indicator",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "reset_indicator",
+          "Representation": "bool"
+        }
+      ],
+      "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "get_timeout_start_time": {
+      "NativeSymbol": "get_timeout_start_time",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "id",
+          "Representation": "TimeoutId::Type"
+        }
+      ],
+      "ReturnType": "TimestampTz",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "get_tle_by_resno": {
       "NativeSymbol": "get_tle_by_resno",
       "Abi": "C-unwind",
@@ -90868,6 +91686,19 @@
         }
       ],
       "ReturnType": "EphemeralNamedRelationMetadata",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "get_wrapper_parampathinfo": {
+      "NativeSymbol": "get_wrapper_parampathinfo",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "subpath",
+          "Representation": "*mut Path"
+        }
+      ],
+      "ReturnType": "*mut ParamPathInfo",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -91531,7 +92362,7 @@
           "Representation": "*mut GinState"
         },
         {
-          "Name": "full_clean",
+          "Name": "must_empty_list",
           "Representation": "bool"
         },
         {
@@ -94596,6 +95427,23 @@
         }
       ],
       "ReturnType": "*mut ::core::ffi::c_char",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "has_admin_privs_of_role": {
+      "NativeSymbol": "has_admin_privs_of_role",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "member",
+          "Representation": "Oid"
+        },
+        {
+          "Name": "role",
+          "Representation": "Oid"
+        }
+      ],
+      "ReturnType": "bool",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -97673,6 +98521,31 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "heap_compute_data_size_ext": {
+      "NativeSymbol": "heap_compute_data_size_ext",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tupleDesc",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "values",
+          "Representation": "*const Datum"
+        },
+        {
+          "Name": "isnull",
+          "Representation": "*const bool"
+        },
+        {
+          "Name": "allow_huge",
+          "Representation": "bool"
+        }
+      ],
+      "ReturnType": "Size",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "heap_copy_minimal_tuple": {
       "NativeSymbol": "heap_copy_minimal_tuple",
       "Abi": "C-unwind",
@@ -97892,6 +98765,40 @@
         }
       ],
       "ReturnType": "Oid",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "heap_datum_check": {
+      "NativeSymbol": "heap_datum_check",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "HeapTupleHeader"
+        },
+        {
+          "Name": "tupleDesc",
+          "Representation": "TupleDesc"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "heap_datum_update_type": {
+      "NativeSymbol": "heap_datum_update_type",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "HeapTupleHeader"
+        },
+        {
+          "Name": "tupleDesc",
+          "Representation": "TupleDesc"
+        }
+      ],
+      "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -98301,6 +99208,33 @@
       "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
+    },
+    "heap_getattr": {
+      "NativeSymbol": "heap_getattr__pgrx_cshim",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "HeapTuple"
+        },
+        {
+          "Name": "attnum",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "tupleDesc",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "isnull",
+          "Representation": "*mut bool"
+        }
+      ],
+      "ReturnType": "Datum",
+      "IsVariadic": false,
+      "Attributes": [
+        "#[link_name = \u0022heap_getattr__pgrx_cshim\u0022]"
+      ]
     },
     "heap_getnext": {
       "NativeSymbol": "heap_getnext",
@@ -99144,6 +100078,27 @@
         }
       ],
       "ReturnType": "bool",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "heap_tuple_set_datum": {
+      "NativeSymbol": "heap_tuple_set_datum",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "tup",
+          "Representation": "HeapTupleHeader"
+        },
+        {
+          "Name": "tupleDesc",
+          "Representation": "TupleDesc"
+        },
+        {
+          "Name": "len",
+          "Representation": "uint32"
+        }
+      ],
+      "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -124782,6 +125737,100 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "pg_cryptohash_create": {
+      "NativeSymbol": "pg_cryptohash_create",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "type_",
+          "Representation": "pg_cryptohash_type::Type"
+        }
+      ],
+      "ReturnType": "*mut pg_cryptohash_ctx",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "pg_cryptohash_error": {
+      "NativeSymbol": "pg_cryptohash_error",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "ctx",
+          "Representation": "*mut pg_cryptohash_ctx"
+        }
+      ],
+      "ReturnType": "*const ::core::ffi::c_char",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "pg_cryptohash_final": {
+      "NativeSymbol": "pg_cryptohash_final",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "ctx",
+          "Representation": "*mut pg_cryptohash_ctx"
+        },
+        {
+          "Name": "dest",
+          "Representation": "*mut uint8"
+        },
+        {
+          "Name": "len",
+          "Representation": "usize"
+        }
+      ],
+      "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "pg_cryptohash_free": {
+      "NativeSymbol": "pg_cryptohash_free",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "ctx",
+          "Representation": "*mut pg_cryptohash_ctx"
+        }
+      ],
+      "ReturnType": "()",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "pg_cryptohash_init": {
+      "NativeSymbol": "pg_cryptohash_init",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "ctx",
+          "Representation": "*mut pg_cryptohash_ctx"
+        }
+      ],
+      "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "pg_cryptohash_update": {
+      "NativeSymbol": "pg_cryptohash_update",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "ctx",
+          "Representation": "*mut pg_cryptohash_ctx"
+        },
+        {
+          "Name": "data",
+          "Representation": "*const uint8"
+        },
+        {
+          "Name": "len",
+          "Representation": "usize"
+        }
+      ],
+      "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "pg_current_logfile": {
       "NativeSymbol": "pg_current_logfile",
       "Abi": "C-unwind",
@@ -135086,7 +136135,7 @@
       "ReturnType": "*mut PLpgSQL_function",
       "IsVariadic": false,
       "Attributes": [
-        "#[doc = \u0022 Function declarations\u0022]"
+        "#[doc = \u0022Function declarations\u0022]"
       ]
     },
     "plpgsql_compile_inline": {
@@ -141051,7 +142100,7 @@
           "Representation": "*mut PlannerInfo"
         }
       ],
-      "ReturnType": "()",
+      "ReturnType": "bool",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -142462,20 +143511,16 @@
       "IsVariadic": false,
       "Attributes": []
     },
-    "remove_useless_joins": {
-      "NativeSymbol": "remove_useless_joins",
+    "remove_useless_outer_joins": {
+      "NativeSymbol": "remove_useless_outer_joins",
       "Abi": "C-unwind",
       "Parameters": [
         {
           "Name": "root",
           "Representation": "*mut PlannerInfo"
-        },
-        {
-          "Name": "joinlist",
-          "Representation": "*mut List"
         }
       ],
-      "ReturnType": "*mut List",
+      "ReturnType": "bool",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -143261,6 +144306,14 @@
         }
       ],
       "ReturnType": "!",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "reschedule_timeouts": {
+      "NativeSymbol": "reschedule_timeouts",
+      "Abi": "C-unwind",
+      "Parameters": [],
+      "ReturnType": "()",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -144194,6 +145247,171 @@
         }
       ],
       "ReturnType": "Datum",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "scram_ClientKey": {
+      "NativeSymbol": "scram_ClientKey",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "salted_password",
+          "Representation": "*const uint8"
+        },
+        {
+          "Name": "hash_type",
+          "Representation": "pg_cryptohash_type::Type"
+        },
+        {
+          "Name": "key_length",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "result",
+          "Representation": "*mut uint8"
+        },
+        {
+          "Name": "errstr",
+          "Representation": "*mut *const ::core::ffi::c_char"
+        }
+      ],
+      "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "scram_H": {
+      "NativeSymbol": "scram_H",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "input",
+          "Representation": "*const uint8"
+        },
+        {
+          "Name": "hash_type",
+          "Representation": "pg_cryptohash_type::Type"
+        },
+        {
+          "Name": "key_length",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "result",
+          "Representation": "*mut uint8"
+        },
+        {
+          "Name": "errstr",
+          "Representation": "*mut *const ::core::ffi::c_char"
+        }
+      ],
+      "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "scram_SaltedPassword": {
+      "NativeSymbol": "scram_SaltedPassword",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "password",
+          "Representation": "*const ::core::ffi::c_char"
+        },
+        {
+          "Name": "hash_type",
+          "Representation": "pg_cryptohash_type::Type"
+        },
+        {
+          "Name": "key_length",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "salt",
+          "Representation": "*const ::core::ffi::c_char"
+        },
+        {
+          "Name": "saltlen",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "iterations",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "result",
+          "Representation": "*mut uint8"
+        },
+        {
+          "Name": "errstr",
+          "Representation": "*mut *const ::core::ffi::c_char"
+        }
+      ],
+      "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "scram_ServerKey": {
+      "NativeSymbol": "scram_ServerKey",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "salted_password",
+          "Representation": "*const uint8"
+        },
+        {
+          "Name": "hash_type",
+          "Representation": "pg_cryptohash_type::Type"
+        },
+        {
+          "Name": "key_length",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "result",
+          "Representation": "*mut uint8"
+        },
+        {
+          "Name": "errstr",
+          "Representation": "*mut *const ::core::ffi::c_char"
+        }
+      ],
+      "ReturnType": "::core::ffi::c_int",
+      "IsVariadic": false,
+      "Attributes": []
+    },
+    "scram_build_secret": {
+      "NativeSymbol": "scram_build_secret",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "hash_type",
+          "Representation": "pg_cryptohash_type::Type"
+        },
+        {
+          "Name": "key_length",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "salt",
+          "Representation": "*const ::core::ffi::c_char"
+        },
+        {
+          "Name": "saltlen",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "iterations",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "password",
+          "Representation": "*const ::core::ffi::c_char"
+        },
+        {
+          "Name": "errstr",
+          "Representation": "*mut *const ::core::ffi::c_char"
+        }
+      ],
+      "ReturnType": "*mut ::core::ffi::c_char",
       "IsVariadic": false,
       "Attributes": []
     },
@@ -161487,6 +162705,19 @@
       "IsVariadic": false,
       "Attributes": []
     },
+    "varsize_any": {
+      "NativeSymbol": "varsize_any",
+      "Abi": "C-unwind",
+      "Parameters": [
+        {
+          "Name": "p",
+          "Representation": "*mut ::core::ffi::c_void"
+        }
+      ],
+      "ReturnType": "usize",
+      "IsVariadic": false,
+      "Attributes": []
+    },
     "varstr_cmp": {
       "NativeSymbol": "varstr_cmp",
       "Abi": "C-unwind",
@@ -163860,7 +165091,7 @@
       "Representation": "sig_atomic_t",
       "IsMutable": true,
       "Attributes": [
-        "#[doc = \u0022\\t  System interrupt and critical section handling\\n\\n There are two types of interrupts that a running backend needs to accept\\n without messing up its state: QueryCancel (SIGINT) and ProcDie (SIGTERM).\\n In both cases, we need to be able to clean up the current transaction\\n gracefully, so we can\u0027t respond to the interrupt instantaneously ---\\n there\u0027s no guarantee that internal data structures would be self-consistent\\n if the code is interrupted at an arbitrary instant.  Instead, the signal\\n handlers set flags that are checked periodically during execution.\\n\\n The CHECK_FOR_INTERRUPTS() macro is called at strategically located spots\\n where it is normally safe to accept a cancel or die interrupt.  In some\\n cases, we invoke CHECK_FOR_INTERRUPTS() inside low-level subroutines that\\n might sometimes be called in contexts that do *not* want to allow a cancel\\n or die interrupt.  The HOLD_INTERRUPTS() and RESUME_INTERRUPTS() macros\\n allow code to ensure that no cancel or die interrupt will be accepted,\\n even if CHECK_FOR_INTERRUPTS() gets called in a subroutine.  The interrupt\\n will be held off until CHECK_FOR_INTERRUPTS() is done outside any\\n HOLD_INTERRUPTS() ... RESUME_INTERRUPTS() section.\\n\\n There is also a mechanism to prevent query cancel interrupts, while still\\n allowing die interrupts: HOLD_CANCEL_INTERRUPTS() and\\n RESUME_CANCEL_INTERRUPTS().\\n\\n Note that ProcessInterrupts() has also acquired a number of tasks that\\n do not necessarily cause a query-cancel-or-die response.  Hence, it\u0027s\\n possible that it will just clear InterruptPending and return.\\n\\n INTERRUPTS_PENDING_CONDITION() can be checked to see whether an\\n interrupt needs to be serviced, without trying to do so immediately.\\n Some callers are also interested in INTERRUPTS_CAN_BE_PROCESSED(),\\n which tells whether ProcessInterrupts is sure to clear the interrupt.\\n\\n Special mechanisms are used to let an interrupt be accepted when we are\\n waiting for a lock or when we are waiting for command input (but, of\\n course, only if the interrupt holdoff counter is zero).  See the\\n related code for details.\\n\\n A lost connection is handled similarly, although the loss of connection\\n does not raise a signal, but is detected when we fail to write to the\\n socket. If there was a signal for a broken connection, we could make use of\\n it by setting ClientConnectionLost in the signal handler.\\n\\n A related, but conceptually distinct, mechanism is the \\\u0022critical section\\\u0022\\n mechanism.  A critical section not only holds off cancel/die interrupts,\\n but causes any ereport(ERROR) or ereport(FATAL) to become ereport(PANIC)\\n --- that is, a system-wide reset is forced.  Needless to say, only really\\n *critical* code should be marked as a critical section!\\tCurrently, this\\n mechanism is only used for XLOG-related code.\\n\u0022]"
+        "#[doc = \u0022System interrupt and critical section handling\\n\\nThere are two types of interrupts that a running backend needs to accept\\nwithout messing up its state: QueryCancel (SIGINT) and ProcDie (SIGTERM).\\nIn both cases, we need to be able to clean up the current transaction\\ngracefully, so we can\u0027t respond to the interrupt instantaneously ---\\nthere\u0027s no guarantee that internal data structures would be self-consistent\\nif the code is interrupted at an arbitrary instant.  Instead, the signal\\nhandlers set flags that are checked periodically during execution.\\n\\nThe CHECK_FOR_INTERRUPTS() macro is called at strategically located spots\\nwhere it is normally safe to accept a cancel or die interrupt.  In some\\ncases, we invoke CHECK_FOR_INTERRUPTS() inside low-level subroutines that\\nmight sometimes be called in contexts that do *not* want to allow a cancel\\nor die interrupt.  The HOLD_INTERRUPTS() and RESUME_INTERRUPTS() macros\\nallow code to ensure that no cancel or die interrupt will be accepted,\\neven if CHECK_FOR_INTERRUPTS() gets called in a subroutine.  The interrupt\\nwill be held off until CHECK_FOR_INTERRUPTS() is done outside any\\nHOLD_INTERRUPTS() ... RESUME_INTERRUPTS() section.\\n\\nThere is also a mechanism to prevent query cancel interrupts, while still\\nallowing die interrupts: HOLD_CANCEL_INTERRUPTS() and\\nRESUME_CANCEL_INTERRUPTS().\\n\\nNote that ProcessInterrupts() has also acquired a number of tasks that\\ndo not necessarily cause a query-cancel-or-die response.  Hence, it\u0027s\\npossible that it will just clear InterruptPending and return.\\n\\nINTERRUPTS_PENDING_CONDITION() can be checked to see whether an\\ninterrupt needs to be serviced, without trying to do so immediately.\\nSome callers are also interested in INTERRUPTS_CAN_BE_PROCESSED(),\\nwhich tells whether ProcessInterrupts is sure to clear the interrupt.\\n\\nSpecial mechanisms are used to let an interrupt be accepted when we are\\nwaiting for a lock or when we are waiting for command input (but, of\\ncourse, only if the interrupt holdoff counter is zero).  See the\\nrelated code for details.\\n\\nA lost connection is handled similarly, although the loss of connection\\ndoes not raise a signal, but is detected when we fail to write to the\\nsocket. If there was a signal for a broken connection, we could make use of\\nit by setting ClientConnectionLost in the signal handler.\\n\\nA related, but conceptually distinct, mechanism is the \\\u0022critical section\\\u0022\\nmechanism.  A critical section not only holds off cancel/die interrupts,\\nbut causes any ereport(ERROR) or ereport(FATAL) to become ereport(PANIC)\\n--- that is, a system-wide reset is forced.  Needless to say, only really\\n*critical* code should be marked as a critical section!\\tCurrently, this\\nmechanism is only used for XLOG-related code.\u0022]"
       ]
     },
     "IntervalStyle": {
@@ -164408,7 +165639,7 @@
       "Representation": "pid_t",
       "IsMutable": true,
       "Attributes": [
-        "#[doc = \u0022\\t  globals.h --\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t *\u0022]"
+        "#[doc = \u0022globals.h --\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t\\t *\u0022]"
       ]
     },
     "PreAuthDelay": {
@@ -165195,6 +166426,13 @@
       "IsMutable": true,
       "Attributes": []
     },
+    "binary_upgrade_next_attribute_versions": {
+      "NativeSymbol": "binary_upgrade_next_attribute_versions",
+      "Abi": "C-unwind",
+      "Representation": "*mut BinaryUpgradeAttributeVersions",
+      "IsMutable": true,
+      "Attributes": []
+    },
     "binary_upgrade_next_heap_pg_class_oid": {
       "NativeSymbol": "binary_upgrade_next_heap_pg_class_oid",
       "Abi": "C-unwind",
@@ -165379,6 +166617,13 @@
     },
     "commit_timestamp_buffers": {
       "NativeSymbol": "commit_timestamp_buffers",
+      "Abi": "C-unwind",
+      "Representation": "::core::ffi::c_int",
+      "IsMutable": true,
+      "Attributes": []
+    },
+    "composite_type_mismatch": {
+      "NativeSymbol": "composite_type_mismatch",
       "Abi": "C-unwind",
       "Representation": "::core::ffi::c_int",
       "IsMutable": true,
@@ -167705,6 +168950,14 @@
       "Representation": "Oid",
       "Expression": "Oid(1033)"
     },
+    "ACLITEM_ALL_GOPTION_BITS": {
+      "Representation": "usize",
+      "Expression": "18446744069414584320"
+    },
+    "ACLITEM_ALL_PRIV_BITS": {
+      "Representation": "usize",
+      "Expression": "4294967295"
+    },
     "ACL_ALL_RIGHTS_COLUMN": {
       "Representation": "u32",
       "Expression": "39"
@@ -168009,6 +169262,10 @@
       "Representation": "u32",
       "Expression": "0"
     },
+    "ALLOCSET_DEFAULT_SIZES": {
+      "Representation": "i32",
+      "Expression": "8388608"
+    },
     "ALLOCSET_SEPARATE_THRESHOLD": {
       "Representation": "u32",
       "Expression": "8192"
@@ -168024,6 +169281,18 @@
     "ALLOCSET_SMALL_MINSIZE": {
       "Representation": "u32",
       "Expression": "0"
+    },
+    "ALLOCSET_SMALL_SIZES": {
+      "Representation": "i32",
+      "Expression": "8192"
+    },
+    "ALLOCSET_START_SMALL_SIZES": {
+      "Representation": "i32",
+      "Expression": "8388608"
+    },
+    "ALL_SET": {
+      "Representation": "u32",
+      "Expression": "4294967295"
     },
     "AM": {
       "Representation": "u32",
@@ -168113,6 +169382,10 @@
       "Representation": "u32",
       "Expression": "1072"
     },
+    "ATTRIBUTE_FIXED_PART_SIZE": {
+      "Representation": "usize",
+      "Expression": "104"
+    },
     "ATTRIBUTE_GENERATED_STORED": {
       "Representation": "u8",
       "Expression": "115u8"
@@ -168124,6 +169397,10 @@
     "ATTRIBUTE_IDENTITY_BY_DEFAULT": {
       "Representation": "u8",
       "Expression": "100u8"
+    },
+    "ATTRIBUTE_VERSION_ATTOPTION": {
+      "Representation": "\u0026::core::ffi::CStr",
+      "Expression": "c\u0022pg_attver\u0022"
     },
     "ATTSTATSSLOT_NUMBERS": {
       "Representation": "u32",
@@ -170717,6 +171994,10 @@
       "Representation": "u32",
       "Expression": "2694"
     },
+    "BACKEND_NUM_TYPES": {
+      "Representation": "i32",
+      "Expression": "16"
+    },
     "BACKUP_LABEL_FILE": {
       "Representation": "\u0026::core::ffi::CStr",
       "Expression": "c\u0022backup_label\u0022"
@@ -171161,6 +172442,10 @@
       "Representation": "u32",
       "Expression": "2"
     },
+    "BUFFERDESC_PAD_TO_SIZE": {
+      "Representation": "i32",
+      "Expression": "64"
+    },
     "BUFFER_LOCK_EXCLUSIVE": {
       "Representation": "u32",
       "Expression": "2"
@@ -171176,6 +172461,10 @@
     "BUFFER_MAPPING_LWLOCK_OFFSET": {
       "Representation": "u32",
       "Expression": "53"
+    },
+    "BUFFER_PAGE_DATA_OFFSET": {
+      "Representation": "usize",
+      "Expression": "8"
     },
     "BUF_FLAG_MASK": {
       "Representation": "u32",
@@ -171225,6 +172514,10 @@
       "Representation": "u32",
       "Expression": "85"
     },
+    "BootstrapTransactionId": {
+      "Representation": "u32",
+      "Expression": "1"
+    },
     "BpcharEqualOperator": {
       "Representation": "u32",
       "Expression": "1054"
@@ -171268,6 +172561,14 @@
     "CACHEDPLAN_MAGIC": {
       "Representation": "u32",
       "Expression": "953717834"
+    },
+    "CANCEL_REQUEST_CODE": {
+      "Representation": "i32",
+      "Expression": "80877102"
+    },
+    "CASHOID": {
+      "Representation": "i32",
+      "Expression": "790"
     },
     "CATALOG_VERSION_NO": {
       "Representation": "u32",
@@ -171360,6 +172661,10 @@
     "CIRCLEOID": {
       "Representation": "Oid",
       "Expression": "Oid(718)"
+    },
+    "CLASS_TUPLE_SIZE": {
+      "Representation": "usize",
+      "Expression": "140"
     },
     "CLOG_TRUNCATE": {
       "Representation": "u32",
@@ -171533,6 +172838,10 @@
       "Representation": "u32",
       "Expression": "4"
     },
+    "CV_MINIMAL_SIZE": {
+      "Representation": "i32",
+      "Expression": "16"
+    },
     "C_COLLATION_OID": {
       "Representation": "Oid",
       "Expression": "Oid(950)"
@@ -171625,6 +172934,10 @@
       "Representation": "\u0026::core::ffi::CStr",
       "Expression": "c\u0022ago\u0022"
     },
+    "DATAHDRSIZE": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
     "DATCONNLIMIT_INVALID_DB": {
       "Representation": "i32",
       "Expression": "-2"
@@ -171672,6 +172985,14 @@
     "DATETIME_MIN_JULIAN": {
       "Representation": "u32",
       "Expression": "0"
+    },
+    "DATEVAL_NOBEGIN": {
+      "Representation": "i32",
+      "Expression": "-2147483648"
+    },
+    "DATEVAL_NOEND": {
+      "Representation": "i32",
+      "Expression": "2147483647"
     },
     "DATE_BTREE_OPS_OID": {
       "Representation": "Oid",
@@ -171841,6 +173162,10 @@
       "Representation": "f64",
       "Expression": "0.3333333333333333"
     },
+    "DEFAULT_IO_COMBINE_LIMIT": {
+      "Representation": "i32",
+      "Expression": "16"
+    },
     "DEFAULT_LOCKMETHOD": {
       "Representation": "u32",
       "Expression": "1"
@@ -171905,6 +173230,10 @@
       "Representation": "f64",
       "Expression": "1.0"
     },
+    "DEFAULT_SHARED_MEMORY_TYPE": {
+      "Representation": "i32",
+      "Expression": "2"
+    },
     "DEFAULT_SPINS_PER_DELAY": {
       "Representation": "u32",
       "Expression": "100"
@@ -171923,6 +173252,10 @@
     },
     "DEFAULT_UPDATE_PROCESS_TITLE": {
       "Representation": "u32",
+      "Expression": "1"
+    },
+    "DEFAULT_WAL_SYNC_METHOD": {
+      "Representation": "i32",
       "Expression": "1"
     },
     "DEFAULT_WAL_WRITER_FLUSH_AFTER": {
@@ -172005,6 +173338,22 @@
       "Representation": "u32",
       "Expression": "4"
     },
+    "DSA_DEFAULT_INIT_SEGMENT_SIZE": {
+      "Representation": "usize",
+      "Expression": "1048576"
+    },
+    "DSA_HANDLE_INVALID": {
+      "Representation": "u32",
+      "Expression": "0"
+    },
+    "DSA_MAX_SEGMENT_SIZE": {
+      "Representation": "usize",
+      "Expression": "1099511627776"
+    },
+    "DSA_MIN_SEGMENT_SIZE": {
+      "Representation": "usize",
+      "Expression": "262144"
+    },
     "DSA_OFFSET_WIDTH": {
       "Representation": "u32",
       "Expression": "40"
@@ -172017,9 +173366,17 @@
       "Representation": "\u0026::core::ffi::CStr",
       "Expression": "c\u0022second\u0022"
     },
+    "DSHASH_HANDLE_INVALID": {
+      "Representation": "usize",
+      "Expression": "0"
+    },
     "DSM_CREATE_NULL_IF_MAXSEGMENTS": {
       "Representation": "u32",
       "Expression": "1"
+    },
+    "DSM_HANDLE_INVALID": {
+      "Representation": "u32",
+      "Expression": "0"
     },
     "DSM_IMPL_MMAP": {
       "Representation": "u32",
@@ -172073,6 +173430,10 @@
       "Representation": "u32",
       "Expression": "5"
     },
+    "DTK_ALL_SECS_M": {
+      "Representation": "i32",
+      "Expression": "28672"
+    },
     "DTK_CENTURY": {
       "Representation": "u32",
       "Expression": "27"
@@ -172080,6 +173441,10 @@
     "DTK_DATE": {
       "Representation": "u32",
       "Expression": "2"
+    },
+    "DTK_DATE_M": {
+      "Representation": "i32",
+      "Expression": "14"
     },
     "DTK_DAY": {
       "Representation": "u32",
@@ -172177,6 +173542,10 @@
       "Representation": "u32",
       "Expression": "3"
     },
+    "DTK_TIME_M": {
+      "Representation": "i32",
+      "Expression": "31744"
+    },
     "DTK_TODAY": {
       "Representation": "u32",
       "Expression": "14"
@@ -172220,6 +173589,14 @@
     "DTZMOD": {
       "Representation": "u32",
       "Expression": "28"
+    },
+    "DT_NOBEGIN": {
+      "Representation": "i64",
+      "Expression": "-9223372036854775808"
+    },
+    "DT_NOEND": {
+      "Representation": "i64",
+      "Expression": "9223372036854775807"
     },
     "DWEEK": {
       "Representation": "\u0026::core::ffi::CStr",
@@ -172313,6 +173690,10 @@
       "Representation": "u32",
       "Expression": "1"
     },
+    "END_TIMESTAMP": {
+      "Representation": "i64",
+      "Expression": "9223371331200000000"
+    },
     "EOH_HEADER_MAGIC": {
       "Representation": "i32",
       "Expression": "-1"
@@ -172320,6 +173701,1078 @@
     "EPOCH": {
       "Representation": "\u0026::core::ffi::CStr",
       "Expression": "c\u0022epoch\u0022"
+    },
+    "ERRCODE_ACTIVE_SQL_TRANSACTION": {
+      "Representation": "i32",
+      "Expression": "16777538"
+    },
+    "ERRCODE_ADMIN_SHUTDOWN": {
+      "Representation": "i32",
+      "Expression": "16908741"
+    },
+    "ERRCODE_AMBIGUOUS_ALIAS": {
+      "Representation": "i32",
+      "Expression": "151126148"
+    },
+    "ERRCODE_AMBIGUOUS_COLUMN": {
+      "Representation": "i32",
+      "Expression": "33583236"
+    },
+    "ERRCODE_AMBIGUOUS_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "84439172"
+    },
+    "ERRCODE_AMBIGUOUS_PARAMETER": {
+      "Representation": "i32",
+      "Expression": "134348932"
+    },
+    "ERRCODE_ARRAY_ELEMENT_ERROR": {
+      "Representation": "i32",
+      "Expression": "352845954"
+    },
+    "ERRCODE_ARRAY_SUBSCRIPT_ERROR": {
+      "Representation": "i32",
+      "Expression": "352845954"
+    },
+    "ERRCODE_ASSERT_FAILURE": {
+      "Representation": "i32",
+      "Expression": "67108896"
+    },
+    "ERRCODE_BAD_COPY_FILE_FORMAT": {
+      "Representation": "i32",
+      "Expression": "67240066"
+    },
+    "ERRCODE_BRANCH_TRANSACTION_ALREADY_ACTIVE": {
+      "Representation": "i32",
+      "Expression": "33554754"
+    },
+    "ERRCODE_CANNOT_COERCE": {
+      "Representation": "i32",
+      "Expression": "101744772"
+    },
+    "ERRCODE_CANNOT_CONNECT_NOW": {
+      "Representation": "i32",
+      "Expression": "50463173"
+    },
+    "ERRCODE_CANT_CHANGE_RUNTIME_PARAM": {
+      "Representation": "i32",
+      "Expression": "33685829"
+    },
+    "ERRCODE_CARDINALITY_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "66"
+    },
+    "ERRCODE_CASE_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "2"
+    },
+    "ERRCODE_CHARACTER_NOT_IN_REPERTOIRE": {
+      "Representation": "i32",
+      "Expression": "17301634"
+    },
+    "ERRCODE_CHECK_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "67391682"
+    },
+    "ERRCODE_COLLATION_MISMATCH": {
+      "Representation": "i32",
+      "Expression": "17432708"
+    },
+    "ERRCODE_CONFIGURATION_LIMIT_EXCEEDED": {
+      "Representation": "i32",
+      "Expression": "16581"
+    },
+    "ERRCODE_CONFIG_FILE_ERROR": {
+      "Representation": "i32",
+      "Expression": "22"
+    },
+    "ERRCODE_CONNECTION_DOES_NOT_EXIST": {
+      "Representation": "i32",
+      "Expression": "50332160"
+    },
+    "ERRCODE_CONNECTION_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "512"
+    },
+    "ERRCODE_CONNECTION_FAILURE": {
+      "Representation": "i32",
+      "Expression": "100663808"
+    },
+    "ERRCODE_CRASH_SHUTDOWN": {
+      "Representation": "i32",
+      "Expression": "33685957"
+    },
+    "ERRCODE_DATABASE_DROPPED": {
+      "Representation": "i32",
+      "Expression": "67240389"
+    },
+    "ERRCODE_DATATYPE_MISMATCH": {
+      "Representation": "i32",
+      "Expression": "67141764"
+    },
+    "ERRCODE_DATA_CORRUPTED": {
+      "Representation": "i32",
+      "Expression": "16779816"
+    },
+    "ERRCODE_DATA_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "130"
+    },
+    "ERRCODE_DATETIME_FIELD_OVERFLOW": {
+      "Representation": "i32",
+      "Expression": "134217858"
+    },
+    "ERRCODE_DATETIME_VALUE_OUT_OF_RANGE": {
+      "Representation": "i32",
+      "Expression": "134217858"
+    },
+    "ERRCODE_DATUM_VERSION_MISMATCH": {
+      "Representation": "i32",
+      "Expression": "117571714"
+    },
+    "ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST": {
+      "Representation": "i32",
+      "Expression": "16909442"
+    },
+    "ERRCODE_DEPENDENT_PRIVILEGE_DESCRIPTORS_STILL_EXIST": {
+      "Representation": "i32",
+      "Expression": "1154"
+    },
+    "ERRCODE_DIAGNOSTICS_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "2688"
+    },
+    "ERRCODE_DISK_FULL": {
+      "Representation": "i32",
+      "Expression": "4293"
+    },
+    "ERRCODE_DIVISION_BY_ZERO": {
+      "Representation": "i32",
+      "Expression": "33816706"
+    },
+    "ERRCODE_DUPLICATE_ALIAS": {
+      "Representation": "i32",
+      "Expression": "33845380"
+    },
+    "ERRCODE_DUPLICATE_COLUMN": {
+      "Representation": "i32",
+      "Expression": "16806020"
+    },
+    "ERRCODE_DUPLICATE_CURSOR": {
+      "Representation": "i32",
+      "Expression": "50462852"
+    },
+    "ERRCODE_DUPLICATE_DATABASE": {
+      "Representation": "i32",
+      "Expression": "67240068"
+    },
+    "ERRCODE_DUPLICATE_FILE": {
+      "Representation": "i32",
+      "Expression": "33686021"
+    },
+    "ERRCODE_DUPLICATE_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "50884740"
+    },
+    "ERRCODE_DUPLICATE_JSON_OBJECT_KEY_VALUE": {
+      "Representation": "i32",
+      "Expression": "786562"
+    },
+    "ERRCODE_DUPLICATE_OBJECT": {
+      "Representation": "i32",
+      "Expression": "290948"
+    },
+    "ERRCODE_DUPLICATE_PSTATEMENT": {
+      "Representation": "i32",
+      "Expression": "84017284"
+    },
+    "ERRCODE_DUPLICATE_SCHEMA": {
+      "Representation": "i32",
+      "Expression": "100794500"
+    },
+    "ERRCODE_DUPLICATE_TABLE": {
+      "Representation": "i32",
+      "Expression": "117571716"
+    },
+    "ERRCODE_ERROR_IN_ASSIGNMENT": {
+      "Representation": "i32",
+      "Expression": "83886210"
+    },
+    "ERRCODE_ESCAPE_CHARACTER_CONFLICT": {
+      "Representation": "i32",
+      "Expression": "301990018"
+    },
+    "ERRCODE_EXCLUSION_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "16908482"
+    },
+    "ERRCODE_EXTERNAL_ROUTINE_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "515"
+    },
+    "ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "579"
+    },
+    "ERRCODE_E_R_E_CONTAINING_SQL_NOT_PERMITTED": {
+      "Representation": "i32",
+      "Expression": "16777731"
+    },
+    "ERRCODE_E_R_E_MODIFYING_SQL_DATA_NOT_PERMITTED": {
+      "Representation": "i32",
+      "Expression": "33554947"
+    },
+    "ERRCODE_E_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED": {
+      "Representation": "i32",
+      "Expression": "50332163"
+    },
+    "ERRCODE_E_R_E_READING_SQL_DATA_NOT_PERMITTED": {
+      "Representation": "i32",
+      "Expression": "67109379"
+    },
+    "ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED": {
+      "Representation": "i32",
+      "Expression": "50463299"
+    },
+    "ERRCODE_E_R_I_E_INVALID_SQLSTATE_RETURNED": {
+      "Representation": "i32",
+      "Expression": "16777795"
+    },
+    "ERRCODE_E_R_I_E_NULL_VALUE_NOT_ALLOWED": {
+      "Representation": "i32",
+      "Expression": "67109443"
+    },
+    "ERRCODE_E_R_I_E_SRF_PROTOCOL_VIOLATED": {
+      "Representation": "i32",
+      "Expression": "33686083"
+    },
+    "ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED": {
+      "Representation": "i32",
+      "Expression": "16908867"
+    },
+    "ERRCODE_FDW_COLUMN_NAME_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "83888536"
+    },
+    "ERRCODE_FDW_DYNAMIC_PARAMETER_VALUE_NEEDED": {
+      "Representation": "i32",
+      "Expression": "33556888"
+    },
+    "ERRCODE_FDW_ERROR": {
+      "Representation": "i32",
+      "Expression": "2456"
+    },
+    "ERRCODE_FDW_FUNCTION_SEQUENCE_ERROR": {
+      "Representation": "i32",
+      "Expression": "264600"
+    },
+    "ERRCODE_FDW_INCONSISTENT_DESCRIPTOR_INFORMATION": {
+      "Representation": "i32",
+      "Expression": "17303960"
+    },
+    "ERRCODE_FDW_INVALID_ATTRIBUTE_VALUE": {
+      "Representation": "i32",
+      "Expression": "67635608"
+    },
+    "ERRCODE_FDW_INVALID_COLUMN_NAME": {
+      "Representation": "i32",
+      "Expression": "117442968"
+    },
+    "ERRCODE_FDW_INVALID_COLUMN_NUMBER": {
+      "Representation": "i32",
+      "Expression": "134220184"
+    },
+    "ERRCODE_FDW_INVALID_DATA_TYPE": {
+      "Representation": "i32",
+      "Expression": "67111320"
+    },
+    "ERRCODE_FDW_INVALID_DATA_TYPE_DESCRIPTORS": {
+      "Representation": "i32",
+      "Expression": "100665752"
+    },
+    "ERRCODE_FDW_INVALID_DESCRIPTOR_FIELD_IDENTIFIER": {
+      "Representation": "i32",
+      "Expression": "19138968"
+    },
+    "ERRCODE_FDW_INVALID_HANDLE": {
+      "Representation": "i32",
+      "Expression": "301992344"
+    },
+    "ERRCODE_FDW_INVALID_OPTION_INDEX": {
+      "Representation": "i32",
+      "Expression": "318769560"
+    },
+    "ERRCODE_FDW_INVALID_OPTION_NAME": {
+      "Representation": "i32",
+      "Expression": "335546776"
+    },
+    "ERRCODE_FDW_INVALID_STRING_FORMAT": {
+      "Representation": "i32",
+      "Expression": "285215128"
+    },
+    "ERRCODE_FDW_INVALID_STRING_LENGTH_OR_BUFFER_LENGTH": {
+      "Representation": "i32",
+      "Expression": "2361752"
+    },
+    "ERRCODE_FDW_INVALID_USE_OF_NULL_POINTER": {
+      "Representation": "i32",
+      "Expression": "150997400"
+    },
+    "ERRCODE_FDW_NO_SCHEMAS": {
+      "Representation": "i32",
+      "Expression": "536873368"
+    },
+    "ERRCODE_FDW_OPTION_NAME_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "436210072"
+    },
+    "ERRCODE_FDW_OUT_OF_MEMORY": {
+      "Representation": "i32",
+      "Expression": "16779672"
+    },
+    "ERRCODE_FDW_REPLY_HANDLE": {
+      "Representation": "i32",
+      "Expression": "452987288"
+    },
+    "ERRCODE_FDW_SCHEMA_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "553650584"
+    },
+    "ERRCODE_FDW_TABLE_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "570427800"
+    },
+    "ERRCODE_FDW_TOO_MANY_HANDLES": {
+      "Representation": "i32",
+      "Expression": "67373464"
+    },
+    "ERRCODE_FDW_UNABLE_TO_CREATE_EXECUTION": {
+      "Representation": "i32",
+      "Expression": "469764504"
+    },
+    "ERRCODE_FDW_UNABLE_TO_CREATE_REPLY": {
+      "Representation": "i32",
+      "Expression": "486541720"
+    },
+    "ERRCODE_FDW_UNABLE_TO_ESTABLISH_CONNECTION": {
+      "Representation": "i32",
+      "Expression": "503318936"
+    },
+    "ERRCODE_FEATURE_NOT_SUPPORTED": {
+      "Representation": "i32",
+      "Expression": "1088"
+    },
+    "ERRCODE_FLOATING_POINT_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "16908418"
+    },
+    "ERRCODE_FOREIGN_KEY_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "50352322"
+    },
+    "ERRCODE_GENERATED_ALWAYS": {
+      "Representation": "i32",
+      "Expression": "156008580"
+    },
+    "ERRCODE_GROUPING_ERROR": {
+      "Representation": "i32",
+      "Expression": "50364548"
+    },
+    "ERRCODE_HELD_CURSOR_REQUIRES_SAME_ISOLATION_LEVEL": {
+      "Representation": "i32",
+      "Expression": "134218050"
+    },
+    "ERRCODE_IDLE_IN_TRANSACTION_SESSION_TIMEOUT": {
+      "Representation": "i32",
+      "Expression": "50463042"
+    },
+    "ERRCODE_IDLE_SESSION_TIMEOUT": {
+      "Representation": "i32",
+      "Expression": "84017605"
+    },
+    "ERRCODE_INAPPROPRIATE_ACCESS_MODE_FOR_BRANCH_TRANSACTION": {
+      "Representation": "i32",
+      "Expression": "50331970"
+    },
+    "ERRCODE_INAPPROPRIATE_ISOLATION_LEVEL_FOR_BRANCH_TRANSACTION": {
+      "Representation": "i32",
+      "Expression": "67109186"
+    },
+    "ERRCODE_INDETERMINATE_COLLATION": {
+      "Representation": "i32",
+      "Expression": "34209924"
+    },
+    "ERRCODE_INDETERMINATE_DATATYPE": {
+      "Representation": "i32",
+      "Expression": "134611076"
+    },
+    "ERRCODE_INDEX_CORRUPTED": {
+      "Representation": "i32",
+      "Expression": "33557032"
+    },
+    "ERRCODE_INDICATOR_OVERFLOW": {
+      "Representation": "i32",
+      "Expression": "34078850"
+    },
+    "ERRCODE_INSUFFICIENT_PRIVILEGE": {
+      "Representation": "i32",
+      "Expression": "16797828"
+    },
+    "ERRCODE_INSUFFICIENT_RESOURCES": {
+      "Representation": "i32",
+      "Expression": "197"
+    },
+    "ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "194"
+    },
+    "ERRCODE_INTERNAL_ERROR": {
+      "Representation": "i32",
+      "Expression": "2600"
+    },
+    "ERRCODE_INTERVAL_FIELD_OVERFLOW": {
+      "Representation": "i32",
+      "Expression": "84148354"
+    },
+    "ERRCODE_INVALID_ARGUMENT_FOR_LOG": {
+      "Representation": "i32",
+      "Expression": "352583810"
+    },
+    "ERRCODE_INVALID_ARGUMENT_FOR_NTH_VALUE": {
+      "Representation": "i32",
+      "Expression": "100925570"
+    },
+    "ERRCODE_INVALID_ARGUMENT_FOR_NTILE": {
+      "Representation": "i32",
+      "Expression": "67371138"
+    },
+    "ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "369361026"
+    },
+    "ERRCODE_INVALID_ARGUMENT_FOR_SQL_JSON_DATETIME_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "17563778"
+    },
+    "ERRCODE_INVALID_ARGUMENT_FOR_WIDTH_BUCKET_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "386138242"
+    },
+    "ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION": {
+      "Representation": "i32",
+      "Expression": "514"
+    },
+    "ERRCODE_INVALID_BINARY_REPRESENTATION": {
+      "Representation": "i32",
+      "Expression": "50462850"
+    },
+    "ERRCODE_INVALID_CATALOG_NAME": {
+      "Representation": "i32",
+      "Expression": "1283"
+    },
+    "ERRCODE_INVALID_CHARACTER_VALUE_FOR_CAST": {
+      "Representation": "i32",
+      "Expression": "134480002"
+    },
+    "ERRCODE_INVALID_COLUMN_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "17064068"
+    },
+    "ERRCODE_INVALID_COLUMN_REFERENCE": {
+      "Representation": "i32",
+      "Expression": "393348"
+    },
+    "ERRCODE_INVALID_CURSOR_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "17170564"
+    },
+    "ERRCODE_INVALID_CURSOR_NAME": {
+      "Representation": "i32",
+      "Expression": "259"
+    },
+    "ERRCODE_INVALID_CURSOR_STATE": {
+      "Representation": "i32",
+      "Expression": "258"
+    },
+    "ERRCODE_INVALID_DATABASE_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "33947780"
+    },
+    "ERRCODE_INVALID_DATETIME_FORMAT": {
+      "Representation": "i32",
+      "Expression": "117440642"
+    },
+    "ERRCODE_INVALID_ESCAPE_CHARACTER": {
+      "Representation": "i32",
+      "Expression": "151257218"
+    },
+    "ERRCODE_INVALID_ESCAPE_OCTET": {
+      "Representation": "i32",
+      "Expression": "335544450"
+    },
+    "ERRCODE_INVALID_ESCAPE_SEQUENCE": {
+      "Representation": "i32",
+      "Expression": "84410498"
+    },
+    "ERRCODE_INVALID_FOREIGN_KEY": {
+      "Representation": "i32",
+      "Expression": "819332"
+    },
+    "ERRCODE_INVALID_FUNCTION_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "50724996"
+    },
+    "ERRCODE_INVALID_GRANTOR": {
+      "Representation": "i32",
+      "Expression": "1792"
+    },
+    "ERRCODE_INVALID_GRANT_OPERATION": {
+      "Representation": "i32",
+      "Expression": "16910080"
+    },
+    "ERRCODE_INVALID_INDICATOR_PARAMETER_VALUE": {
+      "Representation": "i32",
+      "Expression": "262274"
+    },
+    "ERRCODE_INVALID_JSON_TEXT": {
+      "Representation": "i32",
+      "Expression": "34340994"
+    },
+    "ERRCODE_INVALID_NAME": {
+      "Representation": "i32",
+      "Expression": "33579140"
+    },
+    "ERRCODE_INVALID_OBJECT_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "117833860"
+    },
+    "ERRCODE_INVALID_PARAMETER_VALUE": {
+      "Representation": "i32",
+      "Expression": "50856066"
+    },
+    "ERRCODE_INVALID_PASSWORD": {
+      "Representation": "i32",
+      "Expression": "16908802"
+    },
+    "ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE": {
+      "Representation": "i32",
+      "Expression": "50593922"
+    },
+    "ERRCODE_INVALID_PSTATEMENT_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "67502212"
+    },
+    "ERRCODE_INVALID_RECURSION": {
+      "Representation": "i32",
+      "Expression": "151388292"
+    },
+    "ERRCODE_INVALID_REGULAR_EXPRESSION": {
+      "Representation": "i32",
+      "Expression": "302252162"
+    },
+    "ERRCODE_INVALID_ROLE_SPECIFICATION": {
+      "Representation": "i32",
+      "Expression": "2048"
+    },
+    "ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE": {
+      "Representation": "i32",
+      "Expression": "654573698"
+    },
+    "ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE": {
+      "Representation": "i32",
+      "Expression": "671350914"
+    },
+    "ERRCODE_INVALID_SCHEMA_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "84279428"
+    },
+    "ERRCODE_INVALID_SCHEMA_NAME": {
+      "Representation": "i32",
+      "Expression": "1411"
+    },
+    "ERRCODE_INVALID_SQL_JSON_SUBSCRIPT": {
+      "Representation": "i32",
+      "Expression": "51118210"
+    },
+    "ERRCODE_INVALID_SQL_STATEMENT_NAME": {
+      "Representation": "i32",
+      "Expression": "386"
+    },
+    "ERRCODE_INVALID_TABLESAMPLE_ARGUMENT": {
+      "Representation": "i32",
+      "Expression": "403177602"
+    },
+    "ERRCODE_INVALID_TABLESAMPLE_REPEAT": {
+      "Representation": "i32",
+      "Expression": "386400386"
+    },
+    "ERRCODE_INVALID_TABLE_DEFINITION": {
+      "Representation": "i32",
+      "Expression": "101056644"
+    },
+    "ERRCODE_INVALID_TEXT_REPRESENTATION": {
+      "Representation": "i32",
+      "Expression": "33685634"
+    },
+    "ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE": {
+      "Representation": "i32",
+      "Expression": "150995074"
+    },
+    "ERRCODE_INVALID_TRANSACTION_INITIATION": {
+      "Representation": "i32",
+      "Expression": "1152"
+    },
+    "ERRCODE_INVALID_TRANSACTION_STATE": {
+      "Representation": "i32",
+      "Expression": "322"
+    },
+    "ERRCODE_INVALID_TRANSACTION_TERMINATION": {
+      "Representation": "i32",
+      "Expression": "1282"
+    },
+    "ERRCODE_INVALID_USE_OF_ESCAPE_CHARACTER": {
+      "Representation": "i32",
+      "Expression": "318767234"
+    },
+    "ERRCODE_INVALID_XML_COMMENT": {
+      "Representation": "i32",
+      "Expression": "587202690"
+    },
+    "ERRCODE_INVALID_XML_CONTENT": {
+      "Representation": "i32",
+      "Expression": "503316610"
+    },
+    "ERRCODE_INVALID_XML_DOCUMENT": {
+      "Representation": "i32",
+      "Expression": "486539394"
+    },
+    "ERRCODE_INVALID_XML_PROCESSING_INSTRUCTION": {
+      "Representation": "i32",
+      "Expression": "603979906"
+    },
+    "ERRCODE_IN_FAILED_SQL_TRANSACTION": {
+      "Representation": "i32",
+      "Expression": "33685826"
+    },
+    "ERRCODE_IO_ERROR": {
+      "Representation": "i32",
+      "Expression": "786949"
+    },
+    "ERRCODE_LOCATOR_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "1408"
+    },
+    "ERRCODE_LOCK_FILE_EXISTS": {
+      "Representation": "i32",
+      "Expression": "16777238"
+    },
+    "ERRCODE_LOCK_NOT_AVAILABLE": {
+      "Representation": "i32",
+      "Expression": "50463045"
+    },
+    "ERRCODE_L_E_INVALID_SPECIFICATION": {
+      "Representation": "i32",
+      "Expression": "16778624"
+    },
+    "ERRCODE_MORE_THAN_ONE_SQL_JSON_ITEM": {
+      "Representation": "i32",
+      "Expression": "67895426"
+    },
+    "ERRCODE_MOST_SPECIFIC_TYPE_MISMATCH": {
+      "Representation": "i32",
+      "Expression": "385876098"
+    },
+    "ERRCODE_NAME_TOO_LONG": {
+      "Representation": "i32",
+      "Expression": "34103428"
+    },
+    "ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER": {
+      "Representation": "i32",
+      "Expression": "100794498"
+    },
+    "ERRCODE_NON_NUMERIC_SQL_JSON_ITEM": {
+      "Representation": "i32",
+      "Expression": "101449858"
+    },
+    "ERRCODE_NON_UNIQUE_KEYS_IN_A_JSON_OBJECT": {
+      "Representation": "i32",
+      "Expression": "118227074"
+    },
+    "ERRCODE_NOT_AN_XML_DOCUMENT": {
+      "Representation": "i32",
+      "Expression": "469762178"
+    },
+    "ERRCODE_NOT_NULL_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "33575106"
+    },
+    "ERRCODE_NO_ACTIVE_SQL_TRANSACTION": {
+      "Representation": "i32",
+      "Expression": "16908610"
+    },
+    "ERRCODE_NO_ACTIVE_SQL_TRANSACTION_FOR_BRANCH_TRANSACTION": {
+      "Representation": "i32",
+      "Expression": "83886402"
+    },
+    "ERRCODE_NO_ADDITIONAL_DYNAMIC_RESULT_SETS_RETURNED": {
+      "Representation": "i32",
+      "Expression": "16777344"
+    },
+    "ERRCODE_NO_DATA": {
+      "Representation": "i32",
+      "Expression": "128"
+    },
+    "ERRCODE_NO_DATA_FOUND": {
+      "Representation": "i32",
+      "Expression": "33554464"
+    },
+    "ERRCODE_NO_SQL_JSON_ITEM": {
+      "Representation": "i32",
+      "Expression": "84672642"
+    },
+    "ERRCODE_NULL_VALUE_NOT_ALLOWED": {
+      "Representation": "i32",
+      "Expression": "67108994"
+    },
+    "ERRCODE_NULL_VALUE_NO_INDICATOR_PARAMETER": {
+      "Representation": "i32",
+      "Expression": "33554562"
+    },
+    "ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE": {
+      "Representation": "i32",
+      "Expression": "50331778"
+    },
+    "ERRCODE_OBJECT_IN_USE": {
+      "Representation": "i32",
+      "Expression": "100663621"
+    },
+    "ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE": {
+      "Representation": "i32",
+      "Expression": "325"
+    },
+    "ERRCODE_OPERATOR_INTERVENTION": {
+      "Representation": "i32",
+      "Expression": "453"
+    },
+    "ERRCODE_OUT_OF_MEMORY": {
+      "Representation": "i32",
+      "Expression": "8389"
+    },
+    "ERRCODE_PLPGSQL_ERROR": {
+      "Representation": "i32",
+      "Expression": "32"
+    },
+    "ERRCODE_PROGRAM_LIMIT_EXCEEDED": {
+      "Representation": "i32",
+      "Expression": "261"
+    },
+    "ERRCODE_PROTOCOL_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "16908800"
+    },
+    "ERRCODE_QUERY_CANCELED": {
+      "Representation": "i32",
+      "Expression": "67371461"
+    },
+    "ERRCODE_RAISE_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "16777248"
+    },
+    "ERRCODE_READ_ONLY_SQL_TRANSACTION": {
+      "Representation": "i32",
+      "Expression": "100663618"
+    },
+    "ERRCODE_RESERVED_NAME": {
+      "Representation": "i32",
+      "Expression": "151818372"
+    },
+    "ERRCODE_RESTRICT_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "16777410"
+    },
+    "ERRCODE_SAVEPOINT_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "1155"
+    },
+    "ERRCODE_SCHEMA_AND_DATA_STATEMENT_MIXING_NOT_SUPPORTED": {
+      "Representation": "i32",
+      "Expression": "117440834"
+    },
+    "ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED": {
+      "Representation": "i32",
+      "Expression": "402653314"
+    },
+    "ERRCODE_SINGLETON_SQL_JSON_ITEM_REQUIRED": {
+      "Representation": "i32",
+      "Expression": "135004290"
+    },
+    "ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION": {
+      "Representation": "i32",
+      "Expression": "16777728"
+    },
+    "ERRCODE_SQLSERVER_REJECTED_ESTABLISHMENT_OF_SQLCONNECTION": {
+      "Representation": "i32",
+      "Expression": "67109376"
+    },
+    "ERRCODE_SQL_JSON_ARRAY_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "151781506"
+    },
+    "ERRCODE_SQL_JSON_ITEM_CANNOT_BE_CAST_TO_TARGET_TYPE": {
+      "Representation": "i32",
+      "Expression": "386662530"
+    },
+    "ERRCODE_SQL_JSON_MEMBER_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "285999234"
+    },
+    "ERRCODE_SQL_JSON_NUMBER_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "302776450"
+    },
+    "ERRCODE_SQL_JSON_OBJECT_NOT_FOUND": {
+      "Representation": "i32",
+      "Expression": "319553666"
+    },
+    "ERRCODE_SQL_JSON_SCALAR_REQUIRED": {
+      "Representation": "i32",
+      "Expression": "369885314"
+    },
+    "ERRCODE_SQL_ROUTINE_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "1410"
+    },
+    "ERRCODE_SQL_STATEMENT_NOT_YET_COMPLETE": {
+      "Representation": "i32",
+      "Expression": "192"
+    },
+    "ERRCODE_STACKED_DIAGNOSTICS_ACCESSED_WITHOUT_ACTIVE_HANDLER": {
+      "Representation": "i32",
+      "Expression": "33557120"
+    },
+    "ERRCODE_STATEMENT_TOO_COMPLEX": {
+      "Representation": "i32",
+      "Expression": "16777477"
+    },
+    "ERRCODE_STRING_DATA_LENGTH_MISMATCH": {
+      "Representation": "i32",
+      "Expression": "101187714"
+    },
+    "ERRCODE_STRING_DATA_RIGHT_TRUNCATION": {
+      "Representation": "i32",
+      "Expression": "16777346"
+    },
+    "ERRCODE_SUBSTRING_ERROR": {
+      "Representation": "i32",
+      "Expression": "17039490"
+    },
+    "ERRCODE_SUCCESSFUL_COMPLETION": {
+      "Representation": "i32",
+      "Expression": "0"
+    },
+    "ERRCODE_SYNTAX_ERROR": {
+      "Representation": "i32",
+      "Expression": "16801924"
+    },
+    "ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "132"
+    },
+    "ERRCODE_SYSTEM_ERROR": {
+      "Representation": "i32",
+      "Expression": "517"
+    },
+    "ERRCODE_S_E_INVALID_SPECIFICATION": {
+      "Representation": "i32",
+      "Expression": "16778371"
+    },
+    "ERRCODE_S_R_E_FUNCTION_EXECUTED_NO_RETURN_STATEMENT": {
+      "Representation": "i32",
+      "Expression": "83887490"
+    },
+    "ERRCODE_S_R_E_MODIFYING_SQL_DATA_NOT_PERMITTED": {
+      "Representation": "i32",
+      "Expression": "33555842"
+    },
+    "ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED": {
+      "Representation": "i32",
+      "Expression": "50333058"
+    },
+    "ERRCODE_S_R_E_READING_SQL_DATA_NOT_PERMITTED": {
+      "Representation": "i32",
+      "Expression": "67110274"
+    },
+    "ERRCODE_TOO_MANY_ARGUMENTS": {
+      "Representation": "i32",
+      "Expression": "50856197"
+    },
+    "ERRCODE_TOO_MANY_COLUMNS": {
+      "Representation": "i32",
+      "Expression": "17039621"
+    },
+    "ERRCODE_TOO_MANY_CONNECTIONS": {
+      "Representation": "i32",
+      "Expression": "12485"
+    },
+    "ERRCODE_TOO_MANY_JSON_ARRAY_ELEMENTS": {
+      "Representation": "i32",
+      "Expression": "336330882"
+    },
+    "ERRCODE_TOO_MANY_JSON_OBJECT_MEMBERS": {
+      "Representation": "i32",
+      "Expression": "353108098"
+    },
+    "ERRCODE_TOO_MANY_ROWS": {
+      "Representation": "i32",
+      "Expression": "50331680"
+    },
+    "ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN": {
+      "Representation": "i32",
+      "Expression": "117441024"
+    },
+    "ERRCODE_TRANSACTION_ROLLBACK": {
+      "Representation": "i32",
+      "Expression": "4"
+    },
+    "ERRCODE_TRANSACTION_TIMEOUT": {
+      "Representation": "i32",
+      "Expression": "67240258"
+    },
+    "ERRCODE_TRIGGERED_ACTION_EXCEPTION": {
+      "Representation": "i32",
+      "Expression": "576"
+    },
+    "ERRCODE_TRIGGERED_DATA_CHANGE_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "450"
+    },
+    "ERRCODE_TRIM_ERROR": {
+      "Representation": "i32",
+      "Expression": "117964930"
+    },
+    "ERRCODE_T_R_DEADLOCK_DETECTED": {
+      "Representation": "i32",
+      "Expression": "16908292"
+    },
+    "ERRCODE_T_R_INTEGRITY_CONSTRAINT_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "33554436"
+    },
+    "ERRCODE_T_R_SERIALIZATION_FAILURE": {
+      "Representation": "i32",
+      "Expression": "16777220"
+    },
+    "ERRCODE_T_R_STATEMENT_COMPLETION_UNKNOWN": {
+      "Representation": "i32",
+      "Expression": "50331652"
+    },
+    "ERRCODE_UNDEFINED_COLUMN": {
+      "Representation": "i32",
+      "Expression": "50360452"
+    },
+    "ERRCODE_UNDEFINED_CURSOR": {
+      "Representation": "i32",
+      "Expression": "259"
+    },
+    "ERRCODE_UNDEFINED_DATABASE": {
+      "Representation": "i32",
+      "Expression": "1283"
+    },
+    "ERRCODE_UNDEFINED_FILE": {
+      "Representation": "i32",
+      "Expression": "16908805"
+    },
+    "ERRCODE_UNDEFINED_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "52461700"
+    },
+    "ERRCODE_UNDEFINED_OBJECT": {
+      "Representation": "i32",
+      "Expression": "67137668"
+    },
+    "ERRCODE_UNDEFINED_PARAMETER": {
+      "Representation": "i32",
+      "Expression": "33685636"
+    },
+    "ERRCODE_UNDEFINED_PSTATEMENT": {
+      "Representation": "i32",
+      "Expression": "386"
+    },
+    "ERRCODE_UNDEFINED_SCHEMA": {
+      "Representation": "i32",
+      "Expression": "1411"
+    },
+    "ERRCODE_UNDEFINED_TABLE": {
+      "Representation": "i32",
+      "Expression": "16908420"
+    },
+    "ERRCODE_UNIQUE_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "83906754"
+    },
+    "ERRCODE_UNSAFE_NEW_ENUM_VALUE_USAGE": {
+      "Representation": "i32",
+      "Expression": "67240261"
+    },
+    "ERRCODE_UNTERMINATED_C_STRING": {
+      "Representation": "i32",
+      "Expression": "67633282"
+    },
+    "ERRCODE_UNTRANSLATABLE_CHARACTER": {
+      "Representation": "i32",
+      "Expression": "84017282"
+    },
+    "ERRCODE_WARNING": {
+      "Representation": "i32",
+      "Expression": "64"
+    },
+    "ERRCODE_WARNING_DEPRECATED_FEATURE": {
+      "Representation": "i32",
+      "Expression": "16908352"
+    },
+    "ERRCODE_WARNING_DYNAMIC_RESULT_SETS_RETURNED": {
+      "Representation": "i32",
+      "Expression": "318767168"
+    },
+    "ERRCODE_WARNING_IMPLICIT_ZERO_BIT_PADDING": {
+      "Representation": "i32",
+      "Expression": "134217792"
+    },
+    "ERRCODE_WARNING_NULL_VALUE_ELIMINATED_IN_SET_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "50331712"
+    },
+    "ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED": {
+      "Representation": "i32",
+      "Expression": "117440576"
+    },
+    "ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED": {
+      "Representation": "i32",
+      "Expression": "100663360"
+    },
+    "ERRCODE_WARNING_STRING_DATA_RIGHT_TRUNCATION": {
+      "Representation": "i32",
+      "Expression": "67108928"
+    },
+    "ERRCODE_WINDOWING_ERROR": {
+      "Representation": "i32",
+      "Expression": "655492"
+    },
+    "ERRCODE_WITH_CHECK_OPTION_VIOLATION": {
+      "Representation": "i32",
+      "Expression": "260"
+    },
+    "ERRCODE_WRONG_OBJECT_TYPE": {
+      "Representation": "i32",
+      "Expression": "151027844"
+    },
+    "ERRCODE_ZERO_LENGTH_CHARACTER_STRING": {
+      "Representation": "i32",
+      "Expression": "369098882"
+    },
+    "ERROR": {
+      "Representation": "i32",
+      "Expression": "21"
     },
     "ER_FLAGS_NON_DATA": {
       "Representation": "u32",
@@ -172401,9 +174854,21 @@
       "Representation": "u32",
       "Expression": "64"
     },
+    "EXPANDED_POINTER_SIZE": {
+      "Representation": "usize",
+      "Expression": "10"
+    },
+    "EXTENSIONOID": {
+      "Representation": "i32",
+      "Expression": "83"
+    },
     "EXTERN_TUPLES_PER_PAGE": {
       "Representation": "u32",
       "Expression": "4"
+    },
+    "EXTERN_TUPLE_MAX_SIZE": {
+      "Representation": "usize",
+      "Expression": "2032"
     },
     "EXTNODENAME_MAX_LEN": {
       "Representation": "u32",
@@ -172464,6 +174929,10 @@
     "FDW_MISSING_OK": {
       "Representation": "u32",
       "Expression": "1"
+    },
+    "FETCH_ALL": {
+      "Representation": "i64",
+      "Expression": "9223372036854775807"
     },
     "FIELDNO_AGGSTATEPERGROUPDATA_NOTRANSVALUE": {
       "Representation": "u32",
@@ -173392,6 +175861,10 @@
     "F_BINARY_UPGRADE_SET_NEXT_ARRAY_PG_TYPE_OID": {
       "Representation": "Oid",
       "Expression": "Oid(3584)"
+    },
+    "F_BINARY_UPGRADE_SET_NEXT_ATTRIBUTE_VERSIONS": {
+      "Representation": "u32",
+      "Expression": "4551"
     },
     "F_BINARY_UPGRADE_SET_NEXT_HEAP_PG_CLASS_OID": {
       "Representation": "Oid",
@@ -186105,6 +188578,10 @@
       "Representation": "u32",
       "Expression": "2931"
     },
+    "FirstCommandId": {
+      "Representation": "u32",
+      "Expression": "0"
+    },
     "FirstGenbkiObjectId": {
       "Representation": "u32",
       "Expression": "10000"
@@ -186113,9 +188590,29 @@
       "Representation": "i32",
       "Expression": "-7"
     },
+    "FirstMultiXactId": {
+      "Representation": "u32",
+      "Expression": "1"
+    },
     "FirstNormalObjectId": {
       "Representation": "u32",
       "Expression": "16384"
+    },
+    "FirstNormalSerCommitSeqNo": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "FirstNormalTransactionId": {
+      "Representation": "u32",
+      "Expression": "3"
+    },
+    "FirstNormalUnloggedLSN": {
+      "Representation": "usize",
+      "Expression": "1000"
+    },
+    "FirstOffsetNumber": {
+      "Representation": "u16",
+      "Expression": "1"
     },
     "FirstUnpinnedObjectId": {
       "Representation": "u32",
@@ -186157,6 +188654,10 @@
       "Representation": "u32",
       "Expression": "3119"
     },
+    "FrozenTransactionId": {
+      "Representation": "u32",
+      "Expression": "2"
+    },
     "GBUF_LEAF": {
       "Representation": "u32",
       "Expression": "3"
@@ -186172,6 +188673,10 @@
     "GENERIC_XLOG_FULL_IMAGE": {
       "Representation": "u32",
       "Expression": "1"
+    },
+    "GEVHDRSZ": {
+      "Representation": "usize",
+      "Expression": "8"
     },
     "GIDSIZE": {
       "Representation": "u32",
@@ -186293,6 +188798,10 @@
       "Representation": "u32",
       "Expression": "0"
     },
+    "GIN_NDELETE_AT_ONCE": {
+      "Representation": "i32",
+      "Expression": "16"
+    },
     "GIN_OPTIONS_PROC": {
       "Representation": "u32",
       "Expression": "7"
@@ -186345,6 +188854,10 @@
       "Representation": "u32",
       "Expression": "4"
     },
+    "GIN_TREE_POSTING": {
+      "Representation": "u16",
+      "Expression": "65535"
+    },
     "GIN_TRICONSISTENT_PROC": {
       "Representation": "u32",
       "Expression": "6"
@@ -186356,6 +188869,14 @@
     "GIN_UNLOCK": {
       "Representation": "u32",
       "Expression": "0"
+    },
+    "GISTMaxIndexKeySize": {
+      "Representation": "usize",
+      "Expression": "2024"
+    },
+    "GISTMaxIndexTupleSize": {
+      "Representation": "usize",
+      "Expression": "2032"
     },
     "GISTNProcs": {
       "Representation": "u32",
@@ -186593,6 +189114,26 @@
       "Representation": "u32",
       "Expression": "50331648"
     },
+    "GiSTPageSize": {
+      "Representation": "usize",
+      "Expression": "8152"
+    },
+    "GinDataPageMaxDataSize": {
+      "Representation": "usize",
+      "Expression": "8152"
+    },
+    "GinListPageSize": {
+      "Representation": "usize",
+      "Expression": "8160"
+    },
+    "GinMaxItemSize": {
+      "Representation": "usize",
+      "Expression": "2712"
+    },
+    "GistBuildLSN": {
+      "Representation": "usize",
+      "Expression": "1"
+    },
     "HASHEXTENDED_PROC": {
       "Representation": "u32",
       "Expression": "2"
@@ -186627,6 +189168,10 @@
     },
     "HASH_BLOBS": {
       "Representation": "u32",
+      "Expression": "32"
+    },
+    "HASH_CHUNK_HEADER_SIZE": {
+      "Representation": "usize",
       "Expression": "32"
     },
     "HASH_CHUNK_SIZE": {
@@ -186673,6 +189218,10 @@
       "Representation": "u32",
       "Expression": "105121344"
     },
+    "HASH_MAX_BITMAPS": {
+      "Representation": "i32",
+      "Expression": "1024"
+    },
     "HASH_MAX_SPLITPOINTS": {
       "Representation": "u32",
       "Expression": "98"
@@ -186696,6 +189245,10 @@
     "HASH_PARTITION": {
       "Representation": "u32",
       "Expression": "1"
+    },
+    "HASH_PARTITION_SEED": {
+      "Representation": "usize",
+      "Expression": "8816678312871386365"
     },
     "HASH_READ": {
       "Representation": "u32",
@@ -186741,9 +189294,477 @@
       "Representation": "u32",
       "Expression": "6"
     },
+    "HAVE_APPEND_HISTORY": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_ATOMICS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_BACKTRACE_SYMBOLS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_COMPUTED_GOTO": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_COPY_FILE_RANGE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_FDATASYNC": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_F_FULLFSYNC": {
+      "Representation": "i32",
+      "Expression": "0"
+    },
+    "HAVE_DECL_MEMSET_S": {
+      "Representation": "i32",
+      "Expression": "0"
+    },
+    "HAVE_DECL_POSIX_FADVISE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_PREADV": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_PWRITEV": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_STRCHRNUL": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_STRLCAT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_STRLCPY": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_STRNLEN": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_DECL_TIMINGSAFE_BCMP": {
+      "Representation": "i32",
+      "Expression": "0"
+    },
+    "HAVE_EXECINFO_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_EXPLICIT_BZERO": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_FSEEKO": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GCC__ATOMIC_INT32_CAS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GCC__ATOMIC_INT64_CAS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GCC__SYNC_CHAR_TAS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GCC__SYNC_INT32_CAS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GCC__SYNC_INT32_TAS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GCC__SYNC_INT64_CAS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GETIFADDRS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GETOPT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GETOPT_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GETOPT_LONG": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_GETRLIMIT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_HISTORY_TRUNCATE_FILE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_IFADDRS_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_INDEXOPTINFO_TYPEDEF": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_INET_ATON": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_INET_PTON": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_INT128": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_INTTYPES_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_INT_OPTERR": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_INT_TIMEZONE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_LANGINFO_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_LIBM": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_LIBREADLINE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_LIBZ": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_LONG_INT_64": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_MEMORY_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_MKDTEMP": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_PG_ATTRIBUTE_NORETURN": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_PLANNERINFO_TYPEDEF": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_POLL": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_POLL_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_POSIX_FADVISE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_POSIX_FALLOCATE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_PPOLL": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_PRAGMA_GCC_SYSTEM_HEADER": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_PTHREAD": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_PTHREAD_BARRIER_WAIT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_PTHREAD_PRIO_INHERIT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_READLINE_HISTORY_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_READLINE_READLINE_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_READLINK": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_RL_COMPLETION_MATCHES": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_RL_COMPLETION_SUPPRESS_QUOTE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_RL_FILENAME_COMPLETION_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_RL_FILENAME_QUOTE_CHARACTERS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_RL_FILENAME_QUOTING_FUNCTION": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_RL_RESET_SCREEN_SIZE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_RL_VARIABLE_BIND": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SETSID": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SHM_OPEN": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SOCKLEN_T": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SPECIALJOININFO_TYPEDEF": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SPINLOCKS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STDINT_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STDLIB_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRERROR_R": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRINGS_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRING_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRLCAT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRLCPY": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRNLEN": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRSIGNAL": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRUCT_OPTION": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_STRUCT_TM_TM_ZONE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYMLINK": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYNCFS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYNC_FILE_RANGE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYSLOG": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYS_EPOLL_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYS_PERSONALITY_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYS_PRCTL_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYS_SIGNALFD_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYS_STAT_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_SYS_TYPES_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_TERMIOS_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_TYPEOF": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_UCOL_STRCOLLUTF8": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_UNISTD_H": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_USELOCALE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_VISIBILITY_ATTRIBUTE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_X86_64_POPCNTQ": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE_XSAVE_INTRINSICS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_BSWAP16": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_BSWAP32": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_BSWAP64": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_CLZ": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_CONSTANT_P": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_CTZ": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_FRAME_ADDRESS": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_OP_OVERFLOW": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_POPCOUNT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_TYPES_COMPATIBLE_P": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__BUILTIN_UNREACHABLE": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__GET_CPUID": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__GET_CPUID_COUNT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HAVE__STATIC_ASSERT": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "HDRSIZETQ": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
     "HEAP2_XACT_MASK": {
       "Representation": "u32",
       "Expression": "57344"
+    },
+    "HEAPTUPLESIZE": {
+      "Representation": "usize",
+      "Expression": "24"
     },
     "HEAP_COMBOCID": {
       "Representation": "u32",
@@ -186812,6 +189833,10 @@
     "HEAP_INSERT_SPECULATIVE": {
       "Representation": "u32",
       "Expression": "16"
+    },
+    "HEAP_IS_DATUM": {
+      "Representation": "u32",
+      "Expression": "3072"
     },
     "HEAP_KEYS_UPDATED": {
       "Representation": "u32",
@@ -186949,6 +189974,10 @@
       "Representation": "u32",
       "Expression": "128"
     },
+    "HJTUPLE_OVERHEAD": {
+      "Representation": "usize",
+      "Expression": "16"
+    },
     "HOUR": {
       "Representation": "u32",
       "Expression": "10"
@@ -187068,6 +190097,10 @@
     "INDEX_VAR_MASK": {
       "Representation": "u32",
       "Expression": "16384"
+    },
+    "INDIRECT_POINTER_SIZE": {
+      "Representation": "usize",
+      "Expression": "10"
     },
     "INDOPTION_DESC": {
       "Representation": "u32",
@@ -187261,6 +190294,26 @@
       "Representation": "i32",
       "Expression": "-1"
     },
+    "INVALID_TUPLEDESC_IDENTIFIER": {
+      "Representation": "usize",
+      "Expression": "1"
+    },
+    "INVALID_VAR": {
+      "Representation": "i32",
+      "Expression": "-5"
+    },
+    "IOCONTEXT_NUM_TYPES": {
+      "Representation": "i32",
+      "Expression": "4"
+    },
+    "IOOBJECT_NUM_TYPES": {
+      "Representation": "i32",
+      "Expression": "2"
+    },
+    "IOOP_NUM_TYPES": {
+      "Representation": "i32",
+      "Expression": "8"
+    },
     "IO_DIRECT_DATA": {
       "Representation": "u32",
       "Expression": "1"
@@ -187337,15 +190390,43 @@
       "Representation": "u32",
       "Expression": "0"
     },
+    "InvalidBlockNumber": {
+      "Representation": "u32",
+      "Expression": "4294967295"
+    },
+    "InvalidBucket": {
+      "Representation": "u32",
+      "Expression": "4294967295"
+    },
     "InvalidBuffer": {
       "Representation": "u32",
       "Expression": "0"
+    },
+    "InvalidCommandId": {
+      "Representation": "u32",
+      "Expression": "4294967295"
     },
     "InvalidCompressionMethod": {
       "Representation": "u8",
       "Expression": "0u8"
     },
+    "InvalidDsaPointer": {
+      "Representation": "usize",
+      "Expression": "0"
+    },
     "InvalidLocalTransactionId": {
+      "Representation": "u32",
+      "Expression": "0"
+    },
+    "InvalidMultiXactId": {
+      "Representation": "u32",
+      "Expression": "0"
+    },
+    "InvalidOffsetNumber": {
+      "Representation": "u16",
+      "Expression": "0"
+    },
+    "InvalidOid": {
       "Representation": "u32",
       "Expression": "0"
     },
@@ -187353,7 +190434,27 @@
       "Representation": "i32",
       "Expression": "-1"
     },
+    "InvalidRelFileNumber": {
+      "Representation": "u32",
+      "Expression": "0"
+    },
     "InvalidRepOriginId": {
+      "Representation": "u32",
+      "Expression": "0"
+    },
+    "InvalidSerCommitSeqNo": {
+      "Representation": "usize",
+      "Expression": "18446744073709551615"
+    },
+    "InvalidStrategy": {
+      "Representation": "u16",
+      "Expression": "0"
+    },
+    "InvalidSubTransactionId": {
+      "Representation": "u32",
+      "Expression": "0"
+    },
+    "InvalidTransactionId": {
       "Representation": "u32",
       "Expression": "0"
     },
@@ -187785,6 +190886,10 @@
       "Representation": "u32",
       "Expression": "128"
     },
+    "LOCKTAG_LAST_TYPE": {
+      "Representation": "i32",
+      "Expression": "11"
+    },
     "LOCK_MANAGER_LWLOCK_OFFSET": {
       "Representation": "u32",
       "Expression": "181"
@@ -187909,6 +191014,10 @@
       "Representation": "u32",
       "Expression": "16"
     },
+    "LONG_ALIGN_MASK": {
+      "Representation": "usize",
+      "Expression": "7"
+    },
     "LP_DEAD": {
       "Representation": "u32",
       "Expression": "3"
@@ -187932,6 +191041,10 @@
     "LSEGOID": {
       "Representation": "Oid",
       "Expression": "Oid(601)"
+    },
+    "LSNOID": {
+      "Representation": "i32",
+      "Expression": "3220"
     },
     "LWLOCK_PADDED_SIZE": {
       "Representation": "u32",
@@ -187964,6 +191077,10 @@
     "LargeObjectRelationId": {
       "Representation": "Oid",
       "Expression": "Oid(2613)"
+    },
+    "LeafNodesPerPage": {
+      "Representation": "usize",
+      "Expression": "4069"
     },
     "MACADDR8ARRAYOID": {
       "Representation": "Oid",
@@ -188069,6 +191186,10 @@
       "Representation": "u32",
       "Expression": "16"
     },
+    "MAX_FORKNUM": {
+      "Representation": "i32",
+      "Expression": "3"
+    },
     "MAX_GENERIC_XLOG_PAGES": {
       "Representation": "u32",
       "Expression": "4"
@@ -188085,9 +191206,21 @@
       "Representation": "u32",
       "Expression": "6"
     },
+    "MAX_IO_COMBINE_LIMIT": {
+      "Representation": "i32",
+      "Expression": "32"
+    },
     "MAX_IO_CONCURRENCY": {
       "Representation": "u32",
       "Expression": "1000"
+    },
+    "MAX_KILOBYTES": {
+      "Representation": "i32",
+      "Expression": "2147483647"
+    },
+    "MAX_LARGE_OBJECT_SIZE": {
+      "Representation": "i64",
+      "Expression": "4398046509056"
     },
     "MAX_LOCKMODES": {
       "Representation": "u32",
@@ -188177,6 +191310,18 @@
       "Representation": "u32",
       "Expression": "13"
     },
+    "MINIMAL_TUPLE_DATA_OFFSET": {
+      "Representation": "usize",
+      "Expression": "10"
+    },
+    "MINIMAL_TUPLE_OFFSET": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "MINIMAL_TUPLE_PADDING": {
+      "Representation": "usize",
+      "Expression": "6"
+    },
     "MINS_PER_HOUR": {
       "Representation": "u32",
       "Expression": "60"
@@ -188196,6 +191341,10 @@
     "MIN_GEQO_SELECTION_BIAS": {
       "Representation": "f64",
       "Expression": "1.5"
+    },
+    "MIN_TIMESTAMP": {
+      "Representation": "i64",
+      "Expression": "-211813488000000000"
     },
     "MIN_XFN_CHARS": {
       "Representation": "u32",
@@ -188233,6 +191382,14 @@
       "Representation": "u32",
       "Expression": "0"
     },
+    "MaxAllocSize": {
+      "Representation": "usize",
+      "Expression": "1073741823"
+    },
+    "MaxArraySize": {
+      "Representation": "usize",
+      "Expression": "134217727"
+    },
     "MaxAttrNumber": {
       "Representation": "u32",
       "Expression": "32767"
@@ -188240,6 +191397,10 @@
     "MaxAttrSize": {
       "Representation": "u32",
       "Expression": "10485760"
+    },
+    "MaxBlockNumber": {
+      "Representation": "u32",
+      "Expression": "4294967294"
     },
     "MaxCommandIdAttributeNumber": {
       "Representation": "i32",
@@ -188249,9 +191410,53 @@
       "Representation": "u32",
       "Expression": "1600"
     },
+    "MaxHeapTupleSize": {
+      "Representation": "usize",
+      "Expression": "8160"
+    },
+    "MaxHeapTuplesPerPage": {
+      "Representation": "i32",
+      "Expression": "291"
+    },
+    "MaxIndexTuplesPerPage": {
+      "Representation": "i32",
+      "Expression": "408"
+    },
     "MaxLockMode": {
       "Representation": "u32",
       "Expression": "8"
+    },
+    "MaxLockTupleMode": {
+      "Representation": "i32",
+      "Expression": "3"
+    },
+    "MaxMultiXactId": {
+      "Representation": "u32",
+      "Expression": "4294967295"
+    },
+    "MaxMultiXactOffset": {
+      "Representation": "u32",
+      "Expression": "4294967295"
+    },
+    "MaxMultiXactStatus": {
+      "Representation": "i32",
+      "Expression": "5"
+    },
+    "MaxOffsetNumber": {
+      "Representation": "u16",
+      "Expression": "2048"
+    },
+    "MaxSizeOfXLogRecordBlockHeader": {
+      "Representation": "usize",
+      "Expression": "27"
+    },
+    "MaxTIDsPerBTreePage": {
+      "Representation": "i32",
+      "Expression": "1358"
+    },
+    "MaxTransactionId": {
+      "Representation": "u32",
+      "Expression": "4294967295"
     },
     "MaxTransactionIdAttributeNumber": {
       "Representation": "i32",
@@ -188265,9 +191470,57 @@
       "Representation": "i32",
       "Expression": "-3"
     },
+    "MinHeapTupleSize": {
+      "Representation": "usize",
+      "Expression": "24"
+    },
+    "MinSizeOfDbaseDropRec": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "MinSizeOfInvalidations": {
+      "Representation": "usize",
+      "Expression": "16"
+    },
+    "MinSizeOfXactAbort": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "MinSizeOfXactAssignment": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "MinSizeOfXactCommit": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "MinSizeOfXactInvals": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "MinSizeOfXactRelfileLocators": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "MinSizeOfXactRunningXacts": {
+      "Representation": "usize",
+      "Expression": "24"
+    },
+    "MinSizeOfXactStatsItems": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "MinSizeOfXactSubxacts": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
     "MinTransactionIdAttributeNumber": {
       "Representation": "i32",
       "Expression": "-2"
+    },
+    "MovedPartitionsBlockNumber": {
+      "Representation": "u32",
+      "Expression": "4294967295"
     },
     "MovedPartitionsOffsetNumber": {
       "Representation": "u32",
@@ -188285,6 +191538,14 @@
       "Representation": "Oid",
       "Expression": "Oid(19)"
     },
+    "NEGOTIATE_GSS_CODE": {
+      "Representation": "i32",
+      "Expression": "80877104"
+    },
+    "NEGOTIATE_SSL_CODE": {
+      "Representation": "i32",
+      "Expression": "80877103"
+    },
     "NETWORK_BTREE_FAM_OID": {
       "Representation": "Oid",
       "Expression": "Oid(1974)"
@@ -188300,6 +191561,18 @@
     "NO_MAX_DSIZE": {
       "Representation": "i32",
       "Expression": "-1"
+    },
+    "NS_PER_MS": {
+      "Representation": "i64",
+      "Expression": "1000000"
+    },
+    "NS_PER_S": {
+      "Representation": "i64",
+      "Expression": "1000000000"
+    },
+    "NS_PER_US": {
+      "Representation": "i64",
+      "Expression": "1000"
     },
     "NUMERICARRAYOID": {
       "Representation": "Oid",
@@ -188380,6 +191653,10 @@
     "NUM_LOCK_PARTITIONS": {
       "Representation": "u32",
       "Expression": "16"
+    },
+    "NUM_MERGE_MATCH_KINDS": {
+      "Representation": "i32",
+      "Expression": "3"
     },
     "NUM_PREDICATELOCK_PARTITIONS": {
       "Representation": "u32",
@@ -188693,6 +191970,10 @@
       "Representation": "u32",
       "Expression": "0"
     },
+    "NodesPerPage": {
+      "Representation": "usize",
+      "Expression": "8164"
+    },
     "NonLeafNodesPerPage": {
       "Representation": "u32",
       "Expression": "4095"
@@ -188776,6 +192057,10 @@
     "OID_INET_SUP_OP": {
       "Representation": "u32",
       "Expression": "933"
+    },
+    "OID_MAX": {
+      "Representation": "u32",
+      "Expression": "4294967295"
     },
     "OID_MULTIRANGE_ADJACENT_MULTIRANGE_OP": {
       "Representation": "u32",
@@ -189063,7 +192348,7 @@
     },
     "PACKAGE_STRING": {
       "Representation": "\u0026::core::ffi::CStr",
-      "Expression": "c\u0022PostgreSQL 17.11\u0022"
+      "Expression": "c\u0022PostgreSQL 17.12\u0022"
     },
     "PACKAGE_TARNAME": {
       "Representation": "\u0026::core::ffi::CStr",
@@ -189075,7 +192360,7 @@
     },
     "PACKAGE_VERSION": {
       "Representation": "\u0026::core::ffi::CStr",
-      "Expression": "c\u002217.11\u0022"
+      "Expression": "c\u002217.12\u0022"
     },
     "PAI_IS_HEAP": {
       "Representation": "u32",
@@ -189185,6 +192470,18 @@
       "Representation": "u32",
       "Expression": "27638956"
     },
+    "PGSTAT_KIND_FIRST_VALID": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "PGSTAT_KIND_LAST": {
+      "Representation": "i32",
+      "Expression": "11"
+    },
+    "PGSTAT_NUM_KINDS": {
+      "Representation": "i32",
+      "Expression": "12"
+    },
     "PGSTAT_NUM_PROGRESS_PARAM": {
       "Representation": "u32",
       "Expression": "20"
@@ -189223,7 +192520,7 @@
     },
     "PG_BACKEND_VERSIONSTR": {
       "Representation": "\u0026::core::ffi::CStr",
-      "Expression": "c\u0022postgres (PostgreSQL) 17.11\\n\u0022"
+      "Expression": "c\u0022postgres (PostgreSQL) 17.12\\n\u0022"
     },
     "PG_BINARY": {
       "Representation": "u32",
@@ -189365,6 +192662,10 @@
       "Representation": "\u0026::core::ffi::CStr",
       "Expression": "c\u0022mmap.\u0022"
     },
+    "PG_ENCODING_BE_LAST": {
+      "Representation": "i32",
+      "Expression": "34"
+    },
     "PG_INSTR_CLOCK": {
       "Representation": "u32",
       "Expression": "1"
@@ -189385,6 +192686,14 @@
       "Representation": "i32",
       "Expression": "-2147483648"
     },
+    "PG_INT64_MAX": {
+      "Representation": "i64",
+      "Expression": "9223372036854775807"
+    },
+    "PG_INT64_MIN": {
+      "Representation": "i64",
+      "Expression": "-9223372036854775808"
+    },
     "PG_INT8_MAX": {
       "Representation": "u32",
       "Expression": "127"
@@ -189396,6 +192705,10 @@
     "PG_IOLBF": {
       "Representation": "u32",
       "Expression": "1"
+    },
+    "PG_IOV_MAX": {
+      "Representation": "i32",
+      "Expression": "32"
     },
     "PG_IO_ALIGN_SIZE": {
       "Representation": "u32",
@@ -189431,7 +192744,7 @@
     },
     "PG_MINORVERSION_NUM": {
       "Representation": "u32",
-      "Expression": "11"
+      "Expression": "12"
     },
     "PG_NDISTINCTOID": {
       "Representation": "Oid",
@@ -189453,9 +192766,65 @@
       "Representation": "Oid",
       "Expression": "Oid(272)"
     },
+    "PG_PROTOCOL_EARLIEST": {
+      "Representation": "i32",
+      "Expression": "196608"
+    },
+    "PG_PROTOCOL_LATEST": {
+      "Representation": "i32",
+      "Expression": "196608"
+    },
     "PG_PUBLIC_NAMESPACE": {
       "Representation": "u32",
       "Expression": "2200"
+    },
+    "PG_SHA224_BLOCK_LENGTH": {
+      "Representation": "u32",
+      "Expression": "64"
+    },
+    "PG_SHA224_DIGEST_LENGTH": {
+      "Representation": "u32",
+      "Expression": "28"
+    },
+    "PG_SHA224_DIGEST_STRING_LENGTH": {
+      "Representation": "u32",
+      "Expression": "57"
+    },
+    "PG_SHA256_BLOCK_LENGTH": {
+      "Representation": "u32",
+      "Expression": "64"
+    },
+    "PG_SHA256_DIGEST_LENGTH": {
+      "Representation": "u32",
+      "Expression": "32"
+    },
+    "PG_SHA256_DIGEST_STRING_LENGTH": {
+      "Representation": "u32",
+      "Expression": "65"
+    },
+    "PG_SHA384_BLOCK_LENGTH": {
+      "Representation": "u32",
+      "Expression": "128"
+    },
+    "PG_SHA384_DIGEST_LENGTH": {
+      "Representation": "u32",
+      "Expression": "48"
+    },
+    "PG_SHA384_DIGEST_STRING_LENGTH": {
+      "Representation": "u32",
+      "Expression": "97"
+    },
+    "PG_SHA512_BLOCK_LENGTH": {
+      "Representation": "u32",
+      "Expression": "128"
+    },
+    "PG_SHA512_DIGEST_LENGTH": {
+      "Representation": "u32",
+      "Expression": "64"
+    },
+    "PG_SHA512_DIGEST_STRING_LENGTH": {
+      "Representation": "u32",
+      "Expression": "129"
     },
     "PG_SNAPSHOTARRAYOID": {
       "Representation": "Oid",
@@ -189489,6 +192858,10 @@
       "Representation": "u32",
       "Expression": "4294967295"
     },
+    "PG_UINT64_MAX": {
+      "Representation": "usize",
+      "Expression": "18446744073709551615"
+    },
     "PG_UINT8_MAX": {
       "Representation": "u32",
       "Expression": "255"
@@ -189499,15 +192872,15 @@
     },
     "PG_VERSION": {
       "Representation": "\u0026::core::ffi::CStr",
-      "Expression": "c\u002217.11\u0022"
+      "Expression": "c\u002217.12\u0022"
     },
     "PG_VERSION_NUM": {
       "Representation": "u32",
-      "Expression": "170011"
+      "Expression": "170012"
     },
     "PG_VERSION_STR": {
       "Representation": "\u0026 :: core :: ffi :: CStr",
-      "Expression": "c\u0022PostgreSQL 17.11 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit\u0022"
+      "Expression": "c\u0022PostgreSQL 17.12 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit\u0022"
     },
     "PG_WAIT_ACTIVITY": {
       "Representation": "u32",
@@ -189629,6 +193002,18 @@
       "Representation": "u32",
       "Expression": "2"
     },
+    "PIPE_CHUNK_SIZE": {
+      "Representation": "i32",
+      "Expression": "4096"
+    },
+    "PIPE_HEADER_SIZE": {
+      "Representation": "usize",
+      "Expression": "9"
+    },
+    "PIPE_MAX_PAYLOAD": {
+      "Representation": "i32",
+      "Expression": "4087"
+    },
     "PIPE_PROTO_DEST_CSVLOG": {
       "Representation": "u32",
       "Expression": "32"
@@ -189652,6 +193037,14 @@
     "PIV_REPORT_STAT": {
       "Representation": "u32",
       "Expression": "2"
+    },
+    "PLATFORM_DEFAULT_WAL_SYNC_METHOD": {
+      "Representation": "i32",
+      "Expression": "1"
+    },
+    "PLPGSQL_XCHECK_ALL": {
+      "Representation": "i32",
+      "Expression": "-1"
     },
     "PLPGSQL_XCHECK_NONE": {
       "Representation": "u32",
@@ -190241,6 +193634,18 @@
       "Representation": "u32",
       "Expression": "8"
     },
+    "P_FIRSTKEY": {
+      "Representation": "u16",
+      "Expression": "2"
+    },
+    "P_HIKEY": {
+      "Representation": "u16",
+      "Expression": "1"
+    },
+    "P_NEW": {
+      "Representation": "u32",
+      "Expression": "4294967295"
+    },
     "P_NONE": {
       "Representation": "u32",
       "Expression": "0"
@@ -190532,6 +193937,10 @@
     "PqMsg_Terminate": {
       "Representation": "u8",
       "Expression": "88u8"
+    },
+    "PredXactListDataSize": {
+      "Representation": "usize",
+      "Expression": "88"
     },
     "ProcedureNameArgsNspIndexId": {
       "Representation": "u32",
@@ -191137,6 +194546,14 @@
       "Representation": "u32",
       "Expression": "1"
     },
+    "REVMAP_CONTENT_SIZE": {
+      "Representation": "usize",
+      "Expression": "8160"
+    },
+    "REVMAP_PAGE_MAXITEMS": {
+      "Representation": "usize",
+      "Expression": "1360"
+    },
     "RI_TRIGGER_FK": {
       "Representation": "u32",
       "Expression": "2"
@@ -191153,6 +194570,10 @@
       "Representation": "u32",
       "Expression": "128"
     },
+    "RM_MAX_BUILTIN_ID": {
+      "Representation": "i32",
+      "Expression": "21"
+    },
     "RM_MAX_CUSTOM_ID": {
       "Representation": "u32",
       "Expression": "255"
@@ -191164,6 +194585,10 @@
     "RM_MIN_CUSTOM_ID": {
       "Representation": "u32",
       "Expression": "128"
+    },
+    "RM_N_BUILTIN_IDS": {
+      "Representation": "i32",
+      "Expression": "22"
     },
     "RM_N_CUSTOM_IDS": {
       "Representation": "u32",
@@ -191385,6 +194810,14 @@
       "Representation": "u32",
       "Expression": "1"
     },
+    "RWConflictDataSize": {
+      "Representation": "usize",
+      "Expression": "48"
+    },
+    "RWConflictPoolHeaderDataSize": {
+      "Representation": "usize",
+      "Expression": "24"
+    },
     "RangeMultirangeTypidIndexId": {
       "Representation": "u32",
       "Expression": "2228"
@@ -191396,6 +194829,10 @@
     "RangeTypidIndexId": {
       "Representation": "u32",
       "Expression": "3542"
+    },
+    "RecoverySerCommitSeqNo": {
+      "Representation": "usize",
+      "Expression": "1"
     },
     "RelationRelationId": {
       "Representation": "Oid",
@@ -191436,6 +194873,34 @@
     "RowShareLock": {
       "Representation": "u32",
       "Expression": "2"
+    },
+    "SCRAM_DEFAULT_SALT_LEN": {
+      "Representation": "u32",
+      "Expression": "16"
+    },
+    "SCRAM_MAX_KEY_LEN": {
+      "Representation": "u32",
+      "Expression": "32"
+    },
+    "SCRAM_RAW_NONCE_LEN": {
+      "Representation": "u32",
+      "Expression": "18"
+    },
+    "SCRAM_SHA_256_DEFAULT_ITERATIONS": {
+      "Representation": "u32",
+      "Expression": "4096"
+    },
+    "SCRAM_SHA_256_KEY_LEN": {
+      "Representation": "u32",
+      "Expression": "32"
+    },
+    "SCRAM_SHA_256_NAME": {
+      "Representation": "\u0026::core::ffi::CStr",
+      "Expression": "c\u0022SCRAM-SHA-256\u0022"
+    },
+    "SCRAM_SHA_256_PLUS_NAME": {
+      "Representation": "\u0026::core::ffi::CStr",
+      "Expression": "c\u0022SCRAM-SHA-256-PLUS\u0022"
     },
     "SECOND": {
       "Representation": "u32",
@@ -191505,6 +194970,14 @@
       "Representation": "u32",
       "Expression": "1"
     },
+    "SGDTSIZE": {
+      "Representation": "usize",
+      "Expression": "16"
+    },
+    "SGITHDRSZ": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
     "SGITMAXNNODES": {
       "Representation": "u32",
       "Expression": "8191"
@@ -191516,6 +194989,10 @@
     "SGITMAXSIZE": {
       "Representation": "u32",
       "Expression": "65535"
+    },
+    "SGNTHDRSZ": {
+      "Representation": "usize",
+      "Expression": "8"
     },
     "SHAREDINVALCATALOG_ID": {
       "Representation": "i32",
@@ -191741,6 +195218,10 @@
       "Representation": "u32",
       "Expression": "8"
     },
+    "SKEW_BUCKET_OVERHEAD": {
+      "Representation": "usize",
+      "Expression": "16"
+    },
     "SKEW_HASH_MEM_PERCENT": {
       "Representation": "u32",
       "Expression": "2"
@@ -191924,6 +195405,10 @@
     "SPGIST_OPTIONS_PROC": {
       "Representation": "u32",
       "Expression": "7"
+    },
+    "SPGIST_PAGE_CAPACITY": {
+      "Representation": "usize",
+      "Expression": "8160"
     },
     "SPGIST_PAGE_ID": {
       "Representation": "u32",
@@ -192273,6 +195758,10 @@
       "Representation": "u32",
       "Expression": "1024"
     },
+    "SYNCHRONOUS_COMMIT_ON": {
+      "Representation": "i32",
+      "Expression": "3"
+    },
     "SYNC_REP_NOT_WAITING": {
       "Representation": "u32",
       "Expression": "0"
@@ -192381,6 +195870,274 @@
       "Representation": "u32",
       "Expression": "4066"
     },
+    "SizeOfBrinCreateIdx": {
+      "Representation": "usize",
+      "Expression": "6"
+    },
+    "SizeOfBrinDesummarize": {
+      "Representation": "usize",
+      "Expression": "10"
+    },
+    "SizeOfBrinInsert": {
+      "Representation": "usize",
+      "Expression": "10"
+    },
+    "SizeOfBrinRevmapExtend": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "SizeOfBrinSamepageUpdate": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfBrinTuple": {
+      "Representation": "usize",
+      "Expression": "5"
+    },
+    "SizeOfBrinUpdate": {
+      "Representation": "usize",
+      "Expression": "14"
+    },
+    "SizeOfBtreeDedup": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfBtreeDelete": {
+      "Representation": "usize",
+      "Expression": "9"
+    },
+    "SizeOfBtreeInsert": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfBtreeMarkPageHalfDead": {
+      "Representation": "usize",
+      "Expression": "20"
+    },
+    "SizeOfBtreeNewroot": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "SizeOfBtreeReusePage": {
+      "Representation": "usize",
+      "Expression": "25"
+    },
+    "SizeOfBtreeSplit": {
+      "Representation": "usize",
+      "Expression": "10"
+    },
+    "SizeOfBtreeUnlinkPage": {
+      "Representation": "usize",
+      "Expression": "36"
+    },
+    "SizeOfBtreeUpdate": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfBtreeVacuum": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "SizeOfCommitTsSet": {
+      "Representation": "usize",
+      "Expression": "16"
+    },
+    "SizeOfCommitTsTruncate": {
+      "Representation": "usize",
+      "Expression": "12"
+    },
+    "SizeOfGistxlogDelete": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "SizeOfGistxlogPageDelete": {
+      "Representation": "usize",
+      "Expression": "10"
+    },
+    "SizeOfGistxlogPageReuse": {
+      "Representation": "usize",
+      "Expression": "25"
+    },
+    "SizeOfHashAddOvflPage": {
+      "Representation": "usize",
+      "Expression": "3"
+    },
+    "SizeOfHashDelete": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfHashInitBitmapPage": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfHashInitMetaPage": {
+      "Representation": "usize",
+      "Expression": "14"
+    },
+    "SizeOfHashInsert": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfHashMovePageContents": {
+      "Representation": "usize",
+      "Expression": "3"
+    },
+    "SizeOfHashSplitAllocPage": {
+      "Representation": "usize",
+      "Expression": "9"
+    },
+    "SizeOfHashSplitComplete": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "SizeOfHashSqueezePage": {
+      "Representation": "usize",
+      "Expression": "12"
+    },
+    "SizeOfHashUpdateMetaPage": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "SizeOfHashVacuumOnePage": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "SizeOfHeapConfirm": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfHeapDelete": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "SizeOfHeapHeader": {
+      "Representation": "usize",
+      "Expression": "5"
+    },
+    "SizeOfHeapInplace": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfHeapInsert": {
+      "Representation": "usize",
+      "Expression": "3"
+    },
+    "SizeOfHeapLock": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "SizeOfHeapLockUpdated": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "SizeOfHeapMultiInsert": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "SizeOfHeapNewCid": {
+      "Representation": "usize",
+      "Expression": "34"
+    },
+    "SizeOfHeapPrune": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfHeapTruncate": {
+      "Representation": "usize",
+      "Expression": "12"
+    },
+    "SizeOfHeapUpdate": {
+      "Representation": "usize",
+      "Expression": "14"
+    },
+    "SizeOfHeapVisible": {
+      "Representation": "usize",
+      "Expression": "5"
+    },
+    "SizeOfLogicalMessage": {
+      "Representation": "usize",
+      "Expression": "24"
+    },
+    "SizeOfMultiInsertTuple": {
+      "Representation": "usize",
+      "Expression": "7"
+    },
+    "SizeOfMultiXactCreate": {
+      "Representation": "usize",
+      "Expression": "12"
+    },
+    "SizeOfMultiXactTruncate": {
+      "Representation": "usize",
+      "Expression": "20"
+    },
+    "SizeOfPageHeaderData": {
+      "Representation": "usize",
+      "Expression": "24"
+    },
+    "SizeOfSpgxlogMoveLeafs": {
+      "Representation": "usize",
+      "Expression": "20"
+    },
+    "SizeOfSpgxlogPickSplit": {
+      "Representation": "usize",
+      "Expression": "28"
+    },
+    "SizeOfSpgxlogVacuumLeaf": {
+      "Representation": "usize",
+      "Expression": "16"
+    },
+    "SizeOfSpgxlogVacuumRedirect": {
+      "Representation": "usize",
+      "Expression": "10"
+    },
+    "SizeOfSpgxlogVacuumRoot": {
+      "Representation": "usize",
+      "Expression": "12"
+    },
+    "SizeOfXLogLongPHD": {
+      "Representation": "usize",
+      "Expression": "40"
+    },
+    "SizeOfXLogRecord": {
+      "Representation": "usize",
+      "Expression": "24"
+    },
+    "SizeOfXLogRecordBlockCompressHeader": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfXLogRecordBlockHeader": {
+      "Representation": "usize",
+      "Expression": "4"
+    },
+    "SizeOfXLogRecordBlockImageHeader": {
+      "Representation": "usize",
+      "Expression": "5"
+    },
+    "SizeOfXLogRecordDataHeaderLong": {
+      "Representation": "usize",
+      "Expression": "5"
+    },
+    "SizeOfXLogRecordDataHeaderShort": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "SizeOfXLogShortPHD": {
+      "Representation": "usize",
+      "Expression": "24"
+    },
+    "SizeofHeapTupleHeader": {
+      "Representation": "usize",
+      "Expression": "23"
+    },
+    "SizeofMinimalTupleHeader": {
+      "Representation": "usize",
+      "Expression": "15"
+    },
+    "SlotsPerFSMPage": {
+      "Representation": "usize",
+      "Expression": "4069"
+    },
     "SpecTokenOffsetNumber": {
       "Representation": "u32",
       "Expression": "65534"
@@ -192440,6 +196197,10 @@
     "SubscriptionRelation_Rowtype_Id": {
       "Representation": "u32",
       "Expression": "6101"
+    },
+    "SysCacheSize": {
+      "Representation": "i32",
+      "Expression": "84"
     },
     "TABLESPACE_MAP": {
       "Representation": "\u0026::core::ffi::CStr",
@@ -192557,6 +196318,14 @@
       "Representation": "u32",
       "Expression": "109203528"
     },
+    "TIMESTAMP_INFINITY": {
+      "Representation": "i64",
+      "Expression": "9223372036854775807"
+    },
+    "TIMESTAMP_MINUS_INFINITY": {
+      "Representation": "i64",
+      "Expression": "-9223372036854775808"
+    },
     "TIMETZARRAYOID": {
       "Representation": "Oid",
       "Expression": "Oid(1270)"
@@ -192585,9 +196354,17 @@
       "Representation": "u32",
       "Expression": "4"
     },
+    "TOAST_INDEX_TARGET": {
+      "Representation": "usize",
+      "Expression": "510"
+    },
     "TOAST_LZ4_COMPRESSION": {
       "Representation": "u8",
       "Expression": "108u8"
+    },
+    "TOAST_MAX_CHUNK_SIZE": {
+      "Representation": "usize",
+      "Expression": "1996"
     },
     "TOAST_NEEDS_CHANGE": {
       "Representation": "u32",
@@ -192605,6 +196382,10 @@
       "Representation": "u8",
       "Expression": "112u8"
     },
+    "TOAST_POINTER_SIZE": {
+      "Representation": "usize",
+      "Expression": "18"
+    },
     "TOAST_TUPLES_PER_PAGE": {
       "Representation": "u32",
       "Expression": "4"
@@ -192612,6 +196393,18 @@
     "TOAST_TUPLES_PER_PAGE_MAIN": {
       "Representation": "u32",
       "Expression": "1"
+    },
+    "TOAST_TUPLE_TARGET": {
+      "Representation": "usize",
+      "Expression": "2032"
+    },
+    "TOAST_TUPLE_TARGET_MAIN": {
+      "Representation": "usize",
+      "Expression": "8160"
+    },
+    "TOAST_TUPLE_THRESHOLD": {
+      "Representation": "usize",
+      "Expression": "2032"
     },
     "TODAY": {
       "Representation": "\u0026::core::ffi::CStr",
@@ -192824,6 +196617,10 @@
     "TSParserRelationId": {
       "Representation": "Oid",
       "Expression": "Oid(3601)"
+    },
+    "TSQS_SIGLEN": {
+      "Representation": "usize",
+      "Expression": "64"
     },
     "TSQUERYARRAYOID": {
       "Representation": "Oid",
@@ -193249,6 +197046,10 @@
       "Representation": "u32",
       "Expression": "3877"
     },
+    "TopSubTransactionId": {
+      "Representation": "u32",
+      "Expression": "1"
+    },
     "TransformOidIndexId": {
       "Representation": "u32",
       "Expression": "3574"
@@ -193301,6 +197102,10 @@
       "Representation": "u32",
       "Expression": "17"
     },
+    "UNIXSOCK_PATH_BUFLEN": {
+      "Representation": "usize",
+      "Expression": "108"
+    },
     "UNIX_EPOCH_JDATE": {
       "Representation": "u32",
       "Expression": "2440588"
@@ -193325,13 +197130,25 @@
       "Representation": "u32",
       "Expression": "0"
     },
+    "USECS_PER_DAY": {
+      "Representation": "i64",
+      "Expression": "86400000000"
+    },
+    "USECS_PER_HOUR": {
+      "Representation": "i64",
+      "Expression": "3600000000"
+    },
+    "USECS_PER_MINUTE": {
+      "Representation": "i64",
+      "Expression": "60000000"
+    },
+    "USECS_PER_SEC": {
+      "Representation": "i64",
+      "Expression": "1000000"
+    },
     "USER_LOCKMETHOD": {
       "Representation": "u32",
       "Expression": "2"
-    },
-    "USE_ASSERT_CHECKING": {
-      "Representation": "u32",
-      "Expression": "1"
     },
     "USE_AVX512_POPCNT_WITH_RUNTIME_CHECK": {
       "Representation": "u32",
@@ -193501,6 +197318,22 @@
       "Representation": "Oid",
       "Expression": "Oid(4218)"
     },
+    "VARHDRSZ": {
+      "Representation": "i32",
+      "Expression": "4"
+    },
+    "VARHDRSZ_COMPRESSED": {
+      "Representation": "usize",
+      "Expression": "8"
+    },
+    "VARHDRSZ_EXTERNAL": {
+      "Representation": "usize",
+      "Expression": "2"
+    },
+    "VARHDRSZ_SHORT": {
+      "Representation": "usize",
+      "Expression": "1"
+    },
     "VARLENA_EXTSIZE_BITS": {
       "Representation": "u32",
       "Expression": "30"
@@ -193532,6 +197365,10 @@
     "VOIDOID": {
       "Representation": "Oid",
       "Expression": "Oid(2278)"
+    },
+    "VersionedDatumOffsetNumber": {
+      "Representation": "u32",
+      "Expression": "65532"
     },
     "ViewSelectRuleName": {
       "Representation": "\u0026::core::ffi::CStr",
@@ -194445,6 +198282,10 @@
       "Representation": "u32",
       "Expression": "569278163"
     },
+    "__PGRX_GENERATION": {
+      "Representation": "\u0026str",
+      "Expression": "\u0022740e4b007d6a3e9c7719c85ba1715154e2338078722864bd12cd3e4b464b4c8f\u0022"
+    },
     "spgFirstIncludeColumn": {
       "Representation": "u32",
       "Expression": "1"
@@ -194454,5 +198295,5 @@
       "Expression": "0"
     }
   },
-  "SourceRevision": "fc91c63ebad11784647b50ee7e265c1fd9c9924f"
+  "SourceRevision": "357d7580436f0b637d81741aa68fdb1a4c3d394d"
 }
