@@ -15,7 +15,8 @@ Provides named PostgreSQL SQLSTATE strings for error reporting, diagnostics and 
 public static class PgSqlStates
 ```
 
-Includes the union of the PostgreSQL 13 through 18 and 19 RC1 catalogs, including aliases and retired names.
+Includes the union of the PostgreSQL 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 catalogs, including aliases and
+retired names.
 A constant does not imply that its associated server feature exists in every PostgreSQL version.
 These names supplement the string-based diagnostic APIs; extension-specific SQLSTATE strings remain supported.
 
@@ -394,6 +395,18 @@ public const string DatetimeValueOutOfRange = "22008"
 ```
 
 PostgreSQL macro <code>ERRCODE_DATETIME_VALUE_OUT_OF_RANGE</code>.
+
+<a id="member-20b69db60fecddce"></a>
+
+### DatumVersionMismatch
+
+The PostgreSQL <code>datum_version_mismatch</code> SQLSTATE (<code>22P07</code>).
+
+```csharp
+public const string DatumVersionMismatch = "22P07"
+```
+
+PostgreSQL macro <code>ERRCODE_DATUM_VERSION_MISMATCH</code>. Present in the PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7, 19.0 source catalogs.
 
 <a id="member-f73dfa4d485ecb36"></a>
 
@@ -1113,7 +1126,7 @@ The PostgreSQL <code>file_name_too_long</code> SQLSTATE (<code>58P03</code>).
 public const string FileNameTooLong = "58P03"
 ```
 
-PostgreSQL macro <code>ERRCODE_FILE_NAME_TOO_LONG</code>. Present in the PostgreSQL 18, 19 RC1 source catalogs.
+PostgreSQL macro <code>ERRCODE_FILE_NAME_TOO_LONG</code>. Present in the PostgreSQL 18.7, 19.0 source catalogs.
 
 <a id="member-47376240efb544c0"></a>
 
@@ -1197,7 +1210,7 @@ The PostgreSQL <code>idle_session_timeout</code> SQLSTATE (<code>57P05</code>).
 public const string IdleSessionTimeout = "57P05"
 ```
 
-PostgreSQL macro <code>ERRCODE_IDLE_SESSION_TIMEOUT</code>. Present in the PostgreSQL 14, 15, 16, 17, 18, 19 RC1 source catalogs.
+PostgreSQL macro <code>ERRCODE_IDLE_SESSION_TIMEOUT</code>. Present in the PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7, 19.0 source catalogs.
 
 <a id="member-91808915b66a361b"></a>
 
@@ -1425,7 +1438,7 @@ The PostgreSQL <code>invalid_argument_for_xquery</code> SQLSTATE (<code>10608</c
 public const string InvalidArgumentForXQuery = "10608"
 ```
 
-PostgreSQL macro <code>ERRCODE_INVALID_ARGUMENT_FOR_XQUERY</code>. Present in the PostgreSQL 18, 19 RC1 source catalogs.
+PostgreSQL macro <code>ERRCODE_INVALID_ARGUMENT_FOR_XQUERY</code>. Present in the PostgreSQL 18.7, 19.0 source catalogs.
 
 <a id="member-85407a1924361b30"></a>
 
@@ -2493,7 +2506,7 @@ The PostgreSQL <code>snapshot_too_old</code> SQLSTATE (<code>72000</code>).
 public const string SnapshotTooOld = "72000"
 ```
 
-PostgreSQL macro <code>ERRCODE_SNAPSHOT_TOO_OLD</code>. Present in the PostgreSQL 13, 14, 15, 16 source catalogs.
+PostgreSQL macro <code>ERRCODE_SNAPSHOT_TOO_OLD</code>. Present in the PostgreSQL 13.23, 14.25, 15.20, 16.16 source catalogs.
 
 <a id="member-3963e9305a430b12"></a>
 
@@ -2529,7 +2542,7 @@ The PostgreSQL <code>sql_json_item_cannot_be_cast_to_target_type</code> SQLSTATE
 public const string SqlJsonItemCannotBeCastToTargetType = "2203G"
 ```
 
-PostgreSQL macro <code>ERRCODE_SQL_JSON_ITEM_CANNOT_BE_CAST_TO_TARGET_TYPE</code>. Present in the PostgreSQL 15, 16, 17, 18, 19 RC1 source catalogs.
+PostgreSQL macro <code>ERRCODE_SQL_JSON_ITEM_CANNOT_BE_CAST_TO_TARGET_TYPE</code>. Present in the PostgreSQL 15.20, 16.16, 17.12, 18.7, 19.0 source catalogs.
 
 <a id="member-6d9e7a6dfa516483"></a>
 
@@ -2901,7 +2914,7 @@ The PostgreSQL <code>transaction_timeout</code> SQLSTATE (<code>25P04</code>).
 public const string TransactionTimeout = "25P04"
 ```
 
-PostgreSQL macro <code>ERRCODE_TRANSACTION_TIMEOUT</code>. Present in the PostgreSQL 17, 18, 19 RC1 source catalogs.
+PostgreSQL macro <code>ERRCODE_TRANSACTION_TIMEOUT</code>. Present in the PostgreSQL 17.12, 18.7, 19.0 source catalogs.
 
 <a id="member-84b9f86c79253a5f"></a>
 

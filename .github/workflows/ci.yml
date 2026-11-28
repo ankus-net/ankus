@@ -94,7 +94,7 @@ jobs:
         id: runtime-cache
         with:
           path: artifacts/nativeaot/${{ matrix.rid }}
-          key: nativeaot-v3-${{ matrix.rid }}-${{ runner.os != 'Windows' && runner.environment == 'self-hosted' && 'dedicated-' || '' }}${{ steps.runtime.outputs.commit }}
+          key: nativeaot-v4-${{ matrix.rid }}-${{ runner.os != 'Windows' && runner.environment == 'self-hosted' && 'dedicated-' || '' }}${{ steps.runtime.outputs.commit }}
 
       - uses: actions/checkout@v7
         if: steps.runtime-cache.outputs.cache-hit != 'true'
@@ -199,6 +199,10 @@ jobs:
           restore-keys: bindings-v1-${{ runner.os }}-${{ runner.arch }}-pg${{ matrix.postgresql }}-
 
       - name: Build PostgreSQL tests
+        env:
+          # The dedicated Windows runners name each major's installation in a secret, so moving to a new minor release needs
+          # no runner restart; hosted runners get none and use their own PGROOT.
+          ANKUS_PGROOT: ${{ matrix.rid == 'win-x64' && secrets[format('ANKUS_WINDOWS_PG{0}_ROOT', matrix.postgresql)] || '' }}
         run: >-
           dotnet run --file ./eng/Ankus.Ci.cs -- runtime-test-build
           ${{ matrix.rid }}

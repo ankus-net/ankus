@@ -83,7 +83,7 @@ decoding context. Installing the extension's files is enough;
 backends load the plugin for the SQL slot functions, and a WAL sender loads it
 for `START_REPLICATION` on a logical replication connection.
 
-PostgreSQL 14.24, 15.19, 16.15, 17.11, 18.6, 19 beta 3 and later releases load
+PostgreSQL 14.24, 15.19, 16.15, 17.11, 18.6 and 19, and later releases, load
 only the output plugins listed in `output_plugin_libraries`, for every role,
 including superusers. The setting's default lists only `pgoutput` and
 `test_decoding`. PostgreSQL 13 has no such setting. A DBA adds a trusted

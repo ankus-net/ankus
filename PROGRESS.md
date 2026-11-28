@@ -271,6 +271,41 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
 
 ## Active validation and work
 
+- PostgreSQL 19.0 shipped on 2026-11-19, and 14.25, 15.20, 16.16, 17.12 and
+  18.7 on 2026-11-12 with the fix for CVE-2026-6460. pgrx 0.20.0 and 0.20.1
+  followed; their 100 commits are triaged in the
+  [0.20.1 delta](docs/contributing/evidence/parity-requirements.md#pgrx-0201-release-delta-and-refresh-gates),
+  where every open port stays listed. Development and CI servers now run 13.23,
+  14.25, 15.20, 16.16, 17.12, 18.7 and 19.0: PGDG packages on both Linux hosts,
+  `ankus init` builds and Homebrew on the MacBook, MacPorts and an `ankus init`
+  build on the Intel Mac mini, and EDB archives on the Windows runners, whose
+  primary job now selects its installation by secret as the version workflows
+  do. The header manifests for all seven are current. `PgSqlStates` is
+  regenerated from the new tags and gains `DatumVersionMismatch` (22P07). Fixed
+  releases check a composite datum's version before reading it. Typed composite
+  arguments already read through `DatumGetHeapTupleHeader` and
+  `heap_deform_tuple`, but a raw `PgDatum` copy of a composite was detoasted
+  and flattened, which stamped a datum formed before the upgrade as current; it
+  now takes its header from `DatumGetHeapTupleHeader` too. New backend tests
+  read a composite formed under a rolled-back `ALTER TYPE` and unmarked
+  composites through both paths: they raise 22P07 on the fixed releases and
+  read unchanged on 13.23, and the raw case returned its value without an
+  error on 19.0 before the change. `CompositeDatumTests` passes on Linux x64
+  for each of the seven versions.
+- The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
+  every time: the postmaster stopped with "host service threads did not detach".
+  PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
+  `artifacts/nativeaot` whenever one exists, and this checkout still had one
+  staged on 2026-10-10, before fork commit `c3a7618b` replaced that fixed-time
+  failure with progress reports. The same test failed on 18.7 with that payload
+  and passed on 19.0 with the pinned 10.0.15-ankus.3 package. Staging now writes
+  the runtime's version beside the payload, CI checks it, and a repository build
+  stops when a staged payload names another version or none; with the old
+  payload restored, the build fails with that message. CI's runtime cache keys
+  move to v4 so each platform restages once with the file. On the pinned runtime
+  the complete suite passes on Linux x64 with 19.0: 15,411 tests, 15,348
+  passed, 63 platform skips, no failures.
+
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
   minutes. Two of its three macOS failures came from Ankus's generated binding

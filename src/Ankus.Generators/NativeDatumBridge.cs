@@ -69,18 +69,22 @@ internal static class NativeDatumBridge
             if (by_value || length != -1)
                 return datumCopy(datum, by_value, length);
 
-            struct varlena *flat = PG_DETOAST_DATUM_COPY(datum);
             Oid base = getBaseType(type);
             if (base == RECORDOID || get_typtype(base) == TYPTYPE_COMPOSITE)
             {
-                HeapTupleHeader tuple = (HeapTupleHeader) flat;
+                /* Releases that version composite datums mark, in DatumGetHeapTupleHeader, one formed before they
+                 * did, so the flattening checks it against its row type's definition rather than stamping it as
+                 * current (CVE-2026-6460). The flattened tuple is a new allocation either way. */
+                HeapTupleHeader tuple = DatumGetHeapTupleHeader(datum);
                 TupleDesc descriptor = lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(tuple), HeapTupleHeaderGetTypMod(tuple));
                 Datum copy = toast_flatten_tuple_to_datum(tuple, HeapTupleHeaderGetDatumLength(tuple), descriptor);
                 ReleaseTupleDesc(descriptor);
+                if ((Pointer) tuple != DatumGetPointer(datum))
+                    pfree(tuple);
                 return copy;
             }
 
-            return PointerGetDatum(flat);
+            return PointerGetDatum(PG_DETOAST_DATUM_COPY(datum));
         }
 
         static Datum

@@ -53,6 +53,104 @@ public sealed class CompositeDatumTests(TestContext context)
             }, context.CancellationToken);
 
     /// <summary>
+    /// A composite formed while a rolled-back <c>ALTER TYPE</c> was in effect keeps that definition's layout after another
+    /// attribute takes the same position. Releases that version composite datums raise 22P07 as a function reads it, rather
+    /// than read the stored text with the current layout (CVE-2026-6460), and the transaction goes on past a savepoint.
+    /// </summary>
+    [TestMethod]
+    public Task CompositesFromRolledBackRowTypesRaiseDatumVersionMismatch()
+        => PostgresFixture.Cluster.RunInTransactionAsync(nameof(CompositesFromRolledBackRowTypesRaiseDatumVersionMismatch),
+            async (connection, transaction, token) =>
+            {
+                if (!await VersionsCompositeDatumsAsync(connection, transaction, token))
+                {
+                    return;
+                }
+
+                await using (var setup = new NpgsqlCommand("CREATE TYPE tuple_values.stale_dog AS (name text)", connection, transaction))
+                {
+                    await setup.ExecuteNonQueryAsync(token);
+                }
+
+                await transaction.SaveAsync("stale_dog", token);
+                await using (var stale = new NpgsqlCommand("""
+                    DO $$
+                    DECLARE dog record;
+                    BEGIN
+                        BEGIN
+                            ALTER TYPE tuple_values.stale_dog ADD ATTRIBUTE scritches text;
+                            dog := ROW('Nami', repeat('A', 32))::tuple_values.stale_dog;
+                            RAISE EXCEPTION 'roll back the ALTER TYPE';
+                        EXCEPTION WHEN raise_exception THEN NULL;
+                        END;
+                        ALTER TYPE tuple_values.stale_dog ADD ATTRIBUTE scritches int8;
+                        PERFORM tuple_values.tuple_record(dog, 0);
+                    END $$
+                    """, connection, transaction))
+                {
+                    PostgresException error = await Assert.ThrowsExactlyAsync<PostgresException>(() => stale.ExecuteNonQueryAsync(token));
+                    Assert.AreEqual(PgSqlStates.DatumVersionMismatch, error.SqlState, error.MessageText);
+                    Assert.AreEqual("row type of datum tuple was altered after the datum's creation", error.MessageText);
+                }
+
+                await transaction.RollbackAsync("stale_dog", token);
+                await using var valid = new NpgsqlCommand("SELECT (tuple_values.tuple_dog(ROW('Nami', 3)::tuple_values.dog, 0)).age", connection, transaction);
+                Assert.AreEqual(3, await valid.ExecuteScalarAsync(token));
+            }, context.CancellationToken);
+
+    /// <summary>
+    /// A composite formed by a release before composite datums carried versions, as one stored before a minor upgrade is,
+    /// is marked as such when Ankus reads it, through a typed composite argument and through a raw datum copied before it
+    /// is read, so releases that version composite datums check it against its row type's current definition and raise
+    /// 22P07 (CVE-2026-6460). Earlier releases read it as it is.
+    /// </summary>
+    /// <param name="query">The typed or raw read of an unmarked tuple_values.dog.</param>
+    [TestMethod]
+    [DataRow("SELECT (tuple_values.tuple_dog(tests.unmarked_composite(ROW('Nami', 3)::tuple_values.dog), 0)).age")]
+    [DataRow("SELECT tuple_values.raw_record_second_integer(tests.unmarked_composite(ROW('Nami', 3)::tuple_values.dog))")]
+    public Task CompositesFromEarlierReleasesAreCheckedWhenRead(string query)
+        => PostgresFixture.Cluster.RunInTransactionAsync(nameof(CompositesFromEarlierReleasesAreCheckedWhenRead),
+            async (connection, transaction, token) =>
+            {
+                bool versioned = await VersionsCompositeDatumsAsync(connection, transaction, token);
+                await transaction.SaveAsync("unmarked", token);
+                await using (var read = new NpgsqlCommand(query, connection, transaction))
+                {
+                    if (versioned)
+                    {
+                        PostgresException error = await Assert.ThrowsExactlyAsync<PostgresException>(() => read.ExecuteScalarAsync(token));
+                        Assert.AreEqual(PgSqlStates.DatumVersionMismatch, error.SqlState, error.MessageText);
+                    }
+                    else
+                    {
+                        Assert.AreEqual(3, await read.ExecuteScalarAsync(token));
+                    }
+                }
+
+                await transaction.RollbackAsync("unmarked", token);
+                await using var valid = new NpgsqlCommand("SELECT tuple_values.raw_record_second_integer(ROW('Nami', 3)::tuple_values.dog)", connection, transaction);
+                Assert.AreEqual(3, await valid.ExecuteScalarAsync(token));
+            }, context.CancellationToken);
+
+    // PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 record a version in each composite datum. PostgreSQL 13 has
+    // no release that does.
+    private static async Task<bool> VersionsCompositeDatumsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken token)
+    {
+        await using var version = new NpgsqlCommand("SELECT current_setting('server_version_num')::integer", connection, transaction);
+        int number = (int)(await version.ExecuteScalarAsync(token))!;
+        return (number / 10000) switch
+        {
+            14 => number >= 140025,
+            15 => number >= 150020,
+            16 => number >= 160016,
+            17 => number >= 170012,
+            18 => number >= 180007,
+            >= 19 => true,
+            _ => false,
+        };
+    }
+
+    /// <summary>
     /// Preserves every scalar family through tuple cells, including exact infinities, numeric scale, and nested arrays.
     /// </summary>
     /// <param name="mode">The ownership path.</param>

@@ -60,6 +60,14 @@ public static class CompositeFunctions
     public static PgHeapTuple? TupleRecord(PgHeapTuple? value, int mode) => Exchange(value, mode);
 
     /// <summary>
+    /// Copies a composite as a raw datum and reads its second attribute from the copy, as code that keeps a raw value
+    /// and reads it later does.
+    /// </summary>
+    [PgFunction(Requires = ["composite-types"])]
+    public static int? RawRecordSecondInteger([PgSqlType("record", Schema = "pg_catalog")] PgDatum value)
+        => value.CopyTo(PgMemoryContext.Current).Read<PgHeapTuple>().Get<int?>(1);
+
+    /// <summary>
     /// Exchanges arrays without inferring identity from a first nonnull element.
     /// </summary>
     [PgFunction(Requires = ["composite-types"])]

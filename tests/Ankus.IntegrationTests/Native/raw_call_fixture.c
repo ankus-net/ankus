@@ -1,5 +1,6 @@
 /* Appended to actual selected-header call bodies by NativeRawCallFixtureCompiler. */
 #include "fmgr.h"
+#include "access/htup_details.h"
 #include "access/xact.h"
 #include "executor/spi.h"
 #include "miscadmin.h"
@@ -9,6 +10,8 @@
 #include "utils/resowner.h"
 
 PG_MODULE_MAGIC;
+PGDLLEXPORT Datum ankus_test_unmarked_composite(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_unmarked_composite);
 PGDLLEXPORT Datum ankus_test_raw_call_address(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_raw_call_address);
 PGDLLEXPORT Datum ankus_test_raw_call_holdoffs(PG_FUNCTION_ARGS);
@@ -312,4 +315,19 @@ ankus_test_pending_error_cleanup(PG_FUNCTION_ARGS)
     }
     PG_END_TRY();
     PG_RETURN_VOID();
+}
+
+/* Returns a copy of a composite without the datum marking that releases fixing CVE-2026-6460 add, as a composite
+ * formed by an earlier release and stored before the upgrade is. Earlier releases have no marking to clear. */
+Datum
+ankus_test_unmarked_composite(PG_FUNCTION_ARGS)
+{
+    HeapTupleHeader source = PG_GETARG_HEAPTUPLEHEADER(0);
+    uint32 length = HeapTupleHeaderGetDatumLength(source);
+    HeapTupleHeader copy = palloc(length);
+    memcpy(copy, source, length);
+#ifdef HEAP_IS_DATUM
+    HeapTupleHeaderClearDatum(copy);
+#endif
+    PG_RETURN_HEAPTUPLEHEADER(copy);
 }

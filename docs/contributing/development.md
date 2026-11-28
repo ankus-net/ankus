@@ -135,8 +135,13 @@ the artifact name, directory and command argument together. Primary CI produces
 the first three; the additional-platforms workflow produces `osx-x64`. Artifacts
 expire, so an older checkout may need a new workflow run. The staged directory
 must contain `aotsdk/System.Private.CoreLib.dll`, the compiler and its native
-libraries under `compiler/`, and runtime license files under `source/`.
-The repository SDK automatically selects these payloads. `runtime-pack` restores
+libraries under `compiler/`, runtime license files under `source/`, and
+`ankus-runtime-version.txt`, which staging writes with the runtime's package
+version. The repository SDK automatically selects these payloads. A build stops
+when a staged payload's version file is missing or names another version than
+the checkout pins, since a payload left from an earlier runtime would otherwise
+replace the pinned one; restage it, or delete the directory to use the
+released packages. `runtime-pack` restores
 the compiler's executable permission on Unix and creates matching runtime and
 compiler packages in `artifacts/packages` for external package consumers.
 

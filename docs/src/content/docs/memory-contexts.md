@@ -177,7 +177,7 @@ PostgreSQL's larger allocation size limit. Huge allocations still depend on
 available memory. The `alignment` argument accepts zero for native default
 alignment, or a power of two below 128 MiB. Alignment above the server's native
 default requires PostgreSQL 16 or later. Aligned `TryAllocate` and `TryReallocate`
-require PostgreSQL 16.15, 17.11, 18.6, or 19 beta 3 or later because earlier releases have
+require PostgreSQL 16.15, 17.11, 18.6, 19 or later because earlier releases have
 unsafe native no-OOM handling. PostgreSQL 19 development snapshots are also
 rejected for these requests, because their version number cannot show whether
 the fix is present. These requests raise SQLSTATE `0A000`. Ordinary alignment remains

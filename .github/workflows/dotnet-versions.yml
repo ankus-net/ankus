@@ -65,7 +65,7 @@ jobs:
         id: runtime-cache
         with:
           path: artifacts/${{ steps.runtime.outputs.staging }}/${{ matrix.rid }}
-          key: nativeaot-v3-${{ matrix.rid }}-${{ runner.os != 'Windows' && 'dedicated-' || '' }}${{ steps.runtime.outputs.commit }}
+          key: nativeaot-v4-${{ matrix.rid }}-${{ runner.os != 'Windows' && 'dedicated-' || '' }}${{ steps.runtime.outputs.commit }}
 
       - uses: actions/checkout@v7
         if: steps.runtime-cache.outputs.cache-hit != 'true'

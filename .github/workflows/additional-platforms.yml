@@ -52,7 +52,7 @@ jobs:
         id: runtime-cache
         with:
           path: artifacts/nativeaot/osx-x64
-          key: nativeaot-v3-osx-x64-dedicated-${{ steps.runtime.outputs.commit }}
+          key: nativeaot-v4-osx-x64-dedicated-${{ steps.runtime.outputs.commit }}
 
       - uses: actions/checkout@v7
         if: steps.runtime-cache.outputs.cache-hit != 'true'
@@ -246,7 +246,7 @@ jobs:
         id: runtime-cache
         with:
           path: artifacts/nativeaot/osx-arm64
-          key: nativeaot-v3-osx-arm64-dedicated-${{ steps.runtime.outputs.commit }}
+          key: nativeaot-v4-osx-arm64-dedicated-${{ steps.runtime.outputs.commit }}
 
       - uses: actions/checkout@v7
         if: steps.runtime-cache.outputs.cache-hit != 'true'

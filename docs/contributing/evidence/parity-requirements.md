@@ -17,6 +17,74 @@ README. Each family's public APIs, options, error behavior, ownership rules, exa
 cases require implementation and evidence. Family coverage is not API-by-API completion evidence; the
 [public API mapping](pgrx-api-mapping.md) records that item by item.
 
+### pgrx 0.20.1 release delta and refresh gates
+
+pgrx [0.20.0](https://github.com/pgcentralfoundation/pgrx/releases/tag/v0.20.0)
+and [0.20.1](https://github.com/pgcentralfoundation/pgrx/releases/tag/v0.20.1)
+add 100 commits after 0.19.3 (`v0.19.3..v0.20.1`, ending at `357d7580`). pgrx
+0.20 drops PostgreSQL 13 and 14; Ankus keeps both, so their catalogs stay on
+0.19.3 when the other majors move. Each change is classified below. Open items
+stay required until implemented and proven.
+
+PostgreSQL releases (#2420, #2501, #2523, #2498, #2499):
+
+| Upstream change | Required Ankus behavior and status |
+| --- | --- |
+| 19.0 and the November minors | Development and CI servers move to 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 on every platform; the header manifests are current for all seven. Done on 2026-11-28; full suites pending. |
+| CVE-2026-6460, `33ca1d85` | Typed composite arguments read through `DatumGetHeapTupleHeader` and `heap_deform_tuple`, which check datum versions on fixed releases. A raw `PgDatum` copy of a composite now also gets its header through `DatumGetHeapTupleHeader`, so a datum formed before the minor upgrade is marked and checked rather than re-stamped as current by `toast_flatten_tuple_to_datum`. `CompositeDatumTests` covers a rolled-back `ALTER TYPE` and unmarked datums through both paths. |
+| SQLSTATE 22P07, `3ce5366a` | `PgSqlStates` is generated from `REL_13_23`, `REL_14_25`, `REL_15_20`, `REL_16_16`, `REL_17_12`, `REL_18_7` and `REL_19_0` and includes `DatumVersionMismatch`. Done. |
+| Binding pin, `e0995ebd`, `357d7580` | Open: pin 15–19 to `357d7580` and keep 13–14 on `fc91c63e`; regenerate raw catalogs, OIDs, manifests and attribution; add `utils/timeout.h` (`d8e43231`) and the other new includes; record `DatumGetHeapTupleHeader` and `DatumGetHeapTupleHeaderCopy`, functions from 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 and macros before, in the helper transitions. |
+
+Open ports, smallest first:
+
+| Upstream change | Required Ankus behavior |
+| --- | --- |
+| Migration guide, `220551c0`, `d447b540` | The from-pgrx guide states where 0.20 differs for Ankus users, including that 13 and 14 remain supported. |
+| Release-list retry, `743fe3c1` | Retry the source index and checksum fetches as archive downloads already are. |
+| Rethrow fields, `3bf6120d` | Carry `message_id`, `context_domain` and `saved_errno` through capture and rethrow. |
+| Test client environment, `cbe1a728` | Set `PGHOST`, `PGPORT` and `PGUSER` for test-cluster backends so a `[PgTest]` can open a second session. |
+| Regress test names, `ad360e64`, `56f7b3cc` | Accept several names in order; prove that only `setup.sql` is setup. |
+| Regress version directives, `d23b46c2` | `skip` and `only` directives per major. |
+| Scaffold Npgsql, `b507b2e7` | Take Npgsql from Ankus.Testing instead of a direct template pin. |
+| 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` returns null for a dropped attribute; add the five missing backend proofs. |
+| Log levels, `b3a6c767` | Add `WARNING_CLIENT_ONLY` and `FATAL_CLIENT_ONLY` without changing released values. |
+| Reporting below ERROR, `435d2c16`, `9ee9e685`, `3ad2902c` | Document that a report below ERROR can throw; prove domain and scratch-context handling in nested cases. |
+| Extension version, `edf43ae0` | Generate the installed extension version as a compile-time constant. |
+| Active thread, `9847d780` | Public assertion that the caller is on the backend thread. |
+| Raw node casts, `4c8a5e0d` | `IsA` and `TryCast` for raw node pointers. |
+| Typed constants, `d979b04e` | `PgTransactionId.Max`, MultiXact and RelFileNumber constants. |
+| Interrupt check off-thread, `f6a1dacc` | Backend proof that `PgInterrupts.Check` rejects another thread. |
+| Shared tests schema, `35add593` | Test-mode extensions share a harness-created `tests` schema. |
+| Typed node tags, `fa05ec25`, `a3624710` | `Allocate<T>`, `IsA<T>` and typed list access from each node type's tag. |
+| Tree walkers, `a44517ac` | One typed signature for all walkers and mutators on 13–19. |
+| Alignment helpers, `8313b798` | Managed `TYPEALIGN` family and measured `ALIGNOF_*` constants. |
+| Macro constants, `300c7222`, `993d2009` | Header macro constants, `BUFFER_LOCK_*` typed as `BufferLockMode` on 19, and a `LockBuffer` backend test on every major. |
+| Assert and release flavors, `42f0b2ff` | The same binding surface from assert-enabled and release headers. |
+| Global-free inline bodies, `a2ee5ec4` | Decide whether bodies that touch no backend state may run without an admitted callback. |
+| Windows Clang 22, `f4baa1c0` | Verify header inspection with Clang 22 on Windows. |
+| Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | Wrappers for the function-like macros pgrx translates, with a skip report. |
+| Text search, `29e24d37` | `tsvector` and `tsquery` types, operators, ranking and configuration lookups. |
+| DSM and parallel-scan LWLocks, `77ed68ab` | `PgDsmLwLock<T>` and locks in custom-scan shared memory, with a sample. |
+| SQL migration fragments, `b30f8eb5`, `5f982131`, `9bb4efa8`, `f84b57ac` | `ankus migrate` and opt-in fragments assembled into upgrade scripts. |
+| DEB and RPM packages, `60cc04d9`, `4a31190c`, `69d49b2c` | `ankus package` distribution packages with in-repository archive writers. |
+
+Covered with existing evidence: `3e5bad35` (`GucRuntimeTests`), `454dd684`
+(`/std:c11` everywhere), `8131044c` (`PgInternalTests`), `4389a940`
+(`AggregateGeneratorTests`), `ad7d150a`, `88627532`, `4d826fb1`, `01d67d66`,
+`5ce123f1`, `321b6608`, `28c33b58`, `94510e1d`, `911ee6de`, `722f65cd`,
+`7ebc3252`, `4c4cd290` (`MemoryCallbackTests`), `4db05239`
+(`SelectsLatestAcrossEverySupportedMajor`), `bc8d75d3`, `43996844`,
+`586618d4`, `23c4ce6e`, the static-inline and Datum parts of the 0.20.0 merge.
+
+Not applicable to .NET: pgrx CI, Rust toolchain, Cargo, crates.io, rustdoc and
+dependency changes (`d7e5aaf1`, `13fc978d`, `786030b6`, `301d70d6`,
+`6f5db0b1`, `2e8ae350`, `e634f960`, `5ad39026`, `59853d45`, `04989e75`,
+`771da2b3`, `0bfec490`, `487f27ea`, `122b3758`, `77256640`, `2d453771`,
+`26cf2a50`, `2e142e04`, `a69e288d`, `f5cf9346`, `8ec5cb7e`, `05217823`,
+`47030f5e`, and the version commits `ee5c5840`, `ad097282`, `3e6d5de0`, `357d7580`), and pgrx macro-translator fixes that Ankus avoids by compiling
+macros in C (`53d6b7d5`, `a05f0014`, `d2255c93`, `2502c206`, `df734ea4`,
+`e1f64707`, `3206a419`, `61911b7f`).
+
 ### pgrx 0.19.3 release delta and refresh gates
 
 The [release](https://github.com/pgcentralfoundation/pgrx/releases/tag/v0.19.3)

@@ -4,11 +4,11 @@
   <PropertyGroup>
     <_AnkusNativeAotSdkPath Condition="'$(AnkusNativeAotSdkPath)' != ''">$([MSBuild]::NormalizeDirectory('$(AnkusNativeAotSdkPath)'))</_AnkusNativeAotSdkPath>
     <_AnkusNativeAotCompilerToolsPath Condition="'$(AnkusNativeAotCompilerToolsPath)' != ''">$([MSBuild]::NormalizeDirectory('$(AnkusNativeAotCompilerToolsPath)'))</_AnkusNativeAotCompilerToolsPath>
-    <_AnkusNativeAotPayloadVersion Condition="'$(AnkusNativeAotSdkPath)' != ''">$(_AnkusNativeAotVersion)</_AnkusNativeAotPayloadVersion>
+    <_AnkusNativeAotPayloadVersion Condition="'$(AnkusNativeAotSdkPath)' != '' and '$(_AnkusNativeAotPayloadVersion)' == ''">$(_AnkusNativeAotVersion)</_AnkusNativeAotPayloadVersion>
     <_AnkusNativeAotPayloadCompilerVersion Condition="'$(AnkusNativeAotSdkPath)' != ''">$(_AnkusNativeAotCompilerVersion)</_AnkusNativeAotPayloadCompilerVersion>
     <_AnkusNativeAotPayloadRid Condition="'$(AnkusNativeAotSdkPath)' != '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_AnkusNativeAotPayloadRid>
     <_AnkusNativeAotPayloadRid Condition="'$(AnkusNativeAotSdkPath)' != '' and '$(_AnkusNativeAotPayloadRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_AnkusNativeAotPayloadRid>
-    <_AnkusNativeAotCompilerPayloadVersion Condition="'$(AnkusNativeAotCompilerToolsPath)' != ''">$(_AnkusNativeAotCompilerHostVersion)</_AnkusNativeAotCompilerPayloadVersion>
+    <_AnkusNativeAotCompilerPayloadVersion Condition="'$(AnkusNativeAotCompilerToolsPath)' != '' and '$(_AnkusNativeAotCompilerPayloadVersion)' == ''">$(_AnkusNativeAotCompilerHostVersion)</_AnkusNativeAotCompilerPayloadVersion>
     <_AnkusNativeAotCompilerPayloadBaseVersion Condition="'$(AnkusNativeAotCompilerToolsPath)' != ''">$(_AnkusNativeAotCompilerVersion)</_AnkusNativeAotCompilerPayloadBaseVersion>
     <_AnkusNativeAotCompilerPayloadRid Condition="'$(AnkusNativeAotCompilerToolsPath)' != ''">$(NETCoreSdkRuntimeIdentifier)</_AnkusNativeAotCompilerPayloadRid>
   </PropertyGroup>

@@ -846,6 +846,11 @@ static string GetStagedCompilerPath(string repositoryRoot, string runtimeIdentif
     return Path.Join(repositoryRoot, "artifacts", (line ?? RuntimeLine.Default).StagingDirectory, runtimeIdentifier, "compiler");
 }
 
+static string GetStagedRuntimeVersionPath(string repositoryRoot, string runtimeIdentifier, RuntimeLine line)
+{
+    return Path.Join(repositoryRoot, "artifacts", line.StagingDirectory, runtimeIdentifier, "ankus-runtime-version.txt");
+}
+
 static string GetStagedRuntimeSourcePath(string repositoryRoot, string runtimeIdentifier, RuntimeLine? line = null)
 {
     return Path.Join(repositoryRoot, "artifacts", (line ?? RuntimeLine.Default).StagingDirectory, runtimeIdentifier, "source");
@@ -871,6 +876,10 @@ static void StageRuntime(string repositoryRoot, string platform, string architec
     }
 
     CopyDirectory(compilerSource, compilerDestination);
+
+    // Repository builds use a staged payload in place of the runtime packages. They read its version from this file
+    // and stop when it isn't the version the SDK pins, so a payload left from an earlier runtime is never used.
+    File.WriteAllText(GetStagedRuntimeVersionPath(repositoryRoot, runtimeIdentifier, line), line.Version + "\n");
 
     string runtimeSource = Path.Join(repositoryRoot, "runtime");
     string stagedSource = GetStagedRuntimeSourcePath(repositoryRoot, runtimeIdentifier, line);
@@ -906,6 +915,13 @@ static void VerifyStagedRuntime(string repositoryRoot, string runtimeIdentifier,
     string sourcePath = GetStagedRuntimeSourcePath(repositoryRoot, runtimeIdentifier, line);
     string compilerPath = GetStagedCompilerPath(repositoryRoot, runtimeIdentifier, line);
     string compilerExecutable = Path.Join(compilerPath, runtimeIdentifier == "win-x64" ? "ilc.exe" : "ilc");
+    RuntimeLine selected = line ?? RuntimeLine.Default;
+    string versionPath = GetStagedRuntimeVersionPath(repositoryRoot, runtimeIdentifier, selected);
+    string staged = File.Exists(versionPath) ? File.ReadAllText(versionPath).Trim() : "unrecorded";
+    if (staged != selected.Version)
+    {
+        throw new InvalidOperationException($"The staged {runtimeIdentifier} runtime is {staged}, not {selected.Version}.");
+    }
 
     if (!File.Exists(Path.Join(path, "System.Private.CoreLib.dll"))
         || !File.Exists(compilerExecutable)
