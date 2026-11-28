@@ -87,14 +87,11 @@ internal static partial class ToolCommand
             int major = await SelectMajorAsync(result, token, project);
             // A test's version directive keeps it from running on other majors; it is reported, needs no expected output
             // there, and setup can be skipped the same way.
-            Dictionary<string, RegressionVersionDirective> versionSkipped = [];
-            foreach (string item in suite.Names.Where(item => item == "setup" || item == newTest || selected.Contains(item)))
-            {
-                if (suite.Directive(item) is { } directive && directive.Skips(major))
-                {
-                    versionSkipped[item] = directive;
-                }
-            }
+            Dictionary<string, RegressionVersionDirective> versionSkipped = suite.Names
+                .Where(item => item == "setup" || item == newTest || selected.Contains(item))
+                .Select(item => (Name: item, Directive: suite.Directive(item)))
+                .Where(entry => entry.Directive is not null && entry.Directive.Skips(major))
+                .ToDictionary(entry => entry.Name, entry => entry.Directive!);
 
             if (newTest is not null && versionSkipped.TryGetValue(newTest, out RegressionVersionDirective? excluded))
             {
