@@ -52,7 +52,7 @@ jobs:
         id: runtime-cache
         with:
           path: artifacts/${{ steps.runtime.outputs.staging }}/linux-arm64
-          key: nativeaot-v3-linux-arm64-${{ steps.runtime.outputs.commit }}
+          key: nativeaot-v4-linux-arm64-${{ steps.runtime.outputs.commit }}
 
       - uses: actions/checkout@v7
         if: steps.runtime-cache.outputs.cache-hit != 'true'

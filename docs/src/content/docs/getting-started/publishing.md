@@ -23,7 +23,7 @@ captured on the target.
   finds `clang-N` and `/usr/lib/llvm-N`.
   Windows also uses LLVM's `llvm-objcopy.exe` for native binding verification,
   from `PATH` or LLVM's standard installation; the LLVM installer supplies it.
-- PostgreSQL 13 through 18 or the 19 beta or release candidate (this guide uses 18), with `pg_config`, server
+- PostgreSQL 13 through 19 (this guide uses 18), with `pg_config`, server
   executables, and development headers.
   Windows also needs the PostgreSQL server import library. A client-only package,
   such as Arch Linux's `postgresql-libs`, installs `pg_config` without the server

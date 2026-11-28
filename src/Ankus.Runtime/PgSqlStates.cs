@@ -5,7 +5,8 @@ namespace Ankus;
 /// Provides named PostgreSQL SQLSTATE strings for error reporting, diagnostics and exception filters.
 /// </summary>
 /// <remarks>
-/// Includes the union of the PostgreSQL 13 through 18 and 19 RC1 catalogs, including aliases and retired names.
+/// Includes the union of the PostgreSQL 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 catalogs, including aliases and
+/// retired names.
 /// A constant does not imply that its associated server feature exists in every PostgreSQL version.
 /// These names supplement the string-based diagnostic APIs; extension-specific SQLSTATE strings remain supported.
 /// </remarks>
@@ -258,6 +259,14 @@ public static class PgSqlStates
     /// PostgreSQL macro <c>ERRCODE_DATETIME_VALUE_OUT_OF_RANGE</c>.
     /// </remarks>
     public const string DatetimeValueOutOfRange = "22008";
+
+    /// <summary>
+    /// The PostgreSQL <c>datum_version_mismatch</c> SQLSTATE (<c>22P07</c>).
+    /// </summary>
+    /// <remarks>
+    /// PostgreSQL macro <c>ERRCODE_DATUM_VERSION_MISMATCH</c>. Present in the PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7, 19.0 source catalogs.
+    /// </remarks>
+    public const string DatumVersionMismatch = "22P07";
 
     /// <summary>
     /// The PostgreSQL <c>dependent_objects_still_exist</c> SQLSTATE (<c>2BP01</c>).
@@ -727,7 +736,7 @@ public static class PgSqlStates
     /// The PostgreSQL <c>file_name_too_long</c> SQLSTATE (<c>58P03</c>).
     /// </summary>
     /// <remarks>
-    /// PostgreSQL macro <c>ERRCODE_FILE_NAME_TOO_LONG</c>. Present in the PostgreSQL 18, 19 RC1 source catalogs.
+    /// PostgreSQL macro <c>ERRCODE_FILE_NAME_TOO_LONG</c>. Present in the PostgreSQL 18.7, 19.0 source catalogs.
     /// </remarks>
     public const string FileNameTooLong = "58P03";
 
@@ -783,7 +792,7 @@ public static class PgSqlStates
     /// The PostgreSQL <c>idle_session_timeout</c> SQLSTATE (<c>57P05</c>).
     /// </summary>
     /// <remarks>
-    /// PostgreSQL macro <c>ERRCODE_IDLE_SESSION_TIMEOUT</c>. Present in the PostgreSQL 14, 15, 16, 17, 18, 19 RC1 source catalogs.
+    /// PostgreSQL macro <c>ERRCODE_IDLE_SESSION_TIMEOUT</c>. Present in the PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7, 19.0 source catalogs.
     /// </remarks>
     public const string IdleSessionTimeout = "57P05";
 
@@ -927,7 +936,7 @@ public static class PgSqlStates
     /// The PostgreSQL <c>invalid_argument_for_xquery</c> SQLSTATE (<c>10608</c>).
     /// </summary>
     /// <remarks>
-    /// PostgreSQL macro <c>ERRCODE_INVALID_ARGUMENT_FOR_XQUERY</c>. Present in the PostgreSQL 18, 19 RC1 source catalogs.
+    /// PostgreSQL macro <c>ERRCODE_INVALID_ARGUMENT_FOR_XQUERY</c>. Present in the PostgreSQL 18.7, 19.0 source catalogs.
     /// </remarks>
     public const string InvalidArgumentForXQuery = "10608";
 
@@ -1631,7 +1640,7 @@ public static class PgSqlStates
     /// The PostgreSQL <c>snapshot_too_old</c> SQLSTATE (<c>72000</c>).
     /// </summary>
     /// <remarks>
-    /// PostgreSQL macro <c>ERRCODE_SNAPSHOT_TOO_OLD</c>. Present in the PostgreSQL 13, 14, 15, 16 source catalogs.
+    /// PostgreSQL macro <c>ERRCODE_SNAPSHOT_TOO_OLD</c>. Present in the PostgreSQL 13.23, 14.25, 15.20, 16.16 source catalogs.
     /// </remarks>
     public const string SnapshotTooOld = "72000";
 
@@ -1663,7 +1672,7 @@ public static class PgSqlStates
     /// The PostgreSQL <c>sql_json_item_cannot_be_cast_to_target_type</c> SQLSTATE (<c>2203G</c>).
     /// </summary>
     /// <remarks>
-    /// PostgreSQL macro <c>ERRCODE_SQL_JSON_ITEM_CANNOT_BE_CAST_TO_TARGET_TYPE</c>. Present in the PostgreSQL 15, 16, 17, 18, 19 RC1 source catalogs.
+    /// PostgreSQL macro <c>ERRCODE_SQL_JSON_ITEM_CANNOT_BE_CAST_TO_TARGET_TYPE</c>. Present in the PostgreSQL 15.20, 16.16, 17.12, 18.7, 19.0 source catalogs.
     /// </remarks>
     public const string SqlJsonItemCannotBeCastToTargetType = "2203G";
 
@@ -1895,7 +1904,7 @@ public static class PgSqlStates
     /// The PostgreSQL <c>transaction_timeout</c> SQLSTATE (<c>25P04</c>).
     /// </summary>
     /// <remarks>
-    /// PostgreSQL macro <c>ERRCODE_TRANSACTION_TIMEOUT</c>. Present in the PostgreSQL 17, 18, 19 RC1 source catalogs.
+    /// PostgreSQL macro <c>ERRCODE_TRANSACTION_TIMEOUT</c>. Present in the PostgreSQL 17.12, 18.7, 19.0 source catalogs.
     /// </remarks>
     public const string TransactionTimeout = "25P04";
 

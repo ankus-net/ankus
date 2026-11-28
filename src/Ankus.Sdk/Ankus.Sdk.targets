@@ -10,6 +10,15 @@
     <_AnkusBuildTool>$(MSBuildThisFileDirectory)../Ankus.Build/bin/$(Configuration)/net10.0/Ankus.Build.dll</_AnkusBuildTool>
     <_AnkusDevelopmentRuntimeIdentifier Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_AnkusDevelopmentRuntimeIdentifier>
     <_AnkusDevelopmentRuntimeIdentifier Condition="'$(_AnkusDevelopmentRuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</_AnkusDevelopmentRuntimeIdentifier>
+    <!-- A staged payload stands in for the runtime packages. Staging records its version beside it, and a build that
+         finds another version, or none, stops rather than embed a runtime this checkout doesn't pin. -->
+    <_AnkusStagedNativeAotRoot>$(MSBuildThisFileDirectory)../../artifacts/$(_AnkusDevelopmentPayloadRoot)/</_AnkusStagedNativeAotRoot>
+    <_AnkusStagedNativeAotRuntime Condition="'$(AnkusNativeAotSdkPath)' == '' and Exists('$(_AnkusStagedNativeAotRoot)$(_AnkusDevelopmentRuntimeIdentifier)/aotsdk/System.Private.CoreLib.dll')">$(_AnkusStagedNativeAotRoot)$(_AnkusDevelopmentRuntimeIdentifier)/</_AnkusStagedNativeAotRuntime>
+    <_AnkusStagedNativeAotCompiler Condition="'$(AnkusNativeAotCompilerToolsPath)' == '' and (Exists('$(_AnkusStagedNativeAotRoot)$(NETCoreSdkRuntimeIdentifier)/compiler/ilc') or Exists('$(_AnkusStagedNativeAotRoot)$(NETCoreSdkRuntimeIdentifier)/compiler/ilc.exe'))">$(_AnkusStagedNativeAotRoot)$(NETCoreSdkRuntimeIdentifier)/</_AnkusStagedNativeAotCompiler>
+    <_AnkusNativeAotPayloadVersion Condition="'$(_AnkusStagedNativeAotRuntime)' != '' and Exists('$(_AnkusStagedNativeAotRuntime)ankus-runtime-version.txt')">$([System.IO.File]::ReadAllText('$(_AnkusStagedNativeAotRuntime)ankus-runtime-version.txt').Trim())</_AnkusNativeAotPayloadVersion>
+    <_AnkusNativeAotPayloadVersion Condition="'$(_AnkusStagedNativeAotRuntime)' != '' and '$(_AnkusNativeAotPayloadVersion)' == ''">unrecorded</_AnkusNativeAotPayloadVersion>
+    <_AnkusNativeAotCompilerPayloadVersion Condition="'$(_AnkusStagedNativeAotCompiler)' != '' and Exists('$(_AnkusStagedNativeAotCompiler)ankus-runtime-version.txt')">$([System.IO.File]::ReadAllText('$(_AnkusStagedNativeAotCompiler)ankus-runtime-version.txt').Trim())</_AnkusNativeAotCompilerPayloadVersion>
+    <_AnkusNativeAotCompilerPayloadVersion Condition="'$(_AnkusStagedNativeAotCompiler)' != '' and '$(_AnkusNativeAotCompilerPayloadVersion)' == ''">unrecorded</_AnkusNativeAotCompilerPayloadVersion>
     <AnkusNativeAotSdkPath Condition="'$(AnkusNativeAotSdkPath)' == '' and Exists('$(MSBuildThisFileDirectory)../../artifacts/$(_AnkusDevelopmentPayloadRoot)/$(_AnkusDevelopmentRuntimeIdentifier)/aotsdk/System.Private.CoreLib.dll')">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'artifacts', '$(_AnkusDevelopmentPayloadRoot)', '$(_AnkusDevelopmentRuntimeIdentifier)', 'aotsdk'))</AnkusNativeAotSdkPath>
     <AnkusNativeAotCompilerToolsPath Condition="'$(AnkusNativeAotCompilerToolsPath)' == '' and Exists('$(MSBuildThisFileDirectory)../../artifacts/$(_AnkusDevelopmentPayloadRoot)/$(NETCoreSdkRuntimeIdentifier)/compiler/ilc')">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'artifacts', '$(_AnkusDevelopmentPayloadRoot)', '$(NETCoreSdkRuntimeIdentifier)', 'compiler'))</AnkusNativeAotCompilerToolsPath>
     <AnkusNativeAotCompilerToolsPath Condition="'$(AnkusNativeAotCompilerToolsPath)' == '' and Exists('$(MSBuildThisFileDirectory)../../artifacts/$(_AnkusDevelopmentPayloadRoot)/$(NETCoreSdkRuntimeIdentifier)/compiler/ilc.exe')">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'artifacts', '$(_AnkusDevelopmentPayloadRoot)', '$(NETCoreSdkRuntimeIdentifier)', 'compiler'))</AnkusNativeAotCompilerToolsPath>
@@ -39,4 +48,11 @@
   <Import Project="targets/Ankus.Usings.targets" />
   <Import Project="targets/Ankus.Native.targets" />
   <Import Project="targets/Ankus.NativeAot.targets" />
+
+  <Target Name="_ValidateAnkusStagedNativeAot" BeforeTargets="_SelectAnkusNativeAotRuntime" Condition="'$(PublishAot)' == 'true'">
+    <Error Condition="'$(_AnkusStagedNativeAotRuntime)' != '' and '$(_AnkusNativeAotPayloadVersion)' != '$(_AnkusNativeAotVersion)'"
+           Text="The Native AOT runtime staged in $([System.IO.Path]::GetFullPath('$(_AnkusStagedNativeAotRuntime)')) is $(_AnkusNativeAotPayloadVersion), but this checkout pins $(_AnkusNativeAotVersion). Stage the pinned runtime, or delete the staged directory so the build restores the runtime package." />
+    <Error Condition="'$(_AnkusStagedNativeAotCompiler)' != '' and '$(_AnkusNativeAotCompilerPayloadVersion)' != '$(_AnkusNativeAotCompilerHostVersion)'"
+           Text="The Native AOT compiler staged in $([System.IO.Path]::GetFullPath('$(_AnkusStagedNativeAotCompiler)')) is $(_AnkusNativeAotCompilerPayloadVersion), but this checkout pins $(_AnkusNativeAotCompilerHostVersion). Stage the pinned runtime, or delete the staged directory so the build restores the compiler package." />
+  </Target>
 </Project>

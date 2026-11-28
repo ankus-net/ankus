@@ -42,6 +42,8 @@ internal static class NativeRawCallFixtureCompiler
         AS '{{ModuleFileName}}', 'ankus_test_log_prefix_restore' LANGUAGE c STRICT;
         CREATE FUNCTION tests.pending_error_cleanup(text) RETURNS void
         AS '{{ModuleFileName}}', 'ankus_test_pending_error_cleanup' LANGUAGE c STRICT;
+        CREATE FUNCTION tests.unmarked_composite(anyelement) RETURNS anyelement
+        AS '{{ModuleFileName}}', 'ankus_test_unmarked_composite' LANGUAGE c STRICT;
         """;
 
     /// <summary>

@@ -118,8 +118,9 @@ Throwing `PgException` directly is also supported:
 throw new PgException(PgSqlStates.InvalidParameterValue, "Count must be positive.", hint: "Pass a count greater than zero.");
 ```
 
-`PgSqlStates` provides named strings for every SQLSTATE in the PostgreSQL 13–18
-and 19 RC1 source catalogs, including native aliases and retired names. Use
+`PgSqlStates` provides named strings for every SQLSTATE in the PostgreSQL 13.23,
+14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 source catalogs, including native
+aliases and retired names. Use
 them directly with `PgException`, `PgDiagnostic.SqlState`, and exception filters:
 
 ```csharp

@@ -108,7 +108,7 @@ jobs:
         id: runtime-cache
         with:
           path: artifacts/nativeaot/linux-x64
-          key: nativeaot-v3-linux-x64-dedicated-${{ steps.runtime.outputs.commit }}
+          key: nativeaot-v4-linux-x64-dedicated-${{ steps.runtime.outputs.commit }}
 
       - uses: actions/checkout@v7
         if: steps.runtime-cache.outputs.cache-hit != 'true'
