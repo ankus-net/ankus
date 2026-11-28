@@ -43,21 +43,25 @@ internal sealed partial class PostgresDistributionClient(HttpClient client, Func
         new($"https://github.com/unicode-org/icu/releases/download/release-{WindowsIcuVersion}/icu4c-{WindowsIcuVersion}-Win64-MSVC2022.zip");
 
     /// <summary>
-    /// Discovers the newest published release in each requested major, preferring stable releases.
+    /// Discovers the newest published release in each requested major, preferring stable releases. The release list is
+    /// fetched with the same retries as an archive, as cargo-pgrx fetches its own.
     /// </summary>
     internal async Task<IReadOnlyDictionary<int, PostgresVersion>> GetLatestAsync(
-        IReadOnlyCollection<int> majors, CancellationToken cancellationToken)
+        IReadOnlyCollection<int> majors, CancellationToken cancellationToken, IProgress<string>? progress = null)
     {
         foreach (int major in majors)
         {
             ValidateMajor(major);
         }
 
-        using HttpResponseMessage response = await client.GetAsync(s_sourceIndex,
-            HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        await response.Content.LoadIntoBufferAsync(1024 * 1024, cancellationToken).ConfigureAwait(false);
-        string index = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        string index = await WithRetriesAsync("PostgreSQL release list", async () =>
+        {
+            using HttpResponseMessage response = await client.GetAsync(s_sourceIndex,
+                HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await response.Content.LoadIntoBufferAsync(1024 * 1024, cancellationToken).ConfigureAwait(false);
+            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        }, null, cancellationToken, progress).ConfigureAwait(false);
         var releases = new Dictionary<int, PostgresVersion>();
         foreach (Match match in ReleaseLink().Matches(index))
         {
@@ -104,7 +108,7 @@ internal sealed partial class PostgresDistributionClient(HttpClient client, Func
                 windowsBinaries ? $"EDB has no available PostgreSQL {version} Windows x64 archive." : null, cancellationToken, progress).ConfigureAwait(false);
             if (!windowsBinaries)
             {
-                await VerifyChecksumAsync(uri, archive, cancellationToken).ConfigureAwait(false);
+                await VerifyChecksumAsync(uri, archive, name, cancellationToken, progress).ConfigureAwait(false);
             }
 
             await ExtractNewAsync(archive, scratch, target, name, windowsBinaries ? "pgsql" : $"postgresql-{version}",
@@ -175,20 +179,38 @@ internal sealed partial class PostgresDistributionClient(HttpClient client, Func
     /// <param name="progress">Receives retry warnings.</param>
     private async Task DownloadWithRetriesAsync(Uri uri, string archive, string name, string? unavailable,
         CancellationToken cancellationToken, IProgress<string>? progress)
+        => _ = await WithRetriesAsync(name, async () =>
+        {
+            await DownloadArchiveAsync(uri, archive, name, unavailable, cancellationToken).ConfigureAwait(false);
+            return true;
+        }, () => File.Delete(archive), cancellationToken, progress).ConfigureAwait(false);
+
+    /// <summary>
+    /// Runs a download until it succeeds or has failed <see cref="DownloadAttempts"/> times, waiting 1, 2 and 4 seconds and
+    /// warning on one line before each retry, as cargo-pgrx's <c>download_with_retries</c> does.
+    /// </summary>
+    /// <typeparam name="T">The download's result.</typeparam>
+    /// <param name="name">The download's name in warnings.</param>
+    /// <param name="download">One attempt.</param>
+    /// <param name="discard">Removes a failed attempt's partial output before the next, or null.</param>
+    /// <param name="cancellationToken">Cancels the download and its waits.</param>
+    /// <param name="progress">Receives retry warnings.</param>
+    /// <returns>The successful attempt's result.</returns>
+    private async Task<T> WithRetriesAsync<T>(string name, Func<Task<T>> download, Action? discard,
+        CancellationToken cancellationToken, IProgress<string>? progress)
     {
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                await DownloadArchiveAsync(uri, archive, name, unavailable, cancellationToken).ConfigureAwait(false);
-                return;
+                return await download().ConfigureAwait(false);
             }
             catch (Exception error) when (attempt < DownloadAttempts && IsTransient(error, cancellationToken))
             {
                 TimeSpan wait = TimeSpan.FromSeconds(1 << (attempt - 1));
                 progress?.Report(string.Create(CultureInfo.InvariantCulture,
                     $"Warning: {name} download attempt {attempt}/{DownloadAttempts} failed; retrying in {wait.TotalSeconds}s: {Summarize(error)}"));
-                File.Delete(archive);
+                discard?.Invoke();
                 await (delay ?? Task.Delay)(wait, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -268,13 +290,17 @@ internal sealed partial class PostgresDistributionClient(HttpClient client, Func
             : new Uri(s_sourceIndex, $"v{version}/postgresql-{version}.tar.gz");
     }
 
-    private async Task VerifyChecksumAsync(Uri uri, string archive, CancellationToken cancellationToken)
+    private async Task VerifyChecksumAsync(Uri uri, string archive, string name, CancellationToken cancellationToken,
+        IProgress<string>? progress)
     {
-        using HttpResponseMessage response = await client.GetAsync(new Uri(uri.AbsoluteUri + ".sha256"),
-            HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        await response.Content.LoadIntoBufferAsync(4096, cancellationToken).ConfigureAwait(false);
-        string checksum = (await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)).Trim();
+        string checksum = await WithRetriesAsync(name + " checksum", async () =>
+        {
+            using HttpResponseMessage response = await client.GetAsync(new Uri(uri.AbsoluteUri + ".sha256"),
+                HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await response.Content.LoadIntoBufferAsync(4096, cancellationToken).ConfigureAwait(false);
+            return (await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)).Trim();
+        }, null, cancellationToken, progress).ConfigureAwait(false);
         string[] fields = checksum.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (fields.Length != 2 || fields[0].Length != 64 || !fields[0].All(char.IsAsciiHexDigit) ||
             fields[1] != Path.GetFileName(uri.AbsolutePath))

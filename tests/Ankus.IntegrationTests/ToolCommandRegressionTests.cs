@@ -70,6 +70,26 @@ public sealed partial class ToolCommandTests
             Assert.AreEqual("\\set ECHO none\n84\n", (await File.ReadAllTextAsync(Path.Join(suite, "results", "native.out"), token)).ReplaceLineEndings("\n"));
             Assert.IsTrue(await cluster.IsRunningAsync(token));
             Assert.IsFalse(File.Exists(Path.Join(Path.GetDirectoryName(project)!, "bin", "ankus", "regress.lock")));
+
+            // A version directive keeps a test from running on other majors, as cargo pgrx regress's does: it is reported
+            // and needs no expected output there, and --add refuses it.
+            int major = owner.Installation.Version.Major;
+            await WriteRegressionCaseAsync(suite, "skipped_here", $"-- pgrx-regress-skip pg{major}\nSELECT 1/0;", null, token);
+            await WriteRegressionCaseAsync(suite, "only_elsewhere", $"-- pgrx-regress-only pg{major + 1}\nSELECT 1/0;", "wrong\n", token);
+            ProcessResult directed = await InvokeAsync([.. options, "--no-build"], token);
+            Assert.AreEqual(0, directed.ExitCode, directed.StandardOutput + directed.StandardError);
+            Assert.Contains($"SKIP skipped_here (skip pg{major})", directed.StandardOutput);
+            Assert.Contains($"SKIP only_elsewhere (only pg{major + 1})", directed.StandardOutput);
+            Assert.IsFalse(File.Exists(Path.Join(suite, "results", "skipped_here.out")));
+            ProcessResult refused = await InvokeAsync([.. options, "--no-build", "--add", "skipped_here"], token);
+            Assert.AreEqual(1, refused.ExitCode, refused.StandardOutput + refused.StandardError);
+            Assert.Contains($"does not run on pg{major} (skip pg{major})", refused.StandardError);
+
+            // Every name that matches no test fails the run before it starts.
+            ProcessResult typo = await InvokeAsync([.. options, "--no-build", "native", "typo", "cursr"], token);
+            Assert.AreEqual(1, typo.ExitCode, typo.StandardOutput + typo.StandardError);
+            Assert.Contains("No regression tests match 'typo', 'cursr'.", typo.StandardError);
+            Assert.DoesNotContain("Regression run 1", typo.StandardOutput);
         }
         finally
         {
@@ -367,6 +387,7 @@ public sealed partial class ToolCommandTests
         await WriteRegressionCaseAsync(suite, "z_missing", "SELECT 1;", null, token);
         await WriteRegressionCaseAsync(suite, "b_second", "SELECT 1;", "1\n", token);
         await WriteRegressionCaseAsync(suite, "a_first", "SELECT 1;", "1\n", token);
+        await WriteRegressionCaseAsync(suite, "c_only19", "-- pgrx-regress-only pg19\nSELECT 1;", null, token);
         string[] originalFiles = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
         ProcessResult ordered = await InvokeAsync([.. options, "--repeat", "2", "--auto", "--configuration", "Shipping"], token);
         Assert.AreEqual(0, ordered.ExitCode, ordered.StandardError);
@@ -377,12 +398,18 @@ public sealed partial class ToolCommandTests
         Assert.Contains("Would skip without expected output z_missing.", ordered.StandardOutput);
         Assert.Contains("Would run the selection 2 time(s).", ordered.StandardOutput);
         Assert.Contains("Would update expected outputs", ordered.StandardOutput);
-        ProcessResult noMatch = await InvokeAsync([.. options, "absent"], token);
-        Assert.AreEqual(1, noMatch.ExitCode);
-        Assert.Contains("No regression tests match", noMatch.StandardError);
-        ProcessResult wrongCase = await InvokeAsync([.. options, "A_first"], token);
-        Assert.AreEqual(1, wrongCase.ExitCode);
-        Assert.Contains("No regression tests match", wrongCase.StandardError);
+        // Several names select their matches in command-line order, each test once, as cargo pgrx regress does.
+        ProcessResult named = await InvokeAsync([.. options, "b_second", "a_", "a_first"], token);
+        Assert.AreEqual(0, named.ExitCode, named.StandardError);
+        Assert.IsLessThan(named.StandardOutput.IndexOf("Would run a_first.", StringComparison.Ordinal),
+            named.StandardOutput.IndexOf("Would run b_second.", StringComparison.Ordinal));
+        Assert.AreEqual(named.StandardOutput.IndexOf("a_first", StringComparison.Ordinal), named.StandardOutput.LastIndexOf("a_first", StringComparison.Ordinal));
+        Assert.Contains("Would skip c_only19 on pg18 (only pg19).", ordered.StandardOutput);
+        // A dry run reports names that match nothing and still succeeds; a real run fails on them.
+        ProcessResult noMatch = await InvokeAsync([.. options, "a_first", "absent", "A_first"], token);
+        Assert.AreEqual(0, noMatch.ExitCode, noMatch.StandardError);
+        Assert.Contains("No regression tests match 'absent'.", noMatch.StandardOutput);
+        Assert.Contains("No regression tests match 'A_first'.", noMatch.StandardOutput);
         ProcessResult missingExpected = await InvokeAsync([.. options, "z_missing"], token);
         Assert.AreEqual(1, missingExpected.ExitCode);
         Assert.Contains("no expected output", missingExpected.StandardError);
@@ -400,6 +427,13 @@ public sealed partial class ToolCommandTests
             Assert.IsNotEmpty(rejected.StandardError);
         }
 
+        // A directive with a label that isn't a version fails a selection that includes its test.
+        await WriteRegressionCaseAsync(suite, "d_invalid", "-- pgrx-regress-skip pg17 p9999\nSELECT 1;", "1\n", token);
+        ProcessResult malformed = await InvokeAsync([.. options, "d_invalid"], token);
+        Assert.AreEqual(1, malformed.ExitCode, malformed.StandardOutput);
+        Assert.Contains("line 4: invalid PostgreSQL version 'p9999' in 'pgrx-regress-skip'", malformed.StandardError);
+        File.Delete(Path.Join(suite, "sql", "d_invalid.sql"));
+        File.Delete(Path.Join(suite, "expected", "d_invalid.out"));
         Assert.AreSequenceEqual(originalFiles.Order(StringComparer.Ordinal), Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
         Assert.IsFalse(Directory.Exists(home));
         Assert.IsFalse(Directory.Exists(Path.Join(root, "obj")));

@@ -425,6 +425,59 @@ public sealed class PostgresDistributionClientTests(TestContext context)
     }
 
     /// <summary>
+    /// The release list is fetched with the archive's retries, as cargo-pgrx's <c>versions.json</c> fetch is since
+    /// pgrx 0.20: a list that answers on its third attempt selects releases after two warnings, and one that never
+    /// answers fails with its last error after four attempts.
+    /// </summary>
+    [TestMethod]
+    public async Task ReleaseListFailuresAreRetriedWithBackoff()
+    {
+        using var handler = new FlakyHandler(new DistributionHandler([], "<a href=\"v18.7/\"></a><a href=\"v18.6/\"></a>"), failures: 2, "/source/");
+        using var client = new HttpClient(handler);
+        var waits = new List<TimeSpan>();
+        var warnings = new List<string>();
+        IReadOnlyDictionary<int, PostgresVersion> versions = await new PostgresDistributionClient(client, (wait, _) =>
+        {
+            waits.Add(wait);
+            return Task.CompletedTask;
+        }).GetLatestAsync([18], context.CancellationToken, new SynchronousProgress(warnings));
+        Assert.AreEqual("18.7", versions[18].ToString());
+        Assert.AreSequenceEqual(s_firstTwoWaits, waits);
+        Assert.HasCount(2, warnings);
+        Assert.StartsWith("Warning: PostgreSQL release list download attempt 1/4 failed; retrying in 1s: ", warnings[0]);
+
+        using var broken = new FlakyHandler(new DistributionHandler([], "<a href=\"v18.7/\"></a>"), failures: int.MaxValue, "/source/");
+        using var failing = new HttpClient(broken);
+        waits.Clear();
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => new PostgresDistributionClient(failing, (wait, _) =>
+        {
+            waits.Add(wait);
+            return Task.CompletedTask;
+        }).GetLatestAsync([18], context.CancellationToken));
+        Assert.AreSequenceEqual(s_allWaits, waits);
+        Assert.AreEqual(PostgresDistributionClient.DownloadAttempts, broken.ArchiveRequests);
+    }
+
+    /// <summary>
+    /// The checksum document is fetched with the same retries, so a transient failure there doesn't discard an archive
+    /// that downloaded whole; a checksum that doesn't match is not retried.
+    /// </summary>
+    [TestMethod]
+    public async Task ChecksumFetchFailuresAreRetried()
+    {
+        byte[] archive = Archive(false, "postgresql-18.6/README", "ready"u8.ToArray());
+        using var handler = new FlakyHandler(new DistributionHandler(archive), failures: 1, ".sha256");
+        using var client = new HttpClient(handler);
+        var warnings = new List<string>();
+        string destination = Path.Join(_root, "checked");
+        await new PostgresDistributionClient(client, (_, _) => Task.CompletedTask)
+            .DownloadAsync(Version(), destination, false, context.CancellationToken, new SynchronousProgress(warnings));
+        Assert.AreEqual("ready", await File.ReadAllTextAsync(Path.Join(destination, "README"), context.CancellationToken));
+        Assert.StartsWith("Warning: PostgreSQL 18.6 checksum download attempt 1/4 failed; retrying in 1s: ", Assert.ContainsSingle(warnings));
+        Assert.AreEqual(2, handler.ArchiveRequests);
+    }
+
+    /// <summary>
     /// A retry warning keeps only the first line of the failure, as cargo-pgrx's
     /// <c>download_error_summary_keeps_retry_warning_single_line</c> checks.
     /// </summary>
@@ -436,13 +489,13 @@ public sealed class PostgresDistributionClientTests(TestContext context)
         Assert.AreEqual("unknown download error", PostgresDistributionClient.Summarize(new IOException("\nsecond line")));
     }
 
-    private sealed class FlakyHandler(HttpMessageHandler inner, int failures) : DelegatingHandler(inner)
+    private sealed class FlakyHandler(HttpMessageHandler inner, int failures, string suffix = ".tar.gz") : DelegatingHandler(inner)
     {
         internal int ArchiveRequests { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.RequestUri!.AbsoluteUri.EndsWith(".tar.gz", StringComparison.Ordinal) && ArchiveRequests++ < failures)
+            if (request.RequestUri!.AbsoluteUri.EndsWith(suffix, StringComparison.Ordinal) && ArchiveRequests++ < failures)
             {
                 return Task.FromResult(Respond(HttpStatusCode.ServiceUnavailable, new StringContent("upstream busy\nretry later")));
             }

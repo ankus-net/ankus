@@ -12,7 +12,11 @@ internal static partial class ToolCommand
         AddSelectionOptions(command);
         AddBuildOptions(command);
         AddValgrindOption(command);
-        var filter = new Argument<string?>("filter") { Description = "Case-sensitive substring of SQL test names.", Arity = ArgumentArity.ZeroOrOne };
+        var filter = new Argument<string[]>("filter")
+        {
+            Description = "Case-sensitive substrings of SQL test names; a test runs if its name contains any of them.",
+            Arity = ArgumentArity.ZeroOrMore,
+        };
         var database = new Option<string?>("--database", "-d") { Description = "Literal test database name (default: EXTENSION_regress)." };
         var reset = new Option<bool>("--resetdb") { Description = "Recreate the selected database before each run." };
         var add = new Option<string?>("--add") { Description = "Bootstrap one new SQL test and its expected output, recreating the database." };
@@ -59,11 +63,11 @@ internal static partial class ToolCommand
             string project = await ExtensionBuilder.ResolveProjectAsync(result.GetValue<string?>("--project"),
                 GetConfiguration(result), token, BuildProperties(result));
             var suite = new RegressionSuite(project);
-            string? pattern = result.GetValue(filter);
+            string[] filters = result.GetValue(filter) ?? [];
             string? newTest = result.GetValue(add);
             if (newTest is not null)
             {
-                if (pattern is not null || result.GetValue(auto) || iterations != 1)
+                if (filters.Length > 0 || result.GetValue(auto) || iterations != 1)
                 {
                     throw new ArgumentException("Use --add without a filter, --auto, or --repeat greater than one.");
                 }
@@ -74,13 +78,34 @@ internal static partial class ToolCommand
                 }
             }
 
-            string[] selected = suite.Select(pattern);
-            if (pattern is not null)
+            (string[] selected, string[] unmatched) = suite.Select(filters);
+            if (unmatched.Length > 0 && !result.GetValue(dry))
             {
-                suite.RequireExpected(selected);
+                throw new ArgumentException($"No regression tests match {string.Join(", ", unmatched.Select(static name => $"'{name}'"))}.");
             }
 
             int major = await SelectMajorAsync(result, token, project);
+            // A test's version directive keeps it from running on other majors; it is reported, needs no expected output
+            // there, and setup can be skipped the same way.
+            Dictionary<string, RegressionVersionDirective> versionSkipped = [];
+            foreach (string item in suite.Names.Where(item => item == "setup" || item == newTest || selected.Contains(item)))
+            {
+                if (suite.Directive(item) is { } directive && directive.Skips(major))
+                {
+                    versionSkipped[item] = directive;
+                }
+            }
+
+            if (newTest is not null && versionSkipped.TryGetValue(newTest, out RegressionVersionDirective? excluded))
+            {
+                throw new ArgumentException($"Regression test '{newTest}' does not run on pg{major} ({excluded}). Bootstrap it with a PostgreSQL version it runs on.");
+            }
+
+            if (filters.Length > 0)
+            {
+                suite.RequireExpected(selected.Where(item => !versionSkipped.ContainsKey(item)));
+            }
+
             string name = await ExtensionBuilder.GetExtensionNameAsync(project, GetConfiguration(result), major,
                 result.GetValue<string?>("--pg-config"), token, BuildProperties(result));
             string targetDatabase = result.GetValue(database) ?? name + "_regress";
@@ -124,9 +149,16 @@ internal static partial class ToolCommand
                 }
                 else
                 {
+                    foreach (string item in unmatched)
+                    {
+                        Console.WriteLine($"No regression tests match '{item}'.");
+                    }
+
                     foreach (string item in selected)
                     {
-                        Console.WriteLine($"Would {(suite.HasExpected(item) ? "run" : "skip without expected output")} {item}.");
+                        Console.WriteLine(versionSkipped.TryGetValue(item, out RegressionVersionDirective? directive)
+                            ? $"Would skip {item} on pg{major} ({directive})."
+                            : $"Would {(suite.HasExpected(item) ? "run" : "skip without expected output")} {item}.");
                     }
 
                     Console.WriteLine($"Would run the selection {iterations} time(s).");
@@ -216,7 +248,7 @@ internal static partial class ToolCommand
                 string connection = await cluster.GetConnectionStringAsync(targetDatabase, token);
                 if (newTest is not null)
                 {
-                    if (newTest != "setup" && suite.Names.Contains("setup"))
+                    if (newTest != "setup" && suite.Names.Contains("setup") && !versionSkipped.ContainsKey("setup"))
                     {
                         int setupCode = suite.HasExpected("setup")
                             ? await RegressionDriver.RunAsync(installation, driver, connection, suite.DirectoryPath, ["setup"], detail, token)
@@ -231,8 +263,14 @@ internal static partial class ToolCommand
                     return await suite.BootstrapAsync(newTest, installation, driver, connection, detail, token);
                 }
 
-                string[] tests = created && suite.Names.Contains("setup") ? ["setup", .. selected] : selected;
-                if (pattern is not null)
+                string[] listed = created && suite.Names.Contains("setup") ? ["setup", .. selected] : selected;
+                foreach (string skipped in listed.Where(versionSkipped.ContainsKey))
+                {
+                    Console.WriteLine($"SKIP {skipped} ({versionSkipped[skipped]})");
+                }
+
+                string[] tests = [.. listed.Where(item => !versionSkipped.ContainsKey(item))];
+                if (filters.Length > 0)
                 {
                     suite.RequireExpected(tests);
                 }
@@ -243,7 +281,7 @@ internal static partial class ToolCommand
                 }
 
                 string[] ready = [.. tests.Where(suite.HasExpected)];
-                Console.WriteLine($"Selected {ready.Length} tests; skipped {tests.Length - ready.Length}.");
+                Console.WriteLine($"Selected {ready.Length} tests; skipped {listed.Length - ready.Length}.");
                 if (iterations > 1)
                 {
                     File.Delete(Path.Join(suite.DirectoryPath, "regression." + iteration.ToString(CultureInfo.InvariantCulture) + ".diffs"));

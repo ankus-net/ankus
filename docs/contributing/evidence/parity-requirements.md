@@ -40,11 +40,7 @@ Open ports, smallest first:
 | Upstream change | Required Ankus behavior |
 | --- | --- |
 | Migration guide, `220551c0`, `d447b540` | The from-pgrx guide states where 0.20 differs for Ankus users, including that 13 and 14 remain supported. |
-| Release-list retry, `743fe3c1` | Retry the source index and checksum fetches as archive downloads already are. |
 | Rethrow fields, `3bf6120d` | Carry `message_id`, `context_domain` and `saved_errno` through capture and rethrow. |
-| Test client environment, `cbe1a728` | Set `PGHOST`, `PGPORT` and `PGUSER` for test-cluster backends so a `[PgTest]` can open a second session. |
-| Regress test names, `ad360e64`, `56f7b3cc` | Accept several names in order; prove that only `setup.sql` is setup. |
-| Regress version directives, `d23b46c2` | `skip` and `only` directives per major. |
 | Scaffold Npgsql, `b507b2e7` | Take Npgsql from Ankus.Testing instead of a direct template pin. |
 | 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` returns null for a dropped attribute; add the five missing backend proofs. |
 | Log levels, `b3a6c767` | Add `WARNING_CLIENT_ONLY` and `FATAL_CLIENT_ONLY` without changing released values. |
@@ -67,6 +63,15 @@ Open ports, smallest first:
 | DSM and parallel-scan LWLocks, `77ed68ab` | `PgDsmLwLock<T>` and locks in custom-scan shared memory, with a sample. |
 | SQL migration fragments, `b30f8eb5`, `5f982131`, `9bb4efa8`, `f84b57ac` | `ankus migrate` and opt-in fragments assembled into upgrade scripts. |
 | DEB and RPM packages, `60cc04d9`, `4a31190c`, `69d49b2c` | `ankus package` distribution packages with in-repository archive writers. |
+
+Ported:
+
+| Upstream change | Ankus behavior and evidence |
+| --- | --- |
+| Release-list retry, `743fe3c1` | `ankus init` retries the source index and checksum fetches with the archive's backoff (`ReleaseListFailuresAreRetriedWithBackoff`, `ChecksumFetchFailuresAreRetried`). |
+| Test client environment, `cbe1a728` | Test servers start with `PGHOST`, `PGPORT` and `PGUSER` naming themselves, so a backend connection by database name reaches them (`BackendsReachTheirServerByDatabaseName`, which fails without it). |
+| Regress test names, `ad360e64`, `56f7b3cc` | `ankus regress` takes several names, runs matches in command-line order once each, and reports every unmatched name; only `setup.sql` is setup (`RegressionSelectionTests`, `RegressDryRunAndSelectionAreReadOnly`, `RegressBuildsAndPreservesSetupLifecycle`). |
+| Regress version directives, `d23b46c2` | `pgrx-regress-skip` and `pgrx-regress-only` comments skip a test by major, with cargo-pgrx's parsing, reporting, `--add` refusal and dry-run listing (the same tests). |
 
 Covered with existing evidence: `3e5bad35` (`GucRuntimeTests`), `454dd684`
 (`/std:c11` everywhere), `8131044c` (`PgInternalTests`), `4389a940`

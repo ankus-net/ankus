@@ -46,18 +46,41 @@ internal sealed class RegressionSuite
         (!HasExpected("setup") || File.GetLastWriteTimeUtc(Path.Join(DirectoryPath, "sql", "setup.sql")) > File.GetLastWriteTimeUtc(Expected("setup")));
 
     /// <summary>
-    /// Selects ordinary tests and rejects an explicit filter that has no ordinary match.
+    /// Selects ordinary tests whose names contain any of the filters, as cargo-pgrx does: the matches for the first filter,
+    /// then those for the second, each in file order, and each test once. Without filters every ordinary test is selected.
     /// </summary>
-    internal string[] Select(string? filter)
+    /// <param name="filters">Case-sensitive substrings of test names, in command-line order.</param>
+    /// <returns>The selected tests, and the filters that matched none, in their order.</returns>
+    internal (string[] Selected, string[] Unmatched) Select(IReadOnlyList<string> filters)
     {
-        string[] selected = [.. Names.Where(name => name != "setup" && (filter is null || name.Contains(filter, StringComparison.Ordinal)))];
-        if (filter is not null && selected.Length == 0)
+        string[] ordinary = [.. Names.Where(static name => name != "setup")];
+        if (filters.Count == 0)
         {
-            throw new ArgumentException($"No regression tests match '{filter}'.");
+            return (ordinary, []);
         }
 
-        return selected;
+        var selected = new List<string>();
+        var unmatched = new List<string>();
+        foreach (string filter in filters)
+        {
+            string[] matches = [.. ordinary.Where(name => name.Contains(filter, StringComparison.Ordinal))];
+            if (matches.Length == 0)
+            {
+                unmatched.Add(filter);
+            }
+
+            selected.AddRange(matches.Where(name => !selected.Contains(name)));
+        }
+
+        return ([.. selected], [.. unmatched]);
     }
+
+    /// <summary>
+    /// Reads a test's PostgreSQL version directive, if it has one.
+    /// </summary>
+    /// <param name="name">The test name.</param>
+    /// <returns>The directive, or null.</returns>
+    internal RegressionVersionDirective? Directive(string name) => RegressionVersionDirective.Read(Path.Join(DirectoryPath, "sql", name + ".sql"));
 
     /// <summary>
     /// Reports whether the primary expected file is present.

@@ -292,6 +292,15 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   read unchanged on 13.23, and the raw case returned its value without an
   error on 19.0 before the change. `CompositeDatumTests` passes on Linux x64
   for each of the seven versions.
+- Four small 0.20.1 ports are done. `ankus regress` takes several test names,
+  runs their matches in command-line order once each, and fails on every name
+  that matches nothing; `-- pgrx-regress-skip` and `-- pgrx-regress-only`
+  comments skip a test by major as cargo-pgrx's do. `ankus init` retries the
+  release list and checksum fetches. Test servers start with `PGHOST`, `PGPORT`
+  and `PGUSER` naming themselves, so a backend's connection by database name
+  reaches them; the new subscription test fell back to the default socket
+  without it. `RegressionSelectionTests`, the regress integration tests and
+  `BackendsReachTheirServerByDatabaseName` pass on Linux x64 with 18.7.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
