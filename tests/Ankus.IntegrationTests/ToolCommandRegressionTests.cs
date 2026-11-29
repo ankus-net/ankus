@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Xml.Linq;
@@ -245,8 +246,21 @@ public sealed partial class ToolCommandTests
             {
                 Host = "127.0.0.1", Port = port, Username = "blocked", Database = Database, Pooling = false,
             }.ConnectionString);
-            PostgresException rejected = await Assert.ThrowsExactlyAsync<PostgresException>(() => blocked.OpenAsync(token));
-            Assert.AreEqual(PostgresErrorCodes.InvalidAuthorizationSpecification, rejected.SqlState);
+            NpgsqlException failure = await Assert.ThrowsAsync<NpgsqlException>(() => blocked.OpenAsync(token));
+            if (failure is PostgresException rejected)
+            {
+                Assert.AreEqual(PostgresErrorCodes.InvalidAuthorizationSpecification, rejected.SqlState);
+            }
+            else
+            {
+                // PostgreSQL has already flushed FATAL, but Windows can reset the closing socket before it is read.
+                Assert.IsTrue(OperatingSystem.IsWindows());
+                IOException transport = Assert.IsInstanceOfType<IOException>(failure.InnerException);
+                SocketException socket = Assert.IsInstanceOfType<SocketException>(transport.InnerException);
+                Assert.AreEqual(SocketError.ConnectionReset, socket.SocketErrorCode);
+            }
+
+            Assert.Contains("pg_hba.conf rejects connection for host \"127.0.0.1\", user \"blocked\"", cluster.ReadServerLog(token));
         }
         finally
         {
