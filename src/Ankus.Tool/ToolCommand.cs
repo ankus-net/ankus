@@ -273,6 +273,15 @@ internal static partial class ToolCommand
         }
 
         AddFragmentOptions(command, package);
+        var noDistributionPackages = new Option<bool>("--no-distrib-packages")
+        {
+            Description = "Stage the files without building the RPM and DEB packages the project enables (Linux).",
+        };
+        if (package)
+        {
+            command.Options.Add(noDistributionPackages);
+        }
+
         command.SetAction(async (result, token) =>
         {
             if (result.GetValue(from) is not null && result.GetValue<string?>("--project") is not null)
@@ -298,6 +307,7 @@ internal static partial class ToolCommand
             }
 
             PostgresInstallation installation;
+            ExtensionSelection? built = null;
             ExtensionUnreleasedFiles? ephemeral = null;
             string? source = result.GetValue(from);
             if (source is null)
@@ -312,6 +322,7 @@ internal static partial class ToolCommand
                 }
 
                 ephemeral = await PrepareFragmentsAsync(result, selection, source, token, package);
+                built = selection;
             }
             else
             {
@@ -344,6 +355,16 @@ internal static partial class ToolCommand
             foreach (string path in installed)
             {
                 Console.WriteLine($"{(package ? "Packaged" : "Installed")} {path}");
+            }
+
+            // As cargo pgrx package does, the RPM and DEB packages come from the staged files.
+            if (package && built is not null && !result.GetValue(noDistributionPackages))
+            {
+                foreach (string path in await DistributionPackages.BuildAsync(built.Project, built.Configuration, built.Properties, installation, source,
+                    root!, token))
+                {
+                    Console.WriteLine($"Built {path}");
+                }
             }
 
             return 0;
