@@ -48,10 +48,13 @@ internal static partial class NativeBindingRecordCSharp
             Line("public static partial class NativeConstants\n{");
             foreach ((string name, string type, string literal) in members)
             {
+                // Each constant has its own document, as each method does, so no generated document grows too large to open.
+                Member("NativeConstants." + name);
                 Line($"    /// <summary>\n    /// <c>{name}</c> from the PostgreSQL headers.\n    /// </summary>");
                 Line($"    public const {type} @{name} = {literal};");
             }
 
+            Line(NativeBindingDocuments.EndMarker);
             Line("}\n");
         }
     }
