@@ -398,6 +398,10 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   such as `4294967295::oid` has the same bits from a row and from an array.
   The full integration suite passes on Linux x64 with 18.7 (5,657 tests, 27
   skipped for platform or account requirements).
+- `PgAlign` ports pgrx 0.20.1's alignment helpers (`8313b798`): `TypeAlign`,
+  `TypeAlignDown` and the `SHORTALIGN` through `BUFFERALIGN` forms, with the
+  `ALIGNOF_*` constants. A native fixture compares them with the server's own
+  constants and macros, so each CI platform checks its values.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
