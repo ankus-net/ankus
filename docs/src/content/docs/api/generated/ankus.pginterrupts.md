@@ -31,7 +31,7 @@ public static void Check()
 
 Exceptions:
 
-- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No backend callback is active, or a spinlock or scoped shared-memory borrow forbids backend access.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The caller isn't the backend thread inside an active callback, or a spinlock or scoped shared-memory borrow forbids backend access.
 - [PgQueryCanceledException](/api/ankus.pgquerycanceledexception/): PostgreSQL has canceled the current query.
 
 Call periodically in long loops that do not otherwise enter PostgreSQL.

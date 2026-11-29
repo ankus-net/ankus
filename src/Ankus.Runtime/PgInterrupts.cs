@@ -25,9 +25,14 @@ public static class PgInterrupts
     /// An idle worker outside a transaction can handle cancellation from this check and continue;
     /// the completed check owns no transaction resources requiring rollback. Other failures remain unrecovered.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">No backend callback is active, or a spinlock or scoped shared-memory borrow forbids backend access.</exception>
+    /// <exception cref="InvalidOperationException">The caller isn't the backend thread inside an active callback, or a spinlock or scoped shared-memory borrow forbids backend access.</exception>
     /// <exception cref="PgQueryCanceledException">PostgreSQL has canceled the current query.</exception>
-    public static void Check() => NativeMemoryContext.CheckInterrupts();
+    public static void Check()
+    {
+        // As pgrx's check_for_interrupts() does, another thread is rejected before any backend state is read.
+        PgBackendThread.AssertActive();
+        NativeMemoryContext.CheckInterrupts();
+    }
 
     /// <summary>
     /// Gets whether PostgreSQL has a pending interrupt, such as a query cancellation or a shutdown request, without

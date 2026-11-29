@@ -83,3 +83,64 @@ The caller must choose a tag whose complete native representation fits T and ini
 fields required by subsequent native operations. A base node's accepted cast tags do not
 make it large enough to allocate its descendants. Pointer fields retain native lifetime obligations.
 Native allocator restrictions apply to individual disposal and ownership transfer.
+
+<a id="member-812f09e55b718cc9"></a>
+
+### DangerousIsA(void*, uint)
+
+Tests a raw node pointer's exact tag, treating NULL as no match, as pgrx's <code>PgNode::is_a_ptr</code> does.
+
+```csharp
+public static bool DangerousIsA(void* node, uint tag)
+```
+
+Parameters:
+
+`node` — [void*](https://learn.microsoft.com/dotnet/api/system.void)
+
+A node pointer such as a list element or plan field, or NULL.
+
+`tag` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
+
+The native NodeTag value to compare.
+
+Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+Whether the pointer is non-NULL and its tag is exactly equal.
+
+The caller must guarantee that a non-NULL pointer addresses a live node, whose first field is its tag.
+
+<a id="member-2dee1214b62b7aaa"></a>
+
+### DangerousTryCast&lt;TTarget&gt;(void*)
+
+Casts a raw node pointer when the target's generated cast rules accept its tag, as pgrx's
+<code>PgNode::try_cast_ptr</code> does, and returns NULL for NULL or a rejected tag.
+
+```csharp
+public static TTarget* DangerousTryCast<TTarget>(void* node) where TTarget : unmanaged, IPgNativeNode
+```
+
+Type parameters:
+
+`TTarget`
+
+The generated target node representation.
+
+Parameters:
+
+`node` — [void*](https://learn.microsoft.com/dotnet/api/system.void)
+
+A node pointer such as a list element or plan field, or NULL.
+
+Returns: <code>TTarget*</code>
+
+The original pointer as the target type, or NULL.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No backend callback is active, or the target's ABI doesn't match the server.
+
+The result is the same address, so it keeps whatever right to write the input had. The caller must guarantee that a
+non-NULL pointer addresses a live node whose complete storage fits the target. Use [Borrow&lt;T&gt;(PgNativeReference&lt;T&gt;)](/api/ankus.pgnodes/#member-18fd332466573d8c) for a
+view that checks storage bounds and lifetime.

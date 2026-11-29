@@ -91,6 +91,11 @@ public static unsafe class NativeMemoryContext
     internal static NativeMemoryApi* CurrentApi => (NativeMemoryApi*)RawApi;
 
     /// <summary>
+    /// Gets whether this thread is the backend thread inside an active callback.
+    /// </summary>
+    internal static bool HasApi => RawApi != 0;
+
+    /// <summary>
     /// Gets the active callback's native capability address, or zero outside a callback.
     /// </summary>
     private static nint RawApi => NativeThread.Current?._api ?? 0;
