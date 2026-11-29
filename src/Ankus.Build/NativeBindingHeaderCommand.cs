@@ -186,10 +186,11 @@ internal static class NativeBindingHeaderCommand
     }
 
     /// <summary>
-    /// Captures a frontend's structured output with a finite memory-independent byte limit.
+    /// Captures a frontend's structured output with a finite memory-independent byte limit. With <c>allowErrors</c>, compiler
+    /// errors are expected, as when a probe keeps a serialized AST despite them.
     /// </summary>
     internal static async Task<string> CompileAsync(string compiler, IReadOnlyList<string> arguments, string ast, string directory,
-        CancellationToken cancellationToken, bool inspectBodies = false)
+        CancellationToken cancellationToken, bool inspectBodies = false, bool allowErrors = false)
     {
         var start = new ProcessStartInfo(compiler)
         {
@@ -230,7 +231,7 @@ internal static class NativeBindingHeaderCommand
             await exit;
             await copy;
             string error = await errors;
-            if (process.ExitCode != 0)
+            if (process.ExitCode != 0 && !allowErrors)
             {
                 // The compiler's own error comes first: the build reports only the first line, and output written
                 // before the failure, such as a macro listing, does not say what went wrong.

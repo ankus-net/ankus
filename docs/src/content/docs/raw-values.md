@@ -591,6 +591,22 @@ PostgreSQL's recursive reporter can reset its error memory context and replaces
 non-ASCII bytes with `?` when sending nested diagnostics to the client. The hook
 can still copy the original text before that client conversion.
 
+### Header constants
+
+`NativeConstants` holds the object-like macro constants of the selected
+PostgreSQL headers, as pgrx exposes them in `pg_sys`: `NativeConstants.BLCKSZ`,
+`NativeConstants.NAMEDATALEN`, `NativeConstants.PG_VERSION_NUM` and thousands
+more. The build reads them from the headers of the installation it targets with
+that target's compiler, so platform and configuration values such as the block
+size are the installation's own. Each constant has the type bindgen gives it,
+such as `uint` for a plain number and `string` for a C string, and a macro that
+isn't a plain literal of such a type is left out.
+
+PostgreSQL 19 turned `BUFFER_LOCK_UNLOCK`, `BUFFER_LOCK_SHARE` and
+`BUFFER_LOCK_EXCLUSIVE` into members of the `BufferLockMode` enum that
+`LockBuffer` takes, and renumbered the exclusive mode. On 19 they remain
+constants of that enum type; on earlier majors they are `uint` and `LockBuffer`
+takes an `int`, so a call needs `(int)` there.
 ### Alignment
 
 `PgAlign` has PostgreSQL's alignment macros from `c.h` for sizing structures

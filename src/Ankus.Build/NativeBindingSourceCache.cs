@@ -97,7 +97,8 @@ internal static class NativeBindingSourceCache
                     records.Graph.Types[records.Graph.Types[records.Graph.Roots[pair.Key]].Canonical].Function is { HasPrototype: true, IsVariadic: false })
                     .Select(static pair => pair.Key)];
                 string[] globals = [.. collection.Availability.Available.Where(static request => !request.IsFunction).Select(static request => request.Name)];
-                NativeBindingSource binding = NativeBindingRecordCSharp.Generate(records, nodes.Catalog, layout, calls, globals);
+                NativeBindingSource binding = NativeBindingRecordCSharp.Generate(records, nodes.Catalog, layout, calls, globals,
+                    catalogs.Raw.ReferenceConstants);
                 await File.WriteAllTextAsync(Path.Join(stage, Artifacts[0]), JsonSerializer.Serialize(records, NativeBindingRecordWorker.JsonOptions) + "\n", token);
                 await File.WriteAllTextAsync(Path.Join(stage, Artifacts[1]), JsonSerializer.Serialize(collection.Availability) + "\n", token);
                 await File.WriteAllTextAsync(Path.Join(stage, Artifacts[2]), binding.Source, token);

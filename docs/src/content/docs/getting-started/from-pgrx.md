@@ -163,6 +163,7 @@ which maps `catch_when`, `catch_rust_panic`, `rethrow` and `finally` to C#.
 
 Use `PgInterrupts.Check()` where Rust code would use `check_for_interrupts()` in
 a long loop, and `PgInterrupts.IsPending` for `interrupt_pending()`.
+`pg_sys` constants such as `pg_sys::BLCKSZ` are `NativeConstants.BLCKSZ`.
 `PgBackendThread.AssertActive()` stands in for `assert_active_thread()`, and
 `Ankus.Generated.PgExtensionInfo.Version` and `PackageVersion` for
 `extversion!()` and `pkgversion!()`. Call it on the PostgreSQL thread; thread-pool continuations do not

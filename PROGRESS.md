@@ -423,6 +423,20 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   listed the seven packages about 20 minutes after it finished. The same check
   from nuget.org, with the tool reporting that commit, passed all eight of the
   project's backend tests.
+- Extension bindings now expose PostgreSQL's macro constants as `NativeConstants`,
+  as pgrx does in `pg_sys` (`300c7222`, `993d2009`). Builds already derived
+  them from the installation's headers with the target compiler, as bindgen
+  does, but never emitted them; 18.7's bindings gain about 6,900. On 19 the
+  `BUFFER_LOCK_*` modes are re-exported as `BufferLockMode` members, as pgrx
+  re-exports them. Backend tests compare `BLCKSZ`, `NAMEDATALEN`,
+  `PG_VERSION_NUM` and `PG_MAJORVERSION` with the server and lock a real buffer
+  through `LockBuffer` on every major. For 15 through 19, the derivation now
+  also has the compiler evaluate the PostgreSQL macros bindgen can't, as pgrx
+  0.20.1's probe does, such as 19's `BT_READ`, which names an enum member.
+  Against the pinned 0.20.1 catalogs, the derived constants for 15.20, 16.16,
+  17.12, 18.7 and 19.0 differ only in the port, the version string and the
+  assert-only settings of these local builds; the other differences, 24 to 38
+  per major, are the bitfield alignment names and blocklist changes still open.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

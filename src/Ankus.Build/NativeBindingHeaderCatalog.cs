@@ -69,6 +69,8 @@ internal sealed class NativeBindingHeaderCatalog
         "i16", "u8", "i8", "_",
     };
 
+    private readonly List<string> _unevaluated = [];
+    private readonly List<string> _candidates = [];
     private readonly NativeBindingHeaderAst _ast;
     private readonly string _includeRoot;
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
@@ -112,7 +114,8 @@ internal sealed class NativeBindingHeaderCatalog
         var builder = new NativeBindingHeaderCatalog(ast, includeRoot, major);
         builder.Name();
         builder.Allowlist();
-        return new NativeHeaderCatalogs(builder.Emit(major), builder.EmitRaw(major));
+        NativeBindingRawCatalog raw = builder.EmitRaw(major);
+        return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated);
     }
 
     /// <summary>
@@ -418,8 +421,19 @@ internal sealed class NativeBindingHeaderCatalog
         foreach (AstMacro macro in _ast.Macros)
         {
             // Bindgen skips builtin and command-line definitions, pgrx's ignored macros and function-like macros.
-            if (macro.File is null || macro.IsFunctionLike || NativeBindingHeaderRules.IsIgnoredMacro(macro.Name) ||
-                new NativeCExpression(evaluated).MacroDefinition(macro.Tokens) is not (string name, NativeCConstant value))
+            if (macro.File is null || macro.IsFunctionLike || NativeBindingHeaderRules.IsIgnoredMacro(macro.Name))
+            {
+                continue;
+            }
+
+            // pgrx 0.20 has the compiler evaluate the PostgreSQL macros its bindings lack, whether bindgen can't evaluate them,
+            // as for one naming an enum constant, or its configuration leaves them out.
+            if (macro.File.Replace('\\', '/').StartsWith(_includeRoot, StringComparison.Ordinal) && !_candidates.Contains(macro.Name))
+            {
+                _candidates.Add(macro.Name);
+            }
+
+            if (new NativeCExpression(evaluated).MacroDefinition(macro.Tokens) is not (string name, NativeCConstant value))
             {
                 continue;
             }
@@ -435,6 +449,7 @@ internal sealed class NativeBindingHeaderCatalog
             constants.Add(name, constant);
         }
 
+        _unevaluated.AddRange(_candidates.Where(name => !constants.ContainsKey(name)));
         foreach (AstVariable variable in _ast.Variables)
         {
             if (!(variable.Value is AstValue value && Allowed(variable.File, variable.Name) &&
@@ -1072,4 +1087,5 @@ internal sealed class NativeBindingHeaderCatalog
 /// </summary>
 /// <param name="Types">The node tags, records, aliases and enums.</param>
 /// <param name="Raw">The foreign functions and globals.</param>
-internal sealed record NativeHeaderCatalogs(NativeBindingCatalog Types, NativeBindingRawCatalog Raw);
+/// <param name="UnevaluatedMacros">The PostgreSQL object-like macros the bindings lack, in definition order.</param>
+internal sealed record NativeHeaderCatalogs(NativeBindingCatalog Types, NativeBindingRawCatalog Raw, IReadOnlyList<string>? UnevaluatedMacros = null);
