@@ -64,6 +64,13 @@ public sealed class NativeBindingHeaderCatalogTests(TestContext context)
 
         struct Later;
 
+        typedef struct BitsOnly
+        {
+            unsigned int offset:15,
+                flags:2,
+                length:15;
+        } BitsOnly;
+
         typedef struct Padded
         {
             int head[3];
@@ -195,12 +202,26 @@ public sealed class NativeBindingHeaderCatalogTests(TestContext context)
             Assert.IsFalse(catalog.Types["ForwardUnion"].IsUnion);
             AssertFields(catalog, "ForwardUnion");
 
+            // bindgen 0.73 aligns a record with bitfields as a whole, with a leading field only when no other field gives
+            // the record its alignment.
             AssertFields(catalog, "Holder", ("field", "field", "*mut OnlyInField"), ("later", "later", "*mut Later"),
-                ("_bitfield_align_1", "_bitfield_align_1", "[u8; 0]"), ("_bitfield_1", "_bitfield_1", "__BindgenBitfieldUnit<[u8; 2usize]>"),
+                ("_bitfield_1", "_bitfield_1", "__BindgenBitfieldUnit<[u8; 2usize]>"),
                 ("__bindgen_padding_0", "__bindgen_padding_0", "[u16; 3usize]"));
             AssertFields(catalog, "Padded", ("head", "head", "[::core::ffi::c_int; 3usize]"), ("a", "a", "::core::ffi::c_int"),
-                ("b", "b", "::core::ffi::c_int"), ("_bitfield_align_1", "_bitfield_align_1", "[u8; 0]"),
-                ("_bitfield_1", "_bitfield_1", "__BindgenBitfieldUnit<[u8; 2usize]>"), ("__bindgen_padding_0", "__bindgen_padding_0", "u16"));
+                ("b", "b", "::core::ffi::c_int"), ("_bitfield_1", "_bitfield_1", "__BindgenBitfieldUnit<[u8; 2usize]>"),
+                ("__bindgen_padding_0", "__bindgen_padding_0", "u16"));
+            AssertFields(catalog, "BitsOnly", ("_bindgen_align", "_bindgen_align", "[u32; 0]"),
+                ("_bitfield_1", "_bitfield_1", "__BindgenBitfieldUnit<[u8; 4usize]>"));
+
+            // PostgreSQL 13 and 14 keep pgrx 0.19.3's bindgen 0.72, which aligns each bitfield unit.
+            NativeHeaderCatalogs legacyCatalogs = await NativeBindingHeaderCatalogCommand.BuildAsync(compiler, options, "#include \"test.h\"\n",
+                14, include, library, directory, context.CancellationToken);
+            NativeBindingCatalog legacy = legacyCatalogs.Types;
+            AssertFields(legacy, "Holder", ("field", "field", "*mut OnlyInField"), ("later", "later", "*mut Later"),
+                ("_bitfield_align_1", "_bitfield_align_1", "[u8; 0]"), ("_bitfield_1", "_bitfield_1", "__BindgenBitfieldUnit<[u8; 2usize]>"),
+                ("__bindgen_padding_0", "__bindgen_padding_0", "[u16; 3usize]"));
+            AssertFields(legacy, "BitsOnly", ("_bitfield_align_1", "_bitfield_align_1", "[u16; 0]"),
+                ("_bitfield_1", "_bitfield_1", "__BindgenBitfieldUnit<[u8; 4usize]>"));
             AssertFields(catalog, "Varlena", ("length", "length", "::core::ffi::c_int"),
                 ("data", "data", "__IncompleteArrayField<::core::ffi::c_char>"));
             AssertFields(catalog, "Copied", ("pointer", "pointer", "*mut Varlena"), ("number", "number", "::core::ffi::c_long"));
@@ -226,7 +247,9 @@ public sealed class NativeBindingHeaderCatalogTests(TestContext context)
             Assert.AreSequenceEqual(["format", "arguments"], [.. format.Parameters.Select(static parameter => parameter.Name)]);
             Assert.AreEqual("*const ::core::ffi::c_char", format.Parameters[0].Representation);
             Assert.AreEqual("::core::ffi::c_int", format.ReturnType);
-            Assert.AreSequenceEqual(["#[doc = \" Formats values.\"]"], [.. format.Attributes]);
+            // pgrx 0.20.1's rustdoc pass trims the indentation that pgrx 0.19.3 keeps for 13 and 14.
+            Assert.AreSequenceEqual(["#[doc = \"Formats values.\"]"], [.. format.Attributes]);
+            Assert.AreSequenceEqual(["#[doc = \" Formats values.\"]"], [.. legacyCatalogs.Raw.Functions["format_values"].Attributes]);
             Assert.AreEqual("*mut Opaque", raw.Functions["opaque_value"].ReturnType);
             NativeBindingFunction doubled = raw.Functions["doubled"];
             Assert.AreEqual("doubled__pgrx_cshim", doubled.NativeSymbol);

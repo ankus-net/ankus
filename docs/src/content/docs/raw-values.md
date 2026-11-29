@@ -24,9 +24,13 @@ incompatible prefix fails the build. Reusing cached declarations repeats the
 native checks against the selected headers.
 
 Like pgrx, which runs bindgen against your installation, the SDK derives the
-binding inventory from the selected headers under pgrx 0.19.3's bindgen
-configuration and header coverage. Declarations your build of PostgreSQL adds,
-such as ICU or assertion-only ones, are present, and those it omits are absent.
+binding inventory from the selected headers under pgrx's bindgen configuration
+and header coverage: 0.20.1's for PostgreSQL 15 through 19, and 0.19.3's for 13
+and 14. Declarations your build of PostgreSQL adds, such as ICU ones, are
+present, and those it omits are absent. From 15, as in pgrx 0.20.1, a function,
+global or constant that only an assert-enabled build or only a release build
+declares is left out, so code that compiles against one flavor of a version
+compiles against the other. Structure layouts still follow your build.
 
 Native declarations retain PostgreSQL names and mutable fields:
 

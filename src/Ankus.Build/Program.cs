@@ -95,6 +95,12 @@ try
         return 0;
     }
 
+    if (args.Length > 0 && args[0] == "binding-flavor-worker")
+    {
+        await NativeBindingFlavors.RunAsync(args[1..]);
+        return 0;
+    }
+
     if (args.Length > 0 && args[0] == "binding-macro-worker")
     {
         await NativeBindingMacroProbe.RunAsync(args[1..]);

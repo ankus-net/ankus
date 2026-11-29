@@ -36,7 +36,7 @@ internal static class NativeBindingHeaderCatalogWorker
         using var library = new NativeClang(request.Library);
         using NativeClangUnit unit = library.Load(request.Ast);
         NativeBindingHeaderAst ast = new NativeBindingHeaderReader(library, unit).Read();
-        NativeHeaderCatalogs catalogs = NativeBindingHeaderCatalog.Build(ast, request.Major, request.IncludeRoot);
+        NativeHeaderCatalogs catalogs = NativeBindingHeaderCatalog.Build(ast, request.Major, request.IncludeRoot, request.FlavorSpecific ?? []);
         await using Stream output = Console.OpenStandardOutput();
         await JsonSerializer.SerializeAsync(output, catalogs);
     }
@@ -82,4 +82,6 @@ internal static class NativeBindingHeaderCatalogWorker
 /// <param name="Library">The explicitly selected libclang module.</param>
 /// <param name="Major">The PostgreSQL major.</param>
 /// <param name="IncludeRoot">The server include directory, whose declarations are allowlisted.</param>
-internal sealed record NativeCatalogRequest(string Ast, string Library, int Major, string IncludeRoot);
+/// <param name="FlavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
+internal sealed record NativeCatalogRequest(string Ast, string Library, int Major, string IncludeRoot,
+    IReadOnlyList<string>? FlavorSpecific = null);

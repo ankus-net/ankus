@@ -435,8 +435,25 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   0.20.1's probe does, such as 19's `BT_READ`, which names an enum member.
   Against the pinned 0.20.1 catalogs, the derived constants for 15.20, 16.16,
   17.12, 18.7 and 19.0 differ only in the port, the version string and the
-  assert-only settings of these local builds; the other differences, 24 to 38
-  per major, are the bitfield alignment names and blocklist changes still open.
+  assert-only settings of these local builds.
+- Extension builds for 15 through 19 now derive bindings under pgrx 0.20.1's
+  bindgen configuration (`4a4a74da`, `0a522c80`, `42f0b2ff`). bindgen 0.73
+  aligns a record with bitfields as a whole, with one leading `_bindgen_align`
+  field when no other field gives the alignment. pgrx's rustdoc pass trims
+  documentation indentation and fences code blocks as `text`. The 0.20.1
+  blocklist binds `MemoryContextSwitchTo`, `GETSTRUCT`, `heap_getattr`,
+  `varsize_any`, the `TransactionIdPrecedes` family and the other helpers
+  0.19.3 blocklisted. The compiler also reads the headers as the other build
+  flavor, by blanking `USE_ASSERT_CHECKING` or defining it, and a name only one
+  flavor declares, or a function the flavors declare differently, is left out
+  of both. On Linux x64 the derived catalogs for 15.20, 16.16, 17.12, 18.7 and
+  19.0 (assert-enabled) differ from the pinned 0.20.1 catalogs only in this
+  host's glibc (`_IO_FILE._total_written` and its `__uint64_t`), the configured
+  port, the version string, 19's `HAVE_MEMSET_EXPLICIT` and pgrx's generation
+  marker. A release 18.7 build binds the same functions and globals as the
+  assert-enabled one; its structures differ where the headers' assertion
+  sections change them. 13.23 and 14.25 derive byte-identical catalogs to
+  before.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

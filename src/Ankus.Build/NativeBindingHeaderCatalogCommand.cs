@@ -101,8 +101,12 @@ internal static partial class NativeBindingHeaderCatalogCommand
             [.. options, "-Xclang", "-fretain-comments-from-system-headers", "-Xclang", "-detailed-preprocessing-record",
                 "-Xclang", "-emit-pch", "-Xclang", "-o", "-Xclang", ast, source],
             Path.Join(directory, "catalog.txt"), directory, cancellationToken);
+        // pgrx 0.20, which supplies PostgreSQL 15 through 19, binds only what assert-enabled and release builds both declare.
+        IReadOnlyList<string> flavorSpecific = major < 15 ? []
+            : await NativeBindingFlavors.SpecificAsync(compiler, options, source, ast, library, directory, cancellationToken);
         NativeHeaderCatalogs catalogs = await NativeBindingHeaderCatalogWorker.InspectAsync(
-            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot)), directory, cancellationToken);
+            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific), directory,
+            cancellationToken);
         // pgrx 0.20, which supplies PostgreSQL 15 through 19, has the compiler evaluate the integer macros bindgen can't.
         // PostgreSQL 13 and 14 keep pgrx 0.19.3's bindings, which have no such constants.
         if (major < 15 || catalogs.UnevaluatedMacros is not { Count: > 0 } unevaluated)

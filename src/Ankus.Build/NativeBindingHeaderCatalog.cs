@@ -83,9 +83,12 @@ internal sealed class NativeBindingHeaderCatalog
     private readonly HashSet<string> _fileScope = new(StringComparer.Ordinal);
     private readonly int _major;
 
-    private NativeBindingHeaderCatalog(NativeBindingHeaderAst ast, string includeRoot, int major)
+    private readonly HashSet<string> _flavorSpecific;
+
+    private NativeBindingHeaderCatalog(NativeBindingHeaderAst ast, string includeRoot, int major, IEnumerable<string> flavorSpecific)
     {
         _ast = ast;
+        _flavorSpecific = new HashSet<string>(flavorSpecific, StringComparer.Ordinal);
         _major = major;
         includeRoot = includeRoot.Replace('\\', '/');
         _includeRoot = includeRoot.EndsWith('/') ? includeRoot : includeRoot + "/";
@@ -107,11 +110,12 @@ internal sealed class NativeBindingHeaderCatalog
     /// <param name="ast">The declarations of the major's header manifest.</param>
     /// <param name="major">The PostgreSQL major.</param>
     /// <param name="includeRoot">The server include directory, whose declarations are allowlisted.</param>
+    /// <param name="flavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
     /// <returns>The type catalog and the raw inventory.</returns>
-    internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot)
+    internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot, IEnumerable<string>? flavorSpecific = null)
     {
         ArgumentNullException.ThrowIfNull(ast);
-        var builder = new NativeBindingHeaderCatalog(ast, includeRoot, major);
+        var builder = new NativeBindingHeaderCatalog(ast, includeRoot, major, flavorSpecific ?? []);
         builder.Name();
         builder.Allowlist();
         NativeBindingRawCatalog raw = builder.EmitRaw(major);
@@ -249,7 +253,8 @@ internal sealed class NativeBindingHeaderCatalog
     }
 
     private bool Allowed(string? file, string name)
-        => file is not null && file.Replace('\\', '/').StartsWith(_includeRoot, StringComparison.Ordinal) || AllowlistedItem(name);
+        => !_flavorSpecific.Contains(name) &&
+            (file is not null && file.Replace('\\', '/').StartsWith(_includeRoot, StringComparison.Ordinal) || AllowlistedItem(name));
 
     private static bool AllowlistedItem(string name) => name == "PGERROR" || name.StartsWith("SIG", StringComparison.Ordinal);
 
@@ -363,7 +368,7 @@ internal sealed class NativeBindingHeaderCatalog
             }
 
             var attributes = new List<string>();
-            if (Documentation(function.Comment) is string documentation)
+            if (Documentation(function.Comment, _major >= 15) is string documentation)
             {
                 attributes.Add(documentation);
             }
@@ -399,7 +404,7 @@ internal sealed class NativeBindingHeaderCatalog
                 continue;
             }
 
-            string[] attributes = Documentation(variable.Comment) is string documentation ? [documentation] : [];
+            string[] attributes = Documentation(variable.Comment, _major >= 15) is string documentation ? [documentation] : [];
             globals.Add(variable.Name, new NativeBindingGlobal(variable.Name, "C-unwind", Render(variable.Type with { IsConst = false, IsVolatile = false }),
                 !variable.IsConst, attributes));
         }
@@ -428,7 +433,8 @@ internal sealed class NativeBindingHeaderCatalog
 
             // pgrx 0.20 has the compiler evaluate the PostgreSQL macros its bindings lack, whether bindgen can't evaluate them,
             // as for one naming an enum constant, or its configuration leaves them out.
-            if (macro.File.Replace('\\', '/').StartsWith(_includeRoot, StringComparison.Ordinal) && !_candidates.Contains(macro.Name))
+            if (macro.File.Replace('\\', '/').StartsWith(_includeRoot, StringComparison.Ordinal) && !_flavorSpecific.Contains(macro.Name) &&
+                !_candidates.Contains(macro.Name))
             {
                 _candidates.Add(macro.Name);
             }
@@ -652,7 +658,10 @@ internal sealed class NativeBindingHeaderCatalog
     /// <summary>
     /// Renders a raw documentation comment as bindgen's <c>#[doc]</c> attribute, after its comment preprocessing.
     /// </summary>
-    internal static string? Documentation(string? comment)
+    /// <param name="comment">The raw comment.</param>
+    /// <param name="rustdoc">Whether to apply pgrx 0.20.1's rustdoc pass, which it uses for PostgreSQL 15 through 19.</param>
+    /// <returns>The attribute, or null when the comment has no text.</returns>
+    internal static string? Documentation(string? comment, bool rustdoc = false)
     {
         if (comment is null)
         {
@@ -679,6 +688,11 @@ internal sealed class NativeBindingHeaderCatalog
         else
         {
             text = comment;
+        }
+
+        if (rustdoc)
+        {
+            text = NativeBindingDocumentation.Rustdoc(text);
         }
 
         if (text.Length == 0)
@@ -785,8 +799,13 @@ internal sealed class NativeBindingHeaderCatalog
                     units++;
                     string unit = units.ToString(CultureInfo.InvariantCulture);
                     string storage = "__BindgenBitfieldUnit<[u8; " + size.ToString(CultureInfo.InvariantCulture) + "usize]>";
-                    fields.Add(new NativeBindingField("_bitfield_align_" + unit, "_bitfield_align_" + unit,
-                        "[" + UnitAlignment(alignment) + "; 0]"));
+                    // bindgen 0.73, which pgrx 0.20.1 uses for PostgreSQL 15 through 19, aligns the record as a whole.
+                    if (_major < 15)
+                    {
+                        fields.Add(new NativeBindingField("_bitfield_align_" + unit, "_bitfield_align_" + unit,
+                            "[" + UnitAlignment(alignment) + "; 0]"));
+                    }
+
                     fields.Add(new NativeBindingField("_bitfield_" + unit, "_bitfield_" + unit,
                         wrapMembers ? "::core::mem::ManuallyDrop<" + storage + ">" : storage));
                     tracker.SawBitfieldUnit((size, alignment));
@@ -820,6 +839,15 @@ internal sealed class NativeBindingHeaderCatalog
         if (!record.IsUnion && fields.Count != 0 && tracker.PadStruct() is (long, long) tail)
         {
             fields.Add(tracker.PaddingField(tail));
+        }
+
+        // bindgen 0.73 gives a record with bitfields one leading zero-length field of its alignment when its other
+        // fields don't provide it, instead of an alignment field before each bitfield unit.
+        if (_major >= 15 && units != 0 && record.Alignment > 1 &&
+            record.Fields.Where(static field => field.BitWidth is null).Select(field => FieldLayout(field.Type)?.Alignment ?? 1)
+                .DefaultIfEmpty(1).Max() < record.Alignment)
+        {
+            fields.Insert(0, new NativeBindingField("_bindgen_align", "_bindgen_align", "[" + UnitAlignment(record.Alignment) + "; 0]"));
         }
 
         return fields.AsReadOnly();
