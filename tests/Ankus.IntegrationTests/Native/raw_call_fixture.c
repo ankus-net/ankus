@@ -1,4 +1,5 @@
 /* Appended to actual selected-header call bodies by NativeRawCallFixtureCompiler. */
+#include <errno.h>
 #include "fmgr.h"
 #include "access/htup_details.h"
 #include "access/xact.h"
@@ -36,6 +37,12 @@ PGDLLEXPORT Datum ankus_test_log_prefix_restore(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_log_prefix_restore);
 PGDLLEXPORT Datum ankus_test_pending_error_cleanup(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_pending_error_cleanup);
+PGDLLEXPORT Datum ankus_test_error_identity_arm(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_error_identity_arm);
+PGDLLEXPORT Datum ankus_test_error_identity(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_error_identity);
+PGDLLEXPORT Datum ankus_test_errno_error(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_errno_error);
 
 static bool raw_holdoffs_saved = false;
 static uint32 raw_interrupt_holdoff;
@@ -330,4 +337,63 @@ ankus_test_unmarked_composite(PG_FUNCTION_ARGS)
     HeapTupleHeaderClearDatum(copy);
 #endif
     PG_RETURN_HEAPTUPLEHEADER(copy);
+}
+
+static emit_log_hook_type identity_previous;
+static bool identity_armed;
+static char identity[1024];
+
+/* Records the fields of the last ERROR that its report carries but no client sees: the untranslated message,
+ * the domain of its context lines and the errno that %m expanded. */
+static void
+identity_probe(ErrorData *data)
+{
+    if (data->elevel == ERROR)
+    {
+        snprintf(identity, sizeof(identity), "%s|%s|%s|%d",
+            data->message_id == NULL ? "(null)" : data->message_id,
+            data->domain == NULL ? "(null)" : data->domain,
+            data->context_domain == NULL ? "(null)" : data->context_domain,
+            data->saved_errno);
+    }
+
+    if (identity_previous != NULL)
+        identity_previous(data);
+}
+
+Datum
+ankus_test_error_identity_arm(PG_FUNCTION_ARGS)
+{
+    (void) fcinfo;
+    if (identity_armed)
+        ereport(ERROR, (errmsg("the error identity probe is already armed")));
+
+    identity[0] = '\0';
+    identity_previous = emit_log_hook;
+    emit_log_hook = identity_probe;
+    identity_armed = true;
+    PG_RETURN_VOID();
+}
+
+/* Returns the recorded identity and removes the probe. */
+Datum
+ankus_test_error_identity(PG_FUNCTION_ARGS)
+{
+    (void) fcinfo;
+    if (!identity_armed || emit_log_hook != identity_probe)
+        ereport(ERROR, (errmsg("the error identity probe is not armed")));
+
+    emit_log_hook = identity_previous;
+    identity_armed = false;
+    PG_RETURN_TEXT_P(cstring_to_text(identity));
+}
+
+/* Raises an ERROR whose %m expands a known errno, outside the class 58 codes that file access uses. */
+Datum
+ankus_test_errno_error(PG_FUNCTION_ARGS)
+{
+    (void) fcinfo;
+    errno = ENOENT;
+    ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("errno probe %s: %m", "file")));
+    PG_RETURN_VOID();
 }

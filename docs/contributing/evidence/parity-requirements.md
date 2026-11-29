@@ -42,7 +42,6 @@ Open ports, smallest first:
 | Upstream change | Required Ankus behavior |
 | --- | --- |
 | Migration guide, `220551c0`, `d447b540` | The from-pgrx guide states where 0.20 differs for Ankus users, including that 13 and 14 remain supported. |
-| Rethrow fields, `3bf6120d` | Carry `message_id`, `context_domain` and `saved_errno` through capture and rethrow. |
 | Scaffold Npgsql, `b507b2e7` | Take Npgsql from Ankus.Testing instead of a direct template pin. |
 | 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` returns null for a dropped attribute; add the five missing backend proofs. |
 | Log levels, `b3a6c767` | Add `WARNING_CLIENT_ONLY` and `FATAL_CLIENT_ONLY` without changing released values. |
@@ -74,6 +73,7 @@ Ported:
 | Test client environment, `cbe1a728` | Test servers start with `PGHOST`, `PGPORT` and `PGUSER` naming themselves, so a backend connection by database name reaches them (`BackendsReachTheirServerByDatabaseName`, which fails without it). |
 | Regress test names, `ad360e64`, `56f7b3cc` | `ankus regress` takes several names, runs matches in command-line order once each, and reports every unmatched name; only `setup.sql` is setup (`RegressionSelectionTests`, `RegressDryRunAndSelectionAreReadOnly`, `RegressBuildsAndPreservesSetupLifecycle`). |
 | Regress version directives, `d23b46c2` | `pgrx-regress-skip` and `pgrx-regress-only` comments skip a test by major, with cargo-pgrx's parsing, reporting, `--add` refusal and dry-run listing (the same tests). |
+| Rethrow fields, `3bf6120d` | A rethrown `PgException` restores `message_id`, `context_domain` and `saved_errno`; a native log hook saw a null message id before the change (`RethrownErrorsKeepTheirReportIdentity`). |
 
 Covered with existing evidence: `3e5bad35` (`GucRuntimeTests`), `454dd684`
 (`/std:c11` everywhere), `8131044c` (`PgInternalTests`), `4389a940`

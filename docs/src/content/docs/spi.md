@@ -733,7 +733,9 @@ throw new PgException("22023", "The supplied value is invalid.", hint: "Use a po
 ```
 
 Rethrowing a caught `PgException` preserves its source location and existing
-context without duplicating PostgreSQL context callbacks. Diagnostic strings
+context without duplicating PostgreSQL context callbacks. It also restores the
+fields that only server-side code reads, such as a log hook: the untranslated
+message, the domain of the context lines and the `errno` behind a `%m`. Diagnostic strings
 are transported in full; if allocation or encoding fails during capture,
 `DiagnosticsIncomplete` indicates a partial diagnostic and the primary message
 has a bounded emergency fallback. Diagnostics use the same server-encoding

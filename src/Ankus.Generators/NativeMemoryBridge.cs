@@ -345,7 +345,8 @@ internal static class NativeMemoryBridge
         ankus_write_completion_warning(AnkusError *error)
         {
             static const char *names[] = {"MESSAGE", "DETAIL", "HINT", "CONTEXT", "SCHEMA", "TABLE", "COLUMN",
-                "DATATYPE", "CONSTRAINT", "QUERY", "FILE", "ROUTINE", "DETAIL_LOG", "BACKTRACE", "DOMAIN"};
+                "DATATYPE", "CONSTRAINT", "QUERY", "FILE", "ROUTINE", "DETAIL_LOG", "BACKTRACE", "DOMAIN", "MESSAGE_ID",
+                "CONTEXT_DOMAIN"};
             int backend = MyProcPid;
             const char *sqlstate = unpack_sql_state(error->sqlstate);
             AnkusValue *message = &error->fields[ANKUS_ERROR_MESSAGE];

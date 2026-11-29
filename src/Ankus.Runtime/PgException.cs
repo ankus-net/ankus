@@ -214,6 +214,33 @@ public sealed class PgException : Exception
     public bool DiagnosticsIncomplete => (NativeFlags & NativeErrorFlags.Incomplete) != 0;
 
     /// <summary>
+    /// Gets the untranslated primary message format of an error captured from PostgreSQL, which a rethrow restores.
+    /// </summary>
+    internal string? MessageId
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the message domain of a captured error's context lines, which a rethrow restores.
+    /// </summary>
+    internal string? ContextDomain
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the <c>errno</c> value that a captured error's <c>%m</c> expanded, which a rethrow restores.
+    /// </summary>
+    internal int SavedErrno
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
     /// Gets the original server reporting flags for native rethrow without duplicating context callbacks.
     /// </summary>
     internal NativeErrorFlags NativeFlags

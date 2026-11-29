@@ -28,7 +28,8 @@ internal static class NativeErrorBridge
             ANKUS_ERROR_MESSAGE, ANKUS_ERROR_DETAIL, ANKUS_ERROR_HINT, ANKUS_ERROR_CONTEXT,
             ANKUS_ERROR_SCHEMA, ANKUS_ERROR_TABLE, ANKUS_ERROR_COLUMN, ANKUS_ERROR_DATATYPE,
             ANKUS_ERROR_CONSTRAINT, ANKUS_ERROR_QUERY, ANKUS_ERROR_FILE, ANKUS_ERROR_ROUTINE,
-            ANKUS_ERROR_DETAIL_LOG, ANKUS_ERROR_BACKTRACE, ANKUS_ERROR_DOMAIN, ANKUS_ERROR_FIELD_COUNT
+            ANKUS_ERROR_DETAIL_LOG, ANKUS_ERROR_BACKTRACE, ANKUS_ERROR_DOMAIN, ANKUS_ERROR_MESSAGE_ID,
+            ANKUS_ERROR_CONTEXT_DOMAIN, ANKUS_ERROR_FIELD_COUNT
         };
 
         enum AnkusErrorFlags
@@ -48,6 +49,7 @@ internal static class NativeErrorBridge
             int flags;
             AnkusValue fields[ANKUS_ERROR_FIELD_COUNT];
             int report_level;
+            int saved_errno;
         } AnkusError;
 
         static void
@@ -80,6 +82,7 @@ internal static class NativeErrorBridge
                 (error)->flags = 0; \
                 memset((error)->fields, 0, sizeof((error)->fields)); \
                 (error)->report_level = 0; \
+                (error)->saved_errno = 0; \
             } while (0)
 
         static void
@@ -736,9 +739,10 @@ internal static class NativeErrorBridge
                 data->message, data->detail, data->hint, data->context,
                 data->schema_name, data->table_name, data->column_name, data->datatype_name,
                 data->constraint_name, data->internalquery, data->filename, data->funcname,
-                data->detail_log, data->backtrace, data->domain
+                data->detail_log, data->backtrace, data->domain, data->message_id, data->context_domain
             };
             error->sqlstate = data->sqlerrcode;
+            error->saved_errno = data->saved_errno;
             error->position = data->cursorpos;
             error->internal_position = data->internalpos;
             error->line = data->lineno;
@@ -913,6 +917,11 @@ internal static class NativeErrorBridge
                 /* errstart records the message domain; NULL selects PostgreSQL's own. The string
                  * lives in the report context until the next error flush, as the other fields do. */
                 data.domain = ankus_error_field(error, ANKUS_ERROR_DOMAIN, exact);
+                /* A rethrow keeps the untranslated message, its context lines' domain and the errno its %m
+                 * expanded, as pgrx's copy of a caught ERROR does; ThrowErrorData sets them anew. */
+                data.message_id = ankus_error_field(error, ANKUS_ERROR_MESSAGE_ID, exact);
+                data.context_domain = ankus_error_field(error, ANKUS_ERROR_CONTEXT_DOMAIN, exact);
+                data.saved_errno = error->saved_errno;
                 data.filename = data.filename == NULL ? __FILE__ : data.filename;
                 data.funcname = data.funcname == NULL ? "ankus_report" : data.funcname;
                 data.assoc_context = CurrentMemoryContext;

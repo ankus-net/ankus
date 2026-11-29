@@ -41,6 +41,7 @@ public static class NativeError
                 error->_internalPosition = postgres.InternalPosition;
                 error->_line = postgres.Line;
                 error->_flags = postgres.NativeFlags;
+                error->_savedErrno = postgres.SavedErrno;
                 WriteField(error, NativeDiagnosticField.Message, postgres.Message);
                 WriteField(error, NativeDiagnosticField.Detail, postgres.Detail);
                 WriteField(error, NativeDiagnosticField.Hint, postgres.Hint);
@@ -56,6 +57,8 @@ public static class NativeError
                 WriteField(error, NativeDiagnosticField.DetailLog, postgres.DetailLog);
                 WriteField(error, NativeDiagnosticField.Backtrace, postgres.Backtrace);
                 WriteField(error, NativeDiagnosticField.Domain, postgres.Domain);
+                WriteField(error, NativeDiagnosticField.MessageId, postgres.MessageId);
+                WriteField(error, NativeDiagnosticField.ContextDomain, postgres.ContextDomain);
             }
             else
             {

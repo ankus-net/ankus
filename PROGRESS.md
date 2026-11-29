@@ -329,6 +329,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   its shutdown timeout, until it can open the log exclusively before reading or
   deleting it. The postmaster-death test's recovery restart also logged to the
   retained log, which disposal replaces; it now logs to the server's own file.
+- A rethrown `PgException` restores the untranslated message, the context
+  lines' domain and the `errno` behind `%m`, which the transport dropped, as
+  pgrx 0.20.1's copy of a caught ERROR keeps them (`3bf6120d`). A native log
+  hook in `RethrownErrorsKeepTheirReportIdentity` saw a null message id on the
+  rethrow before the change; `PgDiagnosticTests` pass on Linux x64 with 18.7.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
