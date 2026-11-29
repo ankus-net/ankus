@@ -364,6 +364,7 @@ identity_probe(ErrorData *data)
 Datum
 ankus_test_error_identity_arm(PG_FUNCTION_ARGS)
 {
+    (void) fcinfo;
     if (identity_armed)
         ereport(ERROR, (errmsg("the error identity probe is already armed")));
 
@@ -378,6 +379,7 @@ ankus_test_error_identity_arm(PG_FUNCTION_ARGS)
 Datum
 ankus_test_error_identity(PG_FUNCTION_ARGS)
 {
+    (void) fcinfo;
     if (!identity_armed || emit_log_hook != identity_probe)
         ereport(ERROR, (errmsg("the error identity probe is not armed")));
 
@@ -390,6 +392,7 @@ ankus_test_error_identity(PG_FUNCTION_ARGS)
 Datum
 ankus_test_errno_error(PG_FUNCTION_ARGS)
 {
+    (void) fcinfo;
     errno = ENOENT;
     ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("errno probe %s: %m", "file")));
     PG_RETURN_VOID();
