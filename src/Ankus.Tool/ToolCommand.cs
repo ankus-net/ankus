@@ -88,6 +88,7 @@ internal static partial class ToolCommand
         root.Subcommands.Add(CreateRegress(home));
         root.Subcommands.Add(CreateTest(home));
         root.Subcommands.Add(CreateBench(home));
+        root.Subcommands.Add(CreateMigrate());
         root.Subcommands.Add(CreateUpgrade());
         root.Subcommands.Add(CreateTarget(home));
         return root;
@@ -271,6 +272,7 @@ internal static partial class ToolCommand
             command.Options.Add(prefix);
         }
 
+        AddFragmentOptions(command, package);
         command.SetAction(async (result, token) =>
         {
             if (result.GetValue(from) is not null && result.GetValue<string?>("--project") is not null)
@@ -296,6 +298,7 @@ internal static partial class ToolCommand
             }
 
             PostgresInstallation installation;
+            MigrationEphemeral? ephemeral = null;
             string? source = result.GetValue(from);
             if (source is null)
             {
@@ -307,6 +310,8 @@ internal static partial class ToolCommand
                 {
                     return exitCode;
                 }
+
+                ephemeral = await PrepareFragmentsAsync(result, selection, source, token, package);
             }
             else
             {
@@ -322,14 +327,14 @@ internal static partial class ToolCommand
 
             if (elevated)
             {
-                return await ExtensionSudoInstaller.InstallAsync(source, installation, root, token);
+                return await ExtensionSudoInstaller.InstallAsync(source, installation, root, token, ephemeral);
             }
 
             IReadOnlyList<string> installed;
             try
             {
                 installed = ExtensionInstaller.Install(source, installation, root, token, packageLayout: package,
-                    prefixDirectory: prefixDirectory);
+                    prefixDirectory: prefixDirectory, ephemeral: ephemeral);
             }
             catch (UnauthorizedAccessException error) when (!package && !OperatingSystem.IsWindows())
             {

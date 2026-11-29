@@ -183,6 +183,33 @@ internal static class ExtensionBuilder
         => GetExtensionNameAsync(project, configuration, installation.Version.Major, installation.PgConfigPath, token, properties);
 
     /// <summary>
+    /// Evaluates project properties without building.
+    /// </summary>
+    /// <param name="project">The extension project.</param>
+    /// <param name="configuration">The selected build configuration.</param>
+    /// <param name="names">The properties to read.</param>
+    /// <param name="token">Cancels project evaluation.</param>
+    /// <param name="properties">Literal global properties for the evaluation.</param>
+    /// <returns>Each property's evaluated value.</returns>
+    internal static async Task<IReadOnlyDictionary<string, string>> GetPropertiesAsync(string project, string configuration,
+        IReadOnlyList<string> names, CancellationToken token, IReadOnlyDictionary<string, string>? properties = null)
+    {
+        using var output = new MemoryStream();
+        List<string> arguments = ["msbuild", project, "-nologo", "-verbosity:quiet", "-getProperty:" + string.Join(',', names),
+            .. PropertyArguments(properties), "-p:Configuration=" + EscapeProperty(configuration)];
+        int code = await ToolProcess.RunAsync("dotnet", arguments, token, outputStream: output);
+        if (code != 0)
+        {
+            Console.Error.Write(System.Text.Encoding.UTF8.GetString(output.ToArray()));
+            throw new InvalidOperationException($"Project evaluation failed ({code}).");
+        }
+
+        using JsonDocument document = JsonDocument.Parse(output.ToArray());
+        JsonElement evaluated = document.RootElement.GetProperty("Properties");
+        return names.ToDictionary(static name => name, name => evaluated.GetProperty(name).GetString() ?? string.Empty, StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Evaluates extension identity without requiring PostgreSQL discovery or managed compilation.
     /// </summary>
     /// <param name="project">The extension project or directory.</param>

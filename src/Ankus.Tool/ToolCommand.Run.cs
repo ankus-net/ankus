@@ -30,6 +30,7 @@ internal static partial class ToolCommand
     {
         var command = new Command("run", "Build and install an extension, start PostgreSQL, and open a SQL client.");
         AddConnectionOptions(command);
+        AddFragmentOptions(command);
         var noBuild = new Option<bool>("--no-build") { Description = "Install the project's existing publication without rebuilding." };
         var installOnly = new Option<bool>("--install-only") { Description = "Stop PostgreSQL and install the extension without starting or connecting." };
         command.Options.Add(noBuild);
@@ -52,7 +53,8 @@ internal static partial class ToolCommand
                 }
             }
 
-            foreach (string path in ExtensionInstaller.Install(output, installation, null, token))
+            MigrationEphemeral? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
+            foreach (string path in ExtensionInstaller.Install(output, installation, null, token, ephemeral: ephemeral))
             {
                 Console.WriteLine($"Installed {path}");
             }

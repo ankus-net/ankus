@@ -17,9 +17,10 @@ internal static class ExtensionInstaller
     /// <param name="token">Cancels copying between artifacts.</param>
     /// <param name="packageLayout">Whether Windows output uses lib and share/extension relative to the package root.</param>
     /// <param name="prefixDirectory">An optional flat Unix package asset directory; Windows retains its portable layout.</param>
+    /// <param name="ephemeral">Temporary files for unreleased migration fragments, which also replace an earlier installation's.</param>
     /// <returns>The installed file paths.</returns>
     internal static IReadOnlyList<string> Install(string source, PostgresInstallation installation, string? destinationRoot,
-        CancellationToken token, bool packageLayout = false, string? prefixDirectory = null)
+        CancellationToken token, bool packageLayout = false, string? prefixDirectory = null, MigrationEphemeral? ephemeral = null)
     {
         source = Path.GetFullPath(source);
         PublishedExtension manifest = PublishedExtension.Read(source);
@@ -107,7 +108,8 @@ internal static class ExtensionInstaller
                 (Path.Join(source, "extension", script), Path.Join(scriptDirectory, script))),
             .. manifest.VersionControlFiles.Select(control =>
                 (Path.Join(source, "extension", control), Path.Join(scriptDirectory, control))),
-            (Path.Join(source, "extension", manifest.Control), Path.Join(extensionDirectory, manifest.Control)),
+            .. (ephemeral?.Scripts ?? []).Select(script => (script, Path.Join(scriptDirectory, Path.GetFileName(script)))),
+            (ephemeral?.Control ?? Path.Join(source, "extension", manifest.Control), Path.Join(extensionDirectory, manifest.Control)),
         ];
         foreach ((string input, _) in files)
         {
@@ -121,6 +123,12 @@ internal static class ExtensionInstaller
         {
             token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(directory);
+        }
+
+        // An earlier installation's temporary fragment scripts would stay on the update path, even after the fragments are gone.
+        foreach (string earlier in ephemeral?.FindEarlier(scriptDirectory) ?? [])
+        {
+            File.Delete(earlier);
         }
 
         foreach ((string input, string destination) in files)

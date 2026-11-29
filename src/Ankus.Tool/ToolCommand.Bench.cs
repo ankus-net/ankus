@@ -16,6 +16,7 @@ internal static partial class ToolCommand
         var command = new Command("bench", "Run in-process benchmarks inside PostgreSQL.");
         AddSelectionOptions(command);
         AddBuildOptions(command);
+        AddFragmentOptions(command);
         AddValgrindOption(command);
         var filter = new Argument<string?>("filter")
         {
@@ -95,17 +96,18 @@ internal static partial class ToolCommand
                     }
                 }
 
+                MigrationEphemeral? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
                 IReadOnlyList<string> installed;
                 if (ExtensionStaging.CanStage(installation, output))
                 {
-                    string controlBase = StageBenchmarkExtension(output, token, out installed);
+                    string controlBase = StageBenchmarkExtension(output, token, out installed, ephemeral);
                     char separator = OperatingSystem.IsWindows() ? ';' : ':';
                     PrependSearchPath(serverSettings, "extension_control_path", controlBase, "$system", separator);
                     PrependSearchPath(serverSettings, "dynamic_library_path", output, "$libdir", separator);
                 }
                 else
                 {
-                    installed = ExtensionInstaller.Install(output, installation, null, token);
+                    installed = ExtensionInstaller.Install(output, installation, null, token, ephemeral: ephemeral);
                 }
 
                 foreach (string path in installed)
@@ -282,8 +284,8 @@ internal static partial class ToolCommand
     }
 
     private static string StageBenchmarkExtension(string output, CancellationToken token,
-        out IReadOnlyList<string> installed)
-        => ExtensionStaging.Stage(output, ".ankus-bench", token, out installed);
+        out IReadOnlyList<string> installed, MigrationEphemeral? ephemeral = null)
+        => ExtensionStaging.Stage(output, ".ankus-bench", token, out installed, ephemeral);
 
     private static void PrependSearchPath(Dictionary<string, string> settings, string name,
         string path, string defaultValue, char separator)

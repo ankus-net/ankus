@@ -11,6 +11,7 @@ internal static partial class ToolCommand
         var command = new Command("regress", "Run PostgreSQL SQL and expected-output regression tests for an extension.");
         AddSelectionOptions(command);
         AddBuildOptions(command);
+        AddFragmentOptions(command);
         AddValgrindOption(command);
         var filter = new Argument<string[]>("filter")
         {
@@ -192,12 +193,13 @@ internal static partial class ToolCommand
                 }
             }
 
+            MigrationEphemeral? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
             IReadOnlyList<string> installed;
             if (ExtensionStaging.CanStage(installation, output))
             {
                 // PostgreSQL 18 finds extensions through extension_control_path, so the files stay beside the publication
                 // and the installation, such as a distribution's, needs no write access.
-                string controlBase = ExtensionStaging.Stage(output, ".ankus-regress", token, out installed);
+                string controlBase = ExtensionStaging.Stage(output, ".ankus-regress", token, out installed, ephemeral);
                 char separator = OperatingSystem.IsWindows() ? ';' : ':';
                 PrependSearchPath(settings, "extension_control_path", controlBase, "$system", separator);
                 PrependSearchPath(settings, "dynamic_library_path", output, "$libdir", separator);
@@ -206,7 +208,7 @@ internal static partial class ToolCommand
             {
                 try
                 {
-                    installed = ExtensionInstaller.Install(output, installation, null, token);
+                    installed = ExtensionInstaller.Install(output, installation, null, token, ephemeral: ephemeral);
                 }
                 catch (UnauthorizedAccessException error) when (installation.Version.Major >= 18)
                 {
