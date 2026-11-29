@@ -10,7 +10,9 @@
 
   <ItemGroup>
     <None Update="buildTransitive/Ankus.Testing.targets" Pack="true" PackagePath="buildTransitive/Ankus.Testing.targets" />
-    <PackageReference Include="Npgsql" />
+    <!-- Consumers get Npgsql through this package. Its floor stays at the release that extension test projects
+         created before 0.2.33 pin directly, so upgrading Ankus doesn't turn their pin into a package downgrade. -->
+    <PackageReference Include="Npgsql" VersionOverride="10.0.3" />
     <ProjectReference Include="../Ankus.PgConfig/Ankus.PgConfig.csproj" />
     <ProjectReference Include="../Ankus.Runtime/Ankus.Runtime.csproj" />
   </ItemGroup>
