@@ -103,7 +103,7 @@ public sealed partial class ToolCommandTests
                 // Recover the owned cluster so PostgreSQL reclaims stale shared memory before normal disposal.
                 using var recoveryTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 await PackageProcessRunner.RunCheckedAsync(cluster.Installation.PgCtlPath,
-                    ["start", "-D", cluster.DataDirectory, "-l", cluster.LogFilePath, "-w", "-t", "30"],
+                    ["start", "-D", cluster.DataDirectory, "-l", cluster.NativeLogFilePath, "-w", "-t", "30"],
                     s_environment, recoveryTimeout.Token, captureOutput: false);
                 await WaitForWorkerClusterRestartAsync(cluster, postmaster!.Id, recoveryTimeout.Token);
                 await using NpgsqlConnection recovered = await cluster.OpenConnectionAsync(recoveryTimeout.Token);

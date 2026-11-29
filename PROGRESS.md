@@ -318,6 +318,17 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   reaches them; the new subscription test fell back to the default socket
   without it. `RegressionSelectionTests`, the regress integration tests and
   `BackendsReachTheirServerByDatabaseName` pass on Linux x64 with 18.7.
+- The platform-version run after the 19.0 move failed on Windows 13 and 14 with
+  sharing violations on the server log: deleting a log directory right after
+  disposal, and replacing the retained log while stopping. `pg_ctl stop -w`
+  returns once it sees `postmaster.pid` gone, polling every 100 ms, and the
+  postmaster removes that file before it exits. Stopping a 14.25 server 20 times
+  on the Windows runner host, the log stayed open for 8 to 40 ms after the file
+  was removed in 18 stops, until the postmaster and the `cmd.exe` that
+  redirects its output exited. On Windows the test cluster now waits, within
+  its shutdown timeout, until it can open the log exclusively before reading or
+  deleting it. The postmaster-death test's recovery restart also logged to the
+  retained log, which disposal replaces; it now logs to the server's own file.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

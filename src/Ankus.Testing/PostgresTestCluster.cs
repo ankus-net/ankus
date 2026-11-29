@@ -134,6 +134,11 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     public string LogFilePath { get; }
 
     /// <summary>
+    /// Gets the file the server writes its stderr to, which on Windows is separate from <see cref="LogFilePath"/>.
+    /// </summary>
+    internal string NativeLogFilePath => _log.NativeFilePath;
+
+    /// <summary>
     /// Initializes a fresh cluster, waits for readiness, and creates its test database.
     /// A failed startup attempts shutdown and retains the server log in the reported diagnostic.
     /// </summary>
@@ -682,6 +687,8 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             {
                 status.EnsureSuccess(Installation.PgCtlPath, ["status", "-D", DataDirectory]);
             }
+
+            await WaitForServerLogReleaseAsync().ConfigureAwait(false);
         }
 
         _requiresShutdown = false;
@@ -715,6 +722,47 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         if (failures.Count > 1)
         {
             throw new AggregateException("PostgreSQL stopped, but diagnostic collection or owned-directory cleanup failed.", failures);
+        }
+    }
+
+    /// <summary>
+    /// Waits until no process holds the server's stderr log. On Windows, pg_ctl starts the server through <c>cmd.exe</c>,
+    /// which redirects its output to the log, and <c>pg_ctl stop -w</c> returns once the postmaster removes its PID file,
+    /// which can be before the postmaster and its <c>cmd.exe</c> have exited and closed the log. Reading or deleting the
+    /// log in that interval fails with a sharing violation.
+    /// </summary>
+    private async Task WaitForServerLogReleaseAsync()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        long deadline = Environment.TickCount64 + (long)_options.ShutdownTimeout.TotalMilliseconds;
+        while (true)
+        {
+            try
+            {
+                using var exclusive = new FileStream(_log.NativeFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return;
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                await Task.Delay(10).ConfigureAwait(false);
+            }
+            catch (IOException)
+            {
+                // Reading and deleting the log report the process that still holds it.
+                return;
+            }
         }
     }
 
