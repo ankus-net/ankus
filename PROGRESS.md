@@ -357,7 +357,13 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   with "Unrecognized command or argument 'b_two'" on 0.2.32 and ran both in
   command-line order on 0.2.33; after `ankus upgrade`, the project's tests
   passed with its own Npgsql 10.0.3 pin; and a new 0.2.33 project with no
-  Npgsql reference resolved 10.0.3 through `Ankus.Testing` and passed its tests.
+  Npgsql reference resolved 10.0.3 through `Ankus.Testing` and passed its tests. 0.2.33 shipped
+  from `289c342a` (release run 46257276438), and nuget.org listed the seven
+  packages about 7 minutes after it finished. The same checks from nuget.org,
+  with the tool and packages reporting that commit, matched the local ones:
+  0.2.32 rejected two regress names and 0.2.33 ran them in order, the upgraded
+  project passed with its Npgsql 10.0.3 pin, and a new project passed with no
+  Npgsql reference.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
