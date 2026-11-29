@@ -343,6 +343,12 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   of comparing its number. PostgreSQL 13 has no client-only warning and only 19
   has the client-only fatal, so earlier majors reject them. `PgLogTests`, with
   the new backend tests, pass on Linux x64 with 13.23, 18.7 and 19.0.
+- Npgsql 11.0.0 replaces 10.0.3 for the repository's tests. The first run
+  failed every scaffold test with NU1605: new test projects pinned Npgsql
+  10.0.3 while `Ankus.Testing` asked for 11.0.0. Test projects now take Npgsql
+  from `Ankus.Testing`, as pgrx's scaffold takes its client from the test
+  framework (`b507b2e7`), and `Ankus.Testing` keeps 10.0.3 as its minimum, so
+  projects created earlier, which pin it, still build after `ankus upgrade`.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

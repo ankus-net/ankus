@@ -4,7 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Ankus.Testing" />
-    <PackageReference Include="Npgsql" />
     <ProjectReference Include="../../src/__PROJECT__/__PROJECT__.csproj" />
   </ItemGroup>
 </Project>

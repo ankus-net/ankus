@@ -280,7 +280,9 @@ and embedded quotes, and reject zero characters or unpaired surrogates.
 ## Use the fixture
 
 [`PostgresExtensionTest`](/api/ankus.testing.postgresextensiontest/) is included
-in the `Ankus.Testing` package:
+in the `Ankus.Testing` package, which also brings the Npgsql client its connections
+use, as pgrx's test framework re-exports its `postgres` client. A test project
+needs no Npgsql reference of its own; one it already has must be 10.0.3 or later.
 
 ```csharp
 await using PostgresExtensionTest extension = await PostgresExtensionTest.StartAsync(
