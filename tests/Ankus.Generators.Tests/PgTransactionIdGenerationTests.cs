@@ -49,7 +49,8 @@ public sealed partial class PgFunctionGeneratorTests
         string native = ManifestValue(compilation, "Ankus.NativeSource");
         Assert.Contains("DatumGetTransactionId(PG_GETARG_DATUM(0))", native);
         Assert.Contains("TransactionIdGetDatum(result.integral)", native);
-        Assert.Contains("case XIDOID: return TransactionIdGetDatum(value->integral);", native);
+        // A rebuilt xid cell widens as fetch_att reads it from a tuple, so its bits match PostgreSQL's own copy.
+        Assert.Contains("case OIDOID: case REGCLASSOID: case XIDOID: return Int32GetDatum((int32) (uint32) value->integral);", native);
         Assert.Contains("case XIDOID: value->integral = DatumGetTransactionId(datum); break;", native);
     }
 }

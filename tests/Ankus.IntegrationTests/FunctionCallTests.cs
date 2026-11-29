@@ -382,6 +382,26 @@ public sealed class FunctionCallTests(TestContext context)
     /// <summary>
     /// Executes setup or a void result using the same backend.
     /// </summary>
+    /// <summary>
+    /// An argument whose type the called function doesn't take is rejected before the call, with 42804 when the target is
+    /// an OID and 42883 when its name resolves no function for the type, and the backend continues, as pgrx 0.20's
+    /// <c>fn_call</c> checks argument types first.
+    /// </summary>
+    [TestMethod]
+    public async Task WrongTypedArgumentsAreRejectedBeforeTheCall()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        int backend = connection.ProcessID;
+        PostgresException byOid = await ErrorAsync(connection,
+            "SELECT datatype.call_integer('pg_catalog.length', 'pg_catalog.length(text)'::regprocedure::oid, 5, 0)", token);
+        Assert.AreEqual(PostgresErrorCodes.DatatypeMismatch, byOid.SqlState, byOid.MessageText);
+        PostgresException byName = await ErrorAsync(connection, "SELECT datatype.call_integer('pg_catalog.length', 0, 5, 0)", token);
+        Assert.AreEqual(PostgresErrorCodes.UndefinedFunction, byName.SqlState, byName.MessageText);
+        Assert.AreEqual(42, await ScalarAsync<int>(connection, "SELECT datatype.call_integer('pg_catalog.abs', 0, -42, 0)", token));
+        Assert.AreEqual(backend, connection.ProcessID);
+    }
+
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken token)
     {
         await using var command = new NpgsqlCommand(sql, connection);

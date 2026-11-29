@@ -125,9 +125,8 @@ public sealed class PgHeapTuple
         if (typeof(T) == typeof(PgDatum))
         {
             PgTupleAttributeInfo attribute = Descriptor.AttributeSpan[ordinal];
-            return attribute.IsDropped
-                ? throw new InvalidOperationException("A dropped tuple attribute has no PostgreSQL type to read.")
-                : GenericValue.As<T>(SpiRow.ReadRaw(cell, attribute.TypeOid));
+            // A dropped attribute has no type and holds SQL NULL, so it reads as null, as pgrx's get_by_index returns None.
+            return attribute.IsDropped ? default! : GenericValue.As<T>(SpiRow.ReadRaw(cell, attribute.TypeOid));
         }
 
         // As for rows, a scalar cell of the requested type needs no mapping.

@@ -228,6 +228,35 @@ replication extensions, can be written in ordinary C#:
   and tracks progress with replication origins. A pgrx extension builds executor
   state and calls those functions through `pg_sys` for each PostgreSQL version.
 
+## Coming from pgrx 0.20
+
+pgrx 0.20 dropped PostgreSQL 13 and 14. Ankus still supports 13 through 19; its
+bindings for 13 and 14 come from pgrx 0.19.3, the last release with them, and
+those for 15 through 19 from 0.20.1.
+
+Several changes in pgrx's 0.20 migration guide need no counterpart in Ankus:
+
+- pgrx removed its handwritten C macro helpers. Ankus compiles PostgreSQL's
+  macros in C for each major, so they keep working. `PgInterrupts.Check()`
+  corresponds to the new `pgrx::check_for_interrupts()`.
+- pgrx made reads from arrays, tuples and varlenas copy or check their input.
+  Ankus copies values out of PostgreSQL memory, or checks the lifetime of a
+  borrowed view, on every read. A SQL_ASCII `text` or `text[]` value whose bytes
+  aren't UTF-8 fails with 22021 when read as a string, as in pgrx.
+- pgrx's `fn_call` now checks argument types. `PgFunctions` already rejects a
+  wrong-typed argument before the call, with 42804 for a function given by OID
+  and 42883 when a name resolves no function for the argument types.
+- pgrx rethrows a caught ERROR with every field it captured. A rethrown
+  `PgException` does the same, including the untranslated message and `errno`
+  that log hooks read.
+
+Some changes apply here as well. `ankus regress` takes several test names, and
+its `-- pgrx-regress-skip` and `-- pgrx-regress-only` comments skip a test by
+major. Test servers set `PGHOST`, `PGPORT` and `PGUSER` to themselves, so a test
+can open a second session, and test builds share a `tests` schema with the
+extensions they require. `PgLogLevel` has `WarningClientOnly` and
+`FatalClientOnly`.
+
 ## Extension workflow
 
 | cargo-pgrx workflow | Ankus workflow |
