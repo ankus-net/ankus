@@ -20,7 +20,7 @@ internal static class ExtensionInstaller
     /// <param name="ephemeral">Temporary files for unreleased migration fragments, which also replace an earlier installation's.</param>
     /// <returns>The installed file paths.</returns>
     internal static IReadOnlyList<string> Install(string source, PostgresInstallation installation, string? destinationRoot,
-        CancellationToken token, bool packageLayout = false, string? prefixDirectory = null, MigrationEphemeral? ephemeral = null)
+        CancellationToken token, bool packageLayout = false, string? prefixDirectory = null, ExtensionUnreleasedFiles? ephemeral = null)
     {
         source = Path.GetFullPath(source);
         PublishedExtension manifest = PublishedExtension.Read(source);

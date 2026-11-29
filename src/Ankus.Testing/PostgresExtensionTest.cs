@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Ankus.PgConfig;
@@ -311,6 +312,10 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
 
             PublishedExtension manifest = PublishedExtension.Read(output);
             ExtensionSchema schema = ExtensionSchema.Read(Path.Join(output, manifest.Library));
+
+            // As cargo pgrx test does, a project with unreleased migration fragments is tested at a temporary version
+            // whose upgrade script assembles them.
+            ExtensionUnreleasedFiles? unreleased = await PrepareUnreleasedAsync(projectPath, properties, output, cancellationToken).ConfigureAwait(false);
             if (manifest.PostgresMajor != installation.Version.Major || manifest.RuntimeIdentifier != RuntimeInformation.RuntimeIdentifier)
             {
                 throw new InvalidOperationException("The published extension does not match the selected PostgreSQL target.");
@@ -327,7 +332,7 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
                 string scriptBase = account.Name is null
                     ? Path.Join(dataDirectoryBase, "share")
                     : Path.Join(session!, "share", invocation);
-                PostgresExtensionFiles.Stage(output, scriptBase);
+                PostgresExtensionFiles.Stage(output, scriptBase, unreleased);
                 string controlPath = scriptBase.Replace("\\", "/", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal);
                 configuration.Insert(0, $"extension_control_path = '{controlPath}{separator}$system'");
             }
@@ -338,7 +343,7 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
                     : Path.Join(session, "postgresql", invocation);
                 stagedInstallation = await PostgresTestInstallation.StageAsync(installation, stageRoot, cancellationToken)
                     .ConfigureAwait(false);
-                stagedInstallation.InstallExtensionFiles(output);
+                stagedInstallation.InstallExtensionFiles(output, unreleased);
                 clusterInstallation = stagedInstallation.Installation;
             }
 
@@ -418,6 +423,35 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
 
         _account.DeleteDirectory(_dataDirectoryBase);
         PostgresServerStorage.Delete(_publishDirectory);
+    }
+
+    /// <summary>
+    /// Writes the temporary files for a project's unreleased migration fragments beside its publication, or returns null
+    /// when the project keeps no fragments.
+    /// </summary>
+    private static async Task<ExtensionUnreleasedFiles?> PrepareUnreleasedAsync(string projectPath, IReadOnlyDictionary<string, string> properties,
+        string publication, CancellationToken cancellationToken)
+    {
+        ProcessResult evaluation = await ProcessRunner.RunCheckedAsync("dotnet",
+            ["msbuild", projectPath, "-nologo", "-verbosity:quiet",
+                "-getProperty:AnkusExtensionName,TargetName,AnkusExtensionVersion,Version," + ExtensionMigrationProject.PropertyName + ",MSBuildProjectDirectory",
+                .. PropertyArguments(properties)],
+            s_publishEnvironment, cancellationToken).ConfigureAwait(false);
+        using JsonDocument document = JsonDocument.Parse(evaluation.StandardOutput);
+        JsonElement values = document.RootElement.GetProperty("Properties");
+        string unreleased = values.GetProperty(ExtensionMigrationProject.PropertyName).GetString() ?? string.Empty;
+        if (unreleased.Length == 0)
+        {
+            return null;
+        }
+
+        string name = values.GetProperty("AnkusExtensionName").GetString() is { Length: > 0 } explicitName
+            ? explicitName : values.GetProperty("TargetName").GetString()!.ToLowerInvariant().Replace('.', '_');
+        string version = values.GetProperty("AnkusExtensionVersion").GetString() is { Length: > 0 } explicitVersion
+            ? explicitVersion : values.GetProperty("Version").GetString()!;
+        var project = new ExtensionMigrationProject(values.GetProperty("MSBuildProjectDirectory").GetString()!, name, version, unreleased);
+        return await ExtensionUnreleasedFiles.WriteAsync(project, publication, ExtensionFragmentMode.Assemble, static _ => { }, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static string PublicationBuildKey(IReadOnlyDictionary<string, string> properties)

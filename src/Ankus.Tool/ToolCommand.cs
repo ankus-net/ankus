@@ -298,7 +298,7 @@ internal static partial class ToolCommand
             }
 
             PostgresInstallation installation;
-            MigrationEphemeral? ephemeral = null;
+            ExtensionUnreleasedFiles? ephemeral = null;
             string? source = result.GetValue(from);
             if (source is null)
             {

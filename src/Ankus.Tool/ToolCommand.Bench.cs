@@ -96,7 +96,7 @@ internal static partial class ToolCommand
                     }
                 }
 
-                MigrationEphemeral? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
+                ExtensionUnreleasedFiles? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
                 IReadOnlyList<string> installed;
                 if (ExtensionStaging.CanStage(installation, output))
                 {
@@ -284,7 +284,7 @@ internal static partial class ToolCommand
     }
 
     private static string StageBenchmarkExtension(string output, CancellationToken token,
-        out IReadOnlyList<string> installed, MigrationEphemeral? ephemeral = null)
+        out IReadOnlyList<string> installed, ExtensionUnreleasedFiles? ephemeral = null)
         => ExtensionStaging.Stage(output, ".ankus-bench", token, out installed, ephemeral);
 
     private static void PrependSearchPath(Dictionary<string, string> settings, string name,

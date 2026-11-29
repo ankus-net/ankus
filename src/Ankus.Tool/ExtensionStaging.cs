@@ -33,7 +33,7 @@ internal static class ExtensionStaging
     /// <param name="ephemeral">Temporary files for unreleased migration fragments.</param>
     /// <returns>The directory to add to <c>extension_control_path</c>.</returns>
     internal static string Stage(string output, string directory, CancellationToken token, out IReadOnlyList<string> installed,
-        MigrationEphemeral? ephemeral = null)
+        ExtensionUnreleasedFiles? ephemeral = null)
     {
         PublishedExtension manifest = PublishedExtension.Read(output);
         string source = Path.Join(output, "extension");

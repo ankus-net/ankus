@@ -1,12 +1,17 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
-using Ankus.PgConfig;
+using System.Threading;
+using System.Threading.Tasks;
 
-namespace Ankus.Tool;
+namespace Ankus.PgConfig;
 
 /// <summary>
 /// Says how an installing command treats unreleased migration fragments, as pgrx's commands do.
 /// </summary>
-internal enum MigrationFragmentMode
+public enum ExtensionFragmentMode
 {
     /// <summary>
     /// Assemble them into a temporary upgrade script, as <c>install</c>, <c>run</c>, <c>regress</c> and <c>bench</c> do.
@@ -31,35 +36,31 @@ internal enum MigrationFragmentMode
 /// <param name="ExtensionName">The extension's name, whose earlier temporary files the installation removes.</param>
 /// <param name="Scripts">The SQL files to install beside the extension's scripts.</param>
 /// <param name="Control">A control file to install instead of the published one, or null.</param>
-internal sealed record MigrationEphemeral(string ExtensionName, IReadOnlyList<string> Scripts, string? Control)
+public sealed record ExtensionUnreleasedFiles(string ExtensionName, IReadOnlyList<string> Scripts, string? Control)
 {
     /// <summary>
     /// Begins every file assembled for an installation only, which is how a later installation tells it from a released one.
     /// </summary>
-    internal const string Marker = "-- Ephemeral: assembled by Ankus from unreleased SQL fragments.\n";
+    public const string Marker = "-- Ephemeral: assembled by Ankus from unreleased SQL fragments.\n";
 
     /// <summary>
     /// Plans the temporary files for a publication, as pgrx's <c>plan_unreleased_fragments</c> does, and writes them beside
     /// it.
     /// </summary>
-    /// <param name="project">The extension project.</param>
-    /// <param name="configuration">The build configuration.</param>
-    /// <param name="properties">Global properties for evaluating the project.</param>
+    /// <param name="project">The project.</param>
     /// <param name="publication">The publish directory.</param>
     /// <param name="mode">How unreleased fragments are treated.</param>
-    /// <param name="token">Cancels evaluation.</param>
-    /// <returns>The files to install, none when the installation only removes earlier temporary files, or null when the
-    /// project hasn't opted in.</returns>
-    internal static async Task<MigrationEphemeral?> PrepareAsync(string project, string configuration, IReadOnlyDictionary<string, string>? properties,
-        string publication, MigrationFragmentMode mode, CancellationToken token)
+    /// <param name="report">Reports what was assembled.</param>
+    /// <param name="token">Cancels writing.</param>
+    /// <returns>The files to install, or none when the installation only removes earlier temporary files.</returns>
+    public static async Task<ExtensionUnreleasedFiles> WriteAsync(ExtensionMigrationProject project, string publication, ExtensionFragmentMode mode,
+        Action<string> report, CancellationToken token)
     {
-        if (await MigrationProject.TryLoadAsync(project, configuration, properties, token) is not MigrationProject settings)
-        {
-            return null;
-        }
-
-        var none = new MigrationEphemeral(settings.ExtensionName, [], null);
-        if (mode == MigrationFragmentMode.Skip)
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(report);
+        MigrationProject settings = project.Settings;
+        var none = new ExtensionUnreleasedFiles(settings.ExtensionName, [], null);
+        if (mode == ExtensionFragmentMode.Skip)
         {
             return none;
         }
@@ -80,7 +81,7 @@ internal sealed record MigrationEphemeral(string ExtensionName, IReadOnlyList<st
             return none;
         }
 
-        if (mode == MigrationFragmentMode.Disallow)
+        if (mode == ExtensionFragmentMode.Disallow)
         {
             throw new InvalidOperationException($"found unreleased SQL migration fragments in {settings.UnreleasedDirectory}.\n" +
                 "Run `ankus migrate assemble` before packaging for release, pass --assemble-unreleased to include them, or pass " +
@@ -117,14 +118,14 @@ internal sealed record MigrationEphemeral(string ExtensionName, IReadOnlyList<st
         content = content.Replace("@EXTENSION_VERSION@", current.Label, StringComparison.Ordinal);
         if (content.Contains("@GIT_HASH@", StringComparison.Ordinal))
         {
-            content = content.Replace("@GIT_HASH@", await GitHashAsync(settings.ProjectDirectory, token), StringComparison.Ordinal);
+            content = content.Replace("@GIT_HASH@", await GitHashAsync(settings.ProjectDirectory, token).ConfigureAwait(false), StringComparison.Ordinal);
         }
 
         await File.WriteAllTextAsync(script, Marker + content, new UTF8Encoding(false), token);
-        Console.WriteLine($"Assembling unreleased fragments for {previous} -> {target} into {Path.GetFileName(script)}");
+        report($"Assembling unreleased fragments for {previous} -> {target} into {Path.GetFileName(script)}");
         if (current == target)
         {
-            return new MigrationEphemeral(name, [script], null);
+            return new ExtensionUnreleasedFiles(name, [script], null);
         }
 
         // Without a base schema of its own, CREATE EXTENSION would install the current version and then run the upgrade
@@ -135,8 +136,8 @@ internal sealed record MigrationEphemeral(string ExtensionName, IReadOnlyList<st
         string control = Path.Join(directory, manifest.Control);
         await File.WriteAllTextAsync(control, SetDefaultVersion(await File.ReadAllTextAsync(Path.Join(publication, "extension", manifest.Control), token),
             target.Label), new UTF8Encoding(false), token);
-        Console.WriteLine($"Installing the base schema for {target} as {Path.GetFileName(schema)}, with default_version = '{target}'");
-        return new MigrationEphemeral(name, [script, schema], control);
+        report($"Installing the base schema for {target} as {Path.GetFileName(schema)}, with default_version = '{target}'");
+        return new ExtensionUnreleasedFiles(name, [script, schema], control);
     }
 
     /// <summary>
@@ -144,7 +145,7 @@ internal sealed record MigrationEphemeral(string ExtensionName, IReadOnlyList<st
     /// </summary>
     /// <param name="directory">The script directory.</param>
     /// <returns>Their paths.</returns>
-    internal List<string> FindEarlier(string directory)
+    public IReadOnlyList<string> FindEarlier(string directory)
     {
         List<string> found = [];
         if (!Directory.Exists(directory))
@@ -193,9 +194,8 @@ internal sealed record MigrationEphemeral(string ExtensionName, IReadOnlyList<st
 
     private static async Task<string> GitHashAsync(string directory, CancellationToken token)
     {
-        using var output = new MemoryStream();
-        int code = await ToolProcess.RunAsync("git", ["-C", directory, "rev-parse", "--verify", "HEAD"], token, outputStream: output);
-        return code == 0 ? Encoding.UTF8.GetString(output.ToArray()).Trim()
+        (int code, byte[] output) = await MigrationGit.RunAsync(directory, ["rev-parse", "--verify", "HEAD"], token).ConfigureAwait(false);
+        return code == 0 ? Encoding.UTF8.GetString(output).Trim()
             : throw new InvalidOperationException("An unreleased fragment uses @GIT_HASH@, which needs the project's Git commit.");
     }
 }

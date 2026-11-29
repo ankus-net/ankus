@@ -1,8 +1,12 @@
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Ankus.Tool;
+namespace Ankus.PgConfig;
 
 /// <summary>
 /// Reads, orders and assembles SQL migration fragments, as pgrx's <c>migrate</c> does: one small file of upgrade SQL per

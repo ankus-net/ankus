@@ -225,6 +225,11 @@ same primary control after managed compilation. `AnkusControlOutput` selects
 the output file; its default is
 `$(IntermediateOutputPath)ankus-control/<extension>.control`.
 
+`AnkusUnreleasedSqlDirectory` names a directory, relative to the project, of
+unreleased [SQL migration fragments](/getting-started/publishing/#keep-upgrade-sql-as-fragments),
+such as `sql/unreleased`. Leaving it unset leaves the `ankus migrate` commands
+disabled and installations without fragments.
+
 ### SQL directories
 
 Set `directory` in the primary control file to install SQL scripts and

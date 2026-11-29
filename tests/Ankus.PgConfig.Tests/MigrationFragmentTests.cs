@@ -1,5 +1,3 @@
-using Ankus.Tool;
-
 namespace Ankus.PgConfig.Tests;
 
 /// <summary>
@@ -125,9 +123,9 @@ public sealed class MigrationFragmentTests
     [DataRow("COMMENT ON TABLE t IS 'a -- b';\nCREATE TABLE u (id int);", "DROP TABLE u;")]
     public void UndeclaredDependenciesAreReported(string create, string touch)
     {
-        List<MigrationIssue> issues = Lint([("101.a.sql", create), ("102.b.sql", touch)]);
-        MigrationIssue issue = Assert.ContainsSingle(issues);
-        Assert.AreEqual(MigrationRule.UndeclaredDependency, issue.Rule);
+        List<ExtensionMigrationIssue> issues = Lint([("101.a.sql", create), ("102.b.sql", touch)]);
+        ExtensionMigrationIssue issue = Assert.ContainsSingle(issues);
+        Assert.AreEqual(ExtensionMigrationRule.UndeclaredDependency, issue.Rule);
         Assert.AreEqual("102.b.sql", issue.FileName);
         Assert.Contains("from fragment `101`", issue.Message);
         Assert.IsEmpty(Lint([("101.a.sql", create), ("102.b.sql", "-- depends-on: 101\n" + touch)]));
@@ -161,17 +159,17 @@ public sealed class MigrationFragmentTests
         (string, string) table = ("102.add_greeting_log.sql", "CREATE TABLE greeting_log (x int);");
         foreach (string header in new[] { "", "-- depends-on: 120\n" })
         {
-            MigrationIssue issue = Assert.ContainsSingle(Lint([("98.index.sql", header + "CREATE INDEX i ON greeting_log (x);"), table],
+            ExtensionMigrationIssue issue = Assert.ContainsSingle(Lint([("98.index.sql", header + "CREATE INDEX i ON greeting_log (x);"), table],
                 "-- Fragment: 120.shipped.sql\n"));
-            Assert.AreEqual(MigrationRule.UndeclaredDependency, issue.Rule);
+            Assert.AreEqual(ExtensionMigrationRule.UndeclaredDependency, issue.Rule);
         }
 
-        Assert.AreSequenceEqual([MigrationRule.UnresolvedDependency, MigrationRule.UndeclaredDependency],
+        Assert.AreSequenceEqual([ExtensionMigrationRule.UnresolvedDependency, ExtensionMigrationRule.UndeclaredDependency],
             [.. Lint([("98.index.sql", "-- depends-on: 120\nCREATE INDEX i ON greeting_log (x);"), table]).Select(static issue => issue.Rule)]);
         Assert.IsEmpty(Lint([("98.index.sql", "-- depends-on: 102\nCREATE INDEX i ON greeting_log (x);"), table]));
         const string Replace = "CREATE OR REPLACE FUNCTION released() RETURNS int;";
         Assert.AreEqual("102.b.sql", Assert.ContainsSingle(Lint([("102.b.sql", Replace), ("101.a.sql", Replace)])).FileName);
-        Assert.AreEqual(MigrationRule.DagCycle,
+        Assert.AreEqual(ExtensionMigrationRule.DagCycle,
             Assert.ContainsSingle(Lint([("101.a.sql", "-- depends-on: 102\n"), ("102.b.sql", "-- depends-on: 101\n")])).Rule);
     }
 
@@ -182,16 +180,16 @@ public sealed class MigrationFragmentTests
     [TestMethod]
     public void MixedObjectsAreDenied()
     {
-        MigrationIssue mixed = Assert.ContainsSingle(Lint([("101.create.sql", "CREATE TABLE unreleased_table (id int);"),
+        ExtensionMigrationIssue mixed = Assert.ContainsSingle(Lint([("101.create.sql", "CREATE TABLE unreleased_table (id int);"),
             ("102.mix.sql", "-- depends-on: 101\nALTER TABLE unreleased_table ADD COLUMN a int;\nALTER TABLE released_table ADD COLUMN b text;")],
             denyMixedObjects: true));
-        Assert.AreEqual(MigrationRule.MixedObjects, mixed.Rule);
+        Assert.AreEqual(ExtensionMigrationRule.MixedObjects, mixed.Rule);
         Assert.Contains("mixes modifications to already-released objects (TABLE released_table)", mixed.Message);
-        MigrationIssue replaced = Assert.ContainsSingle(Lint([("101.a.sql", "CREATE TABLE unreleased_t (id int);"),
+        ExtensionMigrationIssue replaced = Assert.ContainsSingle(Lint([("101.a.sql", "CREATE TABLE unreleased_t (id int);"),
             ("102.b.sql", "-- depends-on: 101\nCREATE OR REPLACE FUNCTION released_fn() RETURNS int;\nALTER TABLE unreleased_t ADD COLUMN x int;")],
             denyMixedObjects: true));
         Assert.Contains("FUNCTION released_fn()", replaced.Message);
-        MigrationIssue several = Assert.ContainsSingle(Lint([("101.a.sql", "CREATE TABLE a (id int);"), ("102.b.sql", "CREATE TABLE b (id int);"),
+        ExtensionMigrationIssue several = Assert.ContainsSingle(Lint([("101.a.sql", "CREATE TABLE a (id int);"), ("102.b.sql", "CREATE TABLE b (id int);"),
             ("103.c.sql", "-- depends-on: 101, 102\nALTER TABLE a ADD COLUMN x int;\nALTER TABLE b ADD COLUMN y int;")], denyMixedObjects: true));
         Assert.Contains("multiple prerequisite fragments [101, 102]", several.Message);
     }
@@ -199,7 +197,7 @@ public sealed class MigrationFragmentTests
     private static MigrationFragment Fragment(string name, string content)
         => new(name, name, MigrationFragmentId.Parse(name), MigrationFragments.ParseDependencies(content), content);
 
-    private static List<MigrationIssue> Lint((string Name, string Sql)[] files, string shipped = "", bool denyMixedObjects = false)
+    private static List<ExtensionMigrationIssue> Lint((string Name, string Sql)[] files, string shipped = "", bool denyMixedObjects = false)
     {
         string directory = Directory.CreateTempSubdirectory("ankus-fragments-").FullName;
         try
@@ -207,7 +205,7 @@ public sealed class MigrationFragmentTests
             string script = Path.Join(directory, "my_ext--1.0.0--1.1.0.sql");
             File.WriteAllText(script, shipped);
             MigrationShippedFragments released = MigrationShippedFragments.FromScripts([new(MigrationVersion.Parse("1.1.0")!, script)]);
-            return MigrationCheck.Lint(directory, [.. files.Select(static file => Fragment(file.Name, file.Sql))], released, null, denyMixedObjects);
+            return ExtensionMigrationChecks.Lint(directory, [.. files.Select(static file => Fragment(file.Name, file.Sql))], released, null, denyMixedObjects);
         }
         finally
         {

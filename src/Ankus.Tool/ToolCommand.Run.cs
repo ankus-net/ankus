@@ -53,7 +53,7 @@ internal static partial class ToolCommand
                 }
             }
 
-            MigrationEphemeral? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
+            ExtensionUnreleasedFiles? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
             foreach (string path in ExtensionInstaller.Install(output, installation, null, token, ephemeral: ephemeral))
             {
                 Console.WriteLine($"Installed {path}");

@@ -1,6 +1,9 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
-namespace Ankus.Tool;
+namespace Ankus.PgConfig;
 
 /// <summary>
 /// Finds which objects a migration fragment creates, alters or drops, as pgrx's <c>migrate</c> does.

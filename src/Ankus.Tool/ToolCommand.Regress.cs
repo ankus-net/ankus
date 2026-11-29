@@ -193,7 +193,7 @@ internal static partial class ToolCommand
                 }
             }
 
-            MigrationEphemeral? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
+            ExtensionUnreleasedFiles? ephemeral = await PrepareFragmentsAsync(result, selection, output, token);
             IReadOnlyList<string> installed;
             if (ExtensionStaging.CanStage(installation, output))
             {

@@ -10,10 +10,16 @@ Assembly: `Ankus.PgConfig.dll`
 ## Classes
 
 - [ExtensionControlFile](/api/ankus.pgconfig.extensioncontrolfile/)
+- [ExtensionMigrationChecks](/api/ankus.pgconfig.extensionmigrationchecks/)
+- [ExtensionMigrationIssue](/api/ankus.pgconfig.extensionmigrationissue/)
+- [ExtensionMigrationPlan](/api/ankus.pgconfig.extensionmigrationplan/)
+- [ExtensionMigrationProject](/api/ankus.pgconfig.extensionmigrationproject/)
+- [ExtensionMigrationRule](/api/ankus.pgconfig.extensionmigrationrule/)
 - [ExtensionSchema](/api/ankus.pgconfig.extensionschema/)
 - [ExtensionSchemaGraph](/api/ankus.pgconfig.extensionschemagraph/)
 - [ExtensionSchemaItem](/api/ankus.pgconfig.extensionschemaitem/)
 - [ExtensionSchemaSelection](/api/ankus.pgconfig.extensionschemaselection/)
+- [ExtensionUnreleasedFiles](/api/ankus.pgconfig.extensionunreleasedfiles/)
 - [PostgresDevelopmentCluster](/api/ankus.pgconfig.postgresdevelopmentcluster/)
 - [PostgresDevelopmentOptions](/api/ankus.pgconfig.postgresdevelopmentoptions/)
 - [PostgresInstallation](/api/ankus.pgconfig.postgresinstallation/)
@@ -29,6 +35,7 @@ Assembly: `Ankus.PgConfig.dll`
 
 ## Enums
 
+- [ExtensionFragmentMode](/api/ankus.pgconfig.extensionfragmentmode/)
 - [PostgresReleaseStage](/api/ankus.pgconfig.postgresreleasestage/)
 
 ## Structs

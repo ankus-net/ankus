@@ -23,7 +23,7 @@ internal static class ExtensionSudoInstaller
     /// <param name="ephemeral">Temporary files for unreleased migration fragments, which also replace an earlier installation's.</param>
     /// <returns>Zero after every file is installed, otherwise the exit code of the failed <c>sudo</c> command.</returns>
     internal static async Task<int> InstallAsync(string source, PostgresInstallation installation, string? destinationRoot,
-        CancellationToken token, MigrationEphemeral? ephemeral = null)
+        CancellationToken token, ExtensionUnreleasedFiles? ephemeral = null)
     {
         if (OperatingSystem.IsWindows())
         {

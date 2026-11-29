@@ -16,7 +16,8 @@ internal static class PostgresExtensionFiles
     /// </summary>
     /// <param name="publishDirectory">The Ankus publication with its manifest.</param>
     /// <param name="baseDirectory">The owned PostgreSQL shared directory or extension search base.</param>
-    internal static void Stage(string publishDirectory, string baseDirectory)
+    /// <param name="unreleased">Temporary files for unreleased migration fragments, or null.</param>
+    internal static void Stage(string publishDirectory, string baseDirectory, ExtensionUnreleasedFiles? unreleased = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(publishDirectory);
         string source = Path.Join(Path.GetFullPath(publishDirectory), "extension");
@@ -28,7 +29,8 @@ internal static class PostgresExtensionFiles
         PublishedExtension manifest = PublishedExtension.Read(publishDirectory);
         _ = manifest.GetScriptDirectory(publishDirectory, baseDirectory);
         string[] scripts = [manifest.Sql, .. manifest.UpgradeScripts, .. manifest.VersionControlFiles];
-        foreach (string path in scripts.Prepend(manifest.Control).Select(file => Path.Join(source, file)))
+        string control = unreleased?.Control ?? Path.Join(source, manifest.Control);
+        foreach (string path in scripts.Select(file => Path.Join(source, file)).Prepend(control).Concat(unreleased?.Scripts ?? []))
         {
             if (!File.Exists(path))
             {
@@ -43,7 +45,7 @@ internal static class PostgresExtensionFiles
         {
             string relative = "ankus-test-scripts/" + Path.GetFileNameWithoutExtension(manifest.Control) + "-scripts";
             scriptDirectory = Path.Join(baseDirectory, relative);
-            var settings = new Dictionary<string, string>(ExtensionControlFile.Read(Path.Join(source, manifest.Control)), StringComparer.Ordinal)
+            var settings = new Dictionary<string, string>(ExtensionControlFile.Read(control), StringComparer.Ordinal)
             {
                 ["directory"] = relative,
             };
@@ -57,10 +59,15 @@ internal static class PostgresExtensionFiles
             File.Copy(Path.Join(source, file), Path.Join(scriptDirectory, file), overwrite: true);
         }
 
+        foreach (string script in unreleased?.Scripts ?? [])
+        {
+            File.Copy(script, Path.Join(scriptDirectory, Path.GetFileName(script)), overwrite: true);
+        }
+
         string destination = Path.Join(controls, manifest.Control);
         if (stagedControl is null)
         {
-            File.Copy(Path.Join(source, manifest.Control), destination, overwrite: true);
+            File.Copy(control, destination, overwrite: true);
         }
         else
         {

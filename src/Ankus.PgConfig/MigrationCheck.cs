@@ -1,13 +1,19 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
-namespace Ankus.Tool;
+namespace Ankus.PgConfig;
 
 /// <summary>
 /// Checks migration fragments as pgrx's <c>migrate check</c> does: that their dependencies resolve and form no cycle,
 /// that a fragment touching an object another fragment creates declares it, and optionally that fragments keep released
 /// and unreleased changes apart, match an upstream branch, and leave released scripts alone.
 /// </summary>
-internal static class MigrationCheck
+public static class ExtensionMigrationChecks
 {
     /// <summary>
     /// Runs the checks.
@@ -20,10 +26,17 @@ internal static class MigrationCheck
     /// several prerequisites.</param>
     /// <param name="token">Cancels Git.</param>
     /// <returns>The issues found.</returns>
-    internal static async Task<List<MigrationIssue>> RunAsync(MigrationProject project, string? baseReference, string? upstream,
+    public static async Task<IReadOnlyList<ExtensionMigrationIssue>> RunAsync(ExtensionMigrationProject project, string? baseReference, string? upstream,
         bool denyMixedObjects, CancellationToken token)
     {
-        List<MigrationIssue> issues = [];
+        ArgumentNullException.ThrowIfNull(project);
+        return await RunAsync(project.Settings, baseReference, upstream, denyMixedObjects, token).ConfigureAwait(false);
+    }
+
+    private static async Task<List<ExtensionMigrationIssue>> RunAsync(MigrationProject project, string? baseReference, string? upstream,
+        bool denyMixedObjects, CancellationToken token)
+    {
+        List<ExtensionMigrationIssue> issues = [];
         HashSet<string>? changed = null;
         if (baseReference is not null)
         {
@@ -58,13 +71,13 @@ internal static class MigrationCheck
     /// <param name="changed">The changed fragments' file names, or null to check all of them.</param>
     /// <param name="denyMixedObjects">Whether to reject mixed fragments.</param>
     /// <returns>The issues.</returns>
-    internal static List<MigrationIssue> Lint(string directory, IReadOnlyList<MigrationFragment> fragments, MigrationShippedFragments shipped,
+    internal static List<ExtensionMigrationIssue> Lint(string directory, IReadOnlyList<MigrationFragment> fragments, MigrationShippedFragments shipped,
         IReadOnlySet<string>? changed, bool denyMixedObjects)
     {
-        List<MigrationIssue> issues = [];
+        List<ExtensionMigrationIssue> issues = [];
         foreach ((MigrationFragment fragment, MigrationDependency dependency) in MigrationFragments.Unresolved(fragments, shipped))
         {
-            issues.Add(new MigrationIssue(fragment.Path, fragment.FileName, MigrationRule.UnresolvedDependency,
+            issues.Add(new ExtensionMigrationIssue(fragment.Path, fragment.FileName, ExtensionMigrationRule.UnresolvedDependency,
                 $"Fragment declares '-- depends-on: {dependency}', which was not found in unreleased fragments or assembled scripts in `sql/`"));
         }
 
@@ -75,7 +88,7 @@ internal static class MigrationCheck
         }
         catch (InvalidOperationException error)
         {
-            issues.Add(new MigrationIssue(directory, "unreleased", MigrationRule.DagCycle, error.Message));
+            issues.Add(new ExtensionMigrationIssue(directory, "unreleased", ExtensionMigrationRule.DagCycle, error.Message));
             return issues;
         }
 
@@ -89,7 +102,7 @@ internal static class MigrationCheck
     /// <param name="issues">The issues.</param>
     /// <param name="format">The format.</param>
     /// <returns>The report.</returns>
-    internal static string Render(IReadOnlyList<MigrationIssue> issues, string format)
+    public static string Render(IReadOnlyList<ExtensionMigrationIssue> issues, string format)
     {
         var output = new StringBuilder();
         switch (format)
@@ -98,7 +111,7 @@ internal static class MigrationCheck
                 output.Append('[');
                 for (int index = 0; index < issues.Count; index++)
                 {
-                    MigrationIssue issue = issues[index];
+                    ExtensionMigrationIssue issue = issues[index];
                     output.Append(index == 0 ? string.Empty : ",").Append("{\"file\":").Append(Json(issue.File)).Append(",\"filename\":")
                         .Append(Json(issue.FileName)).Append(",\"rule\":").Append(Json(issue.Rule.Name)).Append(",\"message\":")
                         .Append(Json(issue.Message)).Append('}');
@@ -107,7 +120,7 @@ internal static class MigrationCheck
                 output.Append("]\n");
                 break;
             case "github":
-                foreach (MigrationIssue issue in issues)
+                foreach (ExtensionMigrationIssue issue in issues)
                 {
                     output.Append("::error file=").Append(issue.File).Append(",title=").Append(issue.Rule.Name).Append("::")
                         .Append(issue.Message.Replace("%", "%25", StringComparison.Ordinal).Replace("\n", "%0A", StringComparison.Ordinal)).Append('\n');
@@ -115,7 +128,7 @@ internal static class MigrationCheck
 
                 break;
             default:
-                foreach (MigrationIssue issue in issues)
+                foreach (ExtensionMigrationIssue issue in issues)
                 {
                     output.Append(issue.FileName).Append(": [").Append(issue.Rule.Name).Append("] ").Append(issue.Message).Append('\n');
                 }
@@ -164,7 +177,7 @@ internal static class MigrationCheck
         return transitive;
     }
 
-    private static List<MigrationIssue> LintSorted(List<MigrationFragment> fragments, IReadOnlySet<string>? changed, bool denyMixedObjects)
+    private static List<ExtensionMigrationIssue> LintSorted(List<MigrationFragment> fragments, IReadOnlySet<string>? changed, bool denyMixedObjects)
     {
         List<List<MigrationObject>> touched = [.. fragments.Select(static fragment => MigrationSql.TouchedObjects(fragment.Content))];
 
@@ -185,7 +198,7 @@ internal static class MigrationCheck
 
         bool IsChanged(int index) => changed is null || changed.Contains(fragments[index].FileName);
         List<HashSet<int>> guaranteedBefore = TransitivePrerequisites(fragments);
-        List<MigrationIssue> issues = [];
+        List<ExtensionMigrationIssue> issues = [];
         for (int index = 0; index < fragments.Count; index++)
         {
             MigrationFragment fragment = fragments[index];
@@ -234,7 +247,7 @@ internal static class MigrationCheck
                 }
 
                 MigrationFragmentId id = fragments[owner].Id;
-                issues.Add(new MigrationIssue(fragment.Path, fragment.FileName, MigrationRule.UndeclaredDependency,
+                issues.Add(new ExtensionMigrationIssue(fragment.Path, fragment.FileName, ExtensionMigrationRule.UndeclaredDependency,
                     $"Fragment touches unreleased object(s) from fragment `{id}` but does not declare '-- depends-on: {id}'"));
             }
 
@@ -243,12 +256,12 @@ internal static class MigrationCheck
                 string owners = string.Join(", ", unreleasedOwners);
                 if (releasedObjects.Count != 0)
                 {
-                    issues.Add(new MigrationIssue(fragment.Path, fragment.FileName, MigrationRule.MixedObjects,
+                    issues.Add(new ExtensionMigrationIssue(fragment.Path, fragment.FileName, ExtensionMigrationRule.MixedObjects,
                         $"Fragment mixes modifications to already-released objects ({string.Join(", ", releasedObjects)}) with unreleased objects from fragment(s) [{owners}]"));
                 }
                 else if (unreleasedOwners.Count > 1)
                 {
-                    issues.Add(new MigrationIssue(fragment.Path, fragment.FileName, MigrationRule.MixedObjects,
+                    issues.Add(new ExtensionMigrationIssue(fragment.Path, fragment.FileName, ExtensionMigrationRule.MixedObjects,
                         $"Fragment touches unreleased objects from multiple prerequisite fragments [{owners}]; split into one fragment per prerequisite so each can be backported independently"));
                 }
             }
@@ -281,7 +294,7 @@ internal static class MigrationCheck
     }
 
     // The released upgrade scripts modified or deleted since the base revision.
-    private static async Task<List<MigrationIssue>> ModifiedReleasedScriptsAsync(MigrationProject project, string baseReference, CancellationToken token)
+    private static async Task<List<ExtensionMigrationIssue>> ModifiedReleasedScriptsAsync(MigrationProject project, string baseReference, CancellationToken token)
     {
         (int code, string output) = await GitAsync(project.ProjectDirectory,
             ["diff", "--relative", "--name-status", "--no-renames", "--diff-filter=MD", "-z", baseReference + "...HEAD", "--", "sql"], token);
@@ -291,7 +304,7 @@ internal static class MigrationCheck
         }
 
         string[] parts = [.. output.Split('\0').Where(static part => part.Length != 0)];
-        List<MigrationIssue> issues = [];
+        List<ExtensionMigrationIssue> issues = [];
         for (int index = 0; index + 1 < parts.Length; index += 2)
         {
             string path = parts[index + 1].Replace('\\', '/');
@@ -302,7 +315,7 @@ internal static class MigrationCheck
             }
 
             string action = parts[index] == "D" ? "deleted" : "modified";
-            issues.Add(new MigrationIssue(Path.Join(project.ProjectDirectory, path), path[4..], MigrationRule.ReleasedScriptModified,
+            issues.Add(new ExtensionMigrationIssue(Path.Join(project.ProjectDirectory, path), path[4..], ExtensionMigrationRule.ReleasedScriptModified,
                 $"Upgrade script `{path[4..]}` (targeting `{target}`) was {action}; shipped upgrade scripts in `sql/` are immutable. Add new schema changes as a migration fragment instead."));
         }
 
@@ -310,7 +323,7 @@ internal static class MigrationCheck
     }
 
     // Every fragment must exist at the same path on the upstream revision with identical bytes.
-    private static async Task<List<MigrationIssue>> UpstreamDivergencesAsync(string directory, List<MigrationFragment> fragments, string upstream,
+    private static async Task<List<ExtensionMigrationIssue>> UpstreamDivergencesAsync(string directory, List<MigrationFragment> fragments, string upstream,
         CancellationToken token)
     {
         if (fragments.Count == 0)
@@ -325,21 +338,20 @@ internal static class MigrationCheck
         }
 
         prefix = prefix.Trim();
-        List<MigrationIssue> issues = [];
+        List<ExtensionMigrationIssue> issues = [];
         foreach (MigrationFragment fragment in fragments.OrderBy(static fragment => fragment.FileName, StringComparer.Ordinal))
         {
             string repositoryPath = prefix + fragment.FileName;
-            using var blob = new MemoryStream();
-            int status = await ToolProcess.RunAsync("git", ["-C", directory, "cat-file", "blob", upstream + ":" + repositoryPath], token, outputStream: blob);
-            byte[] local = await File.ReadAllBytesAsync(fragment.Path, token);
+            (int status, byte[] blob) = await MigrationGit.RunAsync(directory, ["cat-file", "blob", upstream + ":" + repositoryPath], token).ConfigureAwait(false);
+            byte[] local = await File.ReadAllBytesAsync(fragment.Path, token).ConfigureAwait(false);
             if (status != 0)
             {
-                issues.Add(new MigrationIssue(fragment.Path, fragment.FileName, MigrationRule.UpstreamDivergence,
+                issues.Add(new ExtensionMigrationIssue(fragment.Path, fragment.FileName, ExtensionMigrationRule.UpstreamDivergence,
                     $"Fragment does not exist on `{upstream}` (`{repositoryPath}`); fragments on a release branch must keep the same filename as on `{upstream}`"));
             }
-            else if (!Same(blob.ToArray(), local))
+            else if (!Same(blob, local))
             {
-                issues.Add(new MigrationIssue(fragment.Path, fragment.FileName, MigrationRule.UpstreamDivergence,
+                issues.Add(new ExtensionMigrationIssue(fragment.Path, fragment.FileName, ExtensionMigrationRule.UpstreamDivergence,
                     $"Fragment differs from `{upstream}` (`{repositoryPath}`); fragments sharing a filename with `{upstream}` must be byte-for-byte identical"));
             }
         }
@@ -351,9 +363,8 @@ internal static class MigrationCheck
 
     private static async Task<(int Code, string Output)> GitAsync(string directory, IReadOnlyList<string> arguments, CancellationToken token)
     {
-        using var output = new MemoryStream();
-        int code = await ToolProcess.RunAsync("git", ["-C", directory, .. arguments], token, outputStream: output);
-        return (code, Encoding.UTF8.GetString(output.ToArray()));
+        (int code, byte[] output) = await MigrationGit.RunAsync(directory, arguments, token).ConfigureAwait(false);
+        return (code, Encoding.UTF8.GetString(output));
     }
 }
 
@@ -361,37 +372,37 @@ internal static class MigrationCheck
 /// Names a migration check, as pgrx reports it.
 /// </summary>
 /// <param name="Name">The rule's name.</param>
-internal sealed record MigrationRule(string Name)
+public sealed record ExtensionMigrationRule(string Name)
 {
     /// <summary>
     /// Dependencies that form a cycle.
     /// </summary>
-    internal static MigrationRule DagCycle { get; } = new("dag_cycle");
+    public static ExtensionMigrationRule DagCycle { get; } = new("dag_cycle");
 
     /// <summary>
     /// A dependency that names no fragment.
     /// </summary>
-    internal static MigrationRule UnresolvedDependency { get; } = new("unresolved_dependency");
+    public static ExtensionMigrationRule UnresolvedDependency { get; } = new("unresolved_dependency");
 
     /// <summary>
     /// A fragment that touches another's object without declaring it.
     /// </summary>
-    internal static MigrationRule UndeclaredDependency { get; } = new("undeclared_dependency");
+    public static ExtensionMigrationRule UndeclaredDependency { get; } = new("undeclared_dependency");
 
     /// <summary>
     /// A fragment that mixes released and unreleased objects.
     /// </summary>
-    internal static MigrationRule MixedObjects { get; } = new("mixed_objects");
+    public static ExtensionMigrationRule MixedObjects { get; } = new("mixed_objects");
 
     /// <summary>
     /// A fragment that differs from the upstream revision.
     /// </summary>
-    internal static MigrationRule UpstreamDivergence { get; } = new("upstream_divergence");
+    public static ExtensionMigrationRule UpstreamDivergence { get; } = new("upstream_divergence");
 
     /// <summary>
     /// A released upgrade script that changed.
     /// </summary>
-    internal static MigrationRule ReleasedScriptModified { get; } = new("released_script_modified");
+    public static ExtensionMigrationRule ReleasedScriptModified { get; } = new("released_script_modified");
 }
 
 /// <summary>
@@ -401,4 +412,4 @@ internal sealed record MigrationRule(string Name)
 /// <param name="FileName">The file's name.</param>
 /// <param name="Rule">The check that found it.</param>
 /// <param name="Message">What is wrong.</param>
-internal sealed record MigrationIssue(string File, string FileName, MigrationRule Rule, string Message);
+public sealed record ExtensionMigrationIssue(string File, string FileName, ExtensionMigrationRule Rule, string Message);
