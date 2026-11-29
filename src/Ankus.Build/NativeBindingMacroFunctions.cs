@@ -18,6 +18,9 @@ internal static partial class NativeBindingMacroFunctions
     private const string ResultMarker = "struct ankus_result_type";
     private const int Rounds = 24;
 
+    // The probes are never called, which a build that turns warnings into errors reports.
+    private const string Unused = "#define ANKUS_PROBE __attribute__((unused))";
+
     // The overload families of an operand the macro only computes with, which C# picks by the caller's value.
     private static readonly string[] s_families = ["int64", "uint64", "double"];
 
@@ -64,13 +67,18 @@ internal static partial class NativeBindingMacroFunctions
         for (int round = 0; round < Rounds && states.Any(static state => state.Result is null && state.Skip is null); round++)
         {
             List<State> pending = [.. states.Where(static state => state.Result is null && state.Skip is null)];
-            StringBuilder source = new StringBuilder(headers).AppendLine();
+            StringBuilder source = new StringBuilder(headers).AppendLine().AppendLine(Unused);
             for (int index = 0; index < width; index++)
             {
                 source.Append("struct ").Append(Hole).Append(index).AppendLine(" { int ankus_unused; };");
             }
 
             source.Append(ResultMarker).AppendLine(" { int ankus_unused; };");
+            foreach (string prelude in pending.Select(static state => state.Prelude()).Distinct(StringComparer.Ordinal))
+            {
+                source.Append(prelude);
+            }
+
             int line = source.ToString().Count(static character => character == '\n') + 1;
             var lines = new Dictionary<int, State>();
             foreach (State state in pending)
@@ -98,13 +106,18 @@ internal static partial class NativeBindingMacroFunctions
         if (generic.Count > 0)
         {
             List<State> variants = [.. generic.SelectMany(static state => s_families.Select(state.Variant))];
-            StringBuilder variantSource = new StringBuilder(headers).AppendLine();
+            StringBuilder variantSource = new StringBuilder(headers).AppendLine().AppendLine(Unused);
             for (int index = 0; index < width; index++)
             {
                 variantSource.Append("struct ").Append(Hole).Append(index).AppendLine(" { int ankus_unused; };");
             }
 
             variantSource.Append(ResultMarker).AppendLine(" { int ankus_unused; };");
+            foreach (string prelude in variants.Select(static state => state.Prelude()).Distinct(StringComparer.Ordinal))
+            {
+                variantSource.Append(prelude);
+            }
+
             int variantLine = variantSource.ToString().Count(static character => character == '\n') + 1;
             var variantLines = new Dictionary<int, State>();
             foreach (State variant in variants)
@@ -133,13 +146,18 @@ internal static partial class NativeBindingMacroFunctions
 
         // Every wrapper must compile as a function with the strict conversions, which also rejects a return on only some paths.
         List<State> typed = [.. states.Where(static state => state.Result is not null)];
-        StringBuilder wrappers = new StringBuilder(headers).AppendLine();
+        StringBuilder wrappers = new StringBuilder(headers).AppendLine().AppendLine(Unused);
+        foreach (string prelude in states.Where(static state => state.Result is not null).Select(static state => state.Prelude()).Distinct(StringComparer.Ordinal))
+        {
+            wrappers.Append(prelude);
+        }
+
         int wrapperLine = wrappers.ToString().Count(static character => character == '\n') + 1;
         var wrapperLines = new Dictionary<int, State>();
         foreach (State state in typed)
         {
             wrapperLines[wrapperLine++] = state;
-            wrappers.Append("static ").Append(state.Wrapper().Replace('\n', ' ')).AppendLine();
+            wrappers.Append("static ANKUS_PROBE ").Append(state.Wrapper().Replace('\n', ' ')).AppendLine();
         }
 
         Dictionary<State, List<string>> wrapperErrors = await CompileAsync(compiler, options, wrappers.ToString(), wrapperLines, directory,
@@ -157,7 +175,11 @@ internal static partial class NativeBindingMacroFunctions
             }
             else
             {
-                result.Add(new NativeMacroWrapper(state.Symbol, state.Result!, state.Parameters(), state.Body(), state.Shape.File, state.Shape.Name));
+                result.Add(new NativeMacroWrapper(state.Symbol, state.Result!, state.Parameters(), state.Body(), state.Shape.File, state.Shape.Name)
+                {
+                    Prelude = state.Prelude(),
+                    Types = state.TypeOperands(),
+                });
             }
         }
 
@@ -267,6 +289,9 @@ internal static partial class NativeBindingMacroFunctions
     [GeneratedRegex(@"initializing 'struct ankus_result_type' with an expression of incompatible type '(?<type>[^']+)'|returning '(?<type>[^']+)'(?: \(aka '[^']+'\))? from a function with incompatible result type 'struct ankus_result_type'")]
     private static partial Regex ResultType();
 
+    [GeneratedRegex(@"^ankus_type_(?<name>\w+) \*")]
+    private static partial Regex TypeResult();
+
     [GeneratedRegex(@"non-void function '\w+' should return a value")]
     private static partial Regex VoidReturn();
 
@@ -284,7 +309,10 @@ internal static partial class NativeBindingMacroFunctions
     /// </summary>
     private sealed class State(NativeMacroShape shape)
     {
-        private readonly string?[] _types = [.. shape.Parameters.Select(static parameter => parameter.Candidates.Count > 0 ? parameter.Candidates[0] : null)];
+        // A type operand has no C type of its own; the wrapper takes its size, and its node tag, in its place.
+        private readonly string?[] _types = [.. shape.Parameters.Select(static parameter => parameter.Operand != NativeMacroOperand.Value ? "size_t"
+            : parameter.Candidates.Count > 0 ? parameter.Candidates[0] : null)];
+        private string? _resultType;
         private readonly int[] _tried = new int[shape.Parameters.Count];
         private readonly List<(int Index, int Guess)> _guesses = [];
         private static readonly string[] s_guesses = ["int", "void *", "char *", "long", "double"];
@@ -335,10 +363,10 @@ internal static partial class NativeBindingMacroFunctions
             return Shape.Kind switch
             {
                 NativeMacroKind.Expression =>
-                    $"static void {Probe}{Symbol}({parameters}) {{ {uses}{ResultMarker} ankus_macro_result = {invocation}; (void)ankus_macro_result; }}",
-                NativeMacroKind.Statement => $"static void {Probe}{Symbol}({parameters}) {{ {uses}{invocation}; }}",
+                    $"static ANKUS_PROBE void {Probe}{Symbol}({parameters}) {{ {uses}{Typedefs()}{ResultMarker} ankus_macro_result = {invocation}; (void)ankus_macro_result; }}",
+                NativeMacroKind.Statement => $"static ANKUS_PROBE void {Probe}{Symbol}({parameters}) {{ {uses}{Typedefs()}{invocation}; }}",
                 // A macro that returns returns from a version-1 function, whose result is a Datum, unless it returns another type.
-                _ => $"static {ReturnType()} {Probe}{Symbol}({parameters}) {{ {uses}{invocation}; }}",
+                _ => $"static ANKUS_PROBE {ReturnType()} {Probe}{Symbol}({parameters}) {{ {uses}{Typedefs()}{invocation}; }}",
             };
         }
 
@@ -346,10 +374,26 @@ internal static partial class NativeBindingMacroFunctions
 
         internal string Body()
         {
-            string uses = Uses();
+            string uses = Uses() + Typedefs();
             string invocation = Invocation();
+            // A pointer to a type operand is a pointer to the wrapper's own array type, which only exists inside it.
+            invocation = _resultType is null ? invocation : "(void *)(" + invocation + ")";
             return uses + (Shape.Kind == NativeMacroKind.Expression && Result != "void" ? $"return {invocation};" : invocation + ";");
         }
+
+        /// <summary>
+        /// Defines the node tag each node type operand pastes, as the wrapper's tag parameter.
+        /// </summary>
+        internal string Prelude() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand == NativeMacroOperand.NodeType)
+            .Select(static parameter => $"#define T_ankus_type_{parameter.Name} ankus_tag_{parameter.Name}\n"));
+
+        internal IReadOnlyList<NativeMacroTypeOperand> TypeOperands() => [.. Shape.Parameters
+            .Where(static parameter => parameter.Operand != NativeMacroOperand.Value)
+            .Select(parameter => new NativeMacroTypeOperand(parameter.Name, parameter.Operand == NativeMacroOperand.NodeType, parameter.Name == _resultType))];
+
+        // Each type operand is an array type of the size the caller passes, which sizeof measures and a cast points to.
+        private string Typedefs() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand != NativeMacroOperand.Value)
+            .Select(static parameter => $"typedef char ankus_type_{parameter.Name}[ankus_size_{parameter.Name}]; (void)sizeof(ankus_type_{parameter.Name}); "));
 
         internal string Wrapper()
             => $"{Result} {NativeBindingHeaderHelpers.WrapperPrefix}{Symbol}({Parameters()}) {{ {Body()} }}";
@@ -479,6 +523,11 @@ internal static partial class NativeBindingMacroFunctions
             {
                 Result = _return == ReturnMode.Void ? "void" : "Datum";
             }
+            else if (result is not null && TypeResult().Match(result) is { Success: true } typed)
+            {
+                _resultType = typed.Groups["name"].Value;
+                Result = "void *";
+            }
             else if (result is not null && Usable(Unqualified(result)) is string usable)
             {
                 Result = Shape.IsTruth ? "bool" : usable == "_Bool" ? "bool" : usable;
@@ -574,6 +623,17 @@ internal static partial class NativeBindingMacroFunctions
             for (int index = 0; index < _types.Length; index++)
             {
                 NativeMacroParameter parameter = Shape.Parameters[index];
+                if (parameter.Operand != NativeMacroOperand.Value)
+                {
+                    if (parameter.Operand == NativeMacroOperand.NodeType)
+                    {
+                        parameters.Add($"NodeTag ankus_tag_{parameter.Name}");
+                    }
+
+                    parameters.Add($"size_t ankus_size_{parameter.Name}");
+                    continue;
+                }
+
                 string type = _types[index] ?? (probe ? "struct " + Hole + index.ToString(CultureInfo.InvariantCulture) +
                     new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal) : "int");
                 parameters.Add(Declare(parameter.IsPlace ? type + " *" : type, Name(index)));
@@ -583,8 +643,12 @@ internal static partial class NativeBindingMacroFunctions
         }
 
         // An operand the macro ignores, as a release build ignores an assertion's, is still used.
-        private string Uses() => string.Concat(Enumerable.Range(0, _types.Length)
-            .Select(index => "(void)" + Name(index) + "; "));
+        private string Uses() => string.Concat(Enumerable.Range(0, _types.Length).Select(index => Shape.Parameters[index].Operand switch
+        {
+            NativeMacroOperand.Value => "(void)" + Name(index) + "; ",
+            NativeMacroOperand.Type => $"(void)ankus_size_{Shape.Parameters[index].Name}; ",
+            _ => $"(void)ankus_tag_{Shape.Parameters[index].Name}; (void)ankus_size_{Shape.Parameters[index].Name}; ",
+        }));
 
         private string Invocation()
         {
@@ -593,7 +657,8 @@ internal static partial class NativeBindingMacroFunctions
             {
                 if (!Shape.Parameters[index].IsCapture)
                 {
-                    arguments.Add(Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index));
+                    arguments.Add(Shape.Parameters[index].Operand != NativeMacroOperand.Value ? "ankus_type_" + Shape.Parameters[index].Name
+                        : Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index));
                 }
             }
 
@@ -638,7 +703,26 @@ internal enum ReturnMode
 /// <param name="Body">The function's body.</param>
 /// <param name="File">The header that defines the macro, relative to the include root.</param>
 /// <param name="Macro">The macro's name, which every overload's C# method takes.</param>
-internal sealed record NativeMacroWrapper(string Name, string Result, string Parameters, string Body, string File, string Macro);
+internal sealed record NativeMacroWrapper(string Name, string Result, string Parameters, string Body, string File, string Macro)
+{
+    /// <summary>
+    /// Gets the preprocessor definitions the function needs before it, which name a node type operand's tag.
+    /// </summary>
+    public string Prelude { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gets the operands that name a type, which C# passes as type arguments.
+    /// </summary>
+    public IReadOnlyList<NativeMacroTypeOperand> Types { get; init; } = [];
+}
+
+/// <summary>
+/// An operand that names a type.
+/// </summary>
+/// <param name="Name">The formal.</param>
+/// <param name="IsNode">Whether the macro pastes it into a node tag, so its type must be a tagged node.</param>
+/// <param name="IsResult">Whether the macro returns a pointer to it.</param>
+internal sealed record NativeMacroTypeOperand(string Name, bool IsNode, bool IsResult);
 
 /// <summary>
 /// The macros that became functions, and why the others didn't.

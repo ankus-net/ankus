@@ -26,6 +26,7 @@ internal static partial class NativeBindingRecordCSharp
                 Member("NativeMethods." + (method == NativeBindingHeaderHelpers.MethodName(call.Name, call.Symbol.NativeName) && method != call.Name ? call.Name : method));
                 Method(call, method, accessor);
                 LongOverload(call, method);
+                TypeOverload(call, method);
                 Summary("Obtains a native body address without entering PostgreSQL.", "    ");
                 Line($"    [global::System.Runtime.InteropServices.LibraryImport(\"Ankus.NativeBodies\", EntryPoint = \"{NativeBindingCallImports.Prefix}{call.Name}\")]");
                 Line("    [global::System.Runtime.InteropServices.UnmanagedCallConv(CallConvs = [typeof(global::System.Runtime.CompilerServices.CallConvCdecl)])]");
@@ -91,6 +92,73 @@ internal static partial class NativeBindingRecordCSharp
             string arguments = string.Join(", ", parameters.Select(static parameter => parameter.Argument));
             string returns = result is null ? "void" : result.Code;
             Line($"    public static {(pointers ? "unsafe " : "")}{returns} @{method}({signature})\n        => @{method}({arguments});\n");
+        }
+
+        /// <summary>
+        /// Adds a generic overload for a macro that takes a type, as IsA, castNode and palloc_object do: each type operand is
+        /// a type argument whose size, and node tag for a node type, the overload passes for it, and a pointer to it is typed.
+        /// </summary>
+        private void TypeOverload(NativeBindingCall call, string method)
+        {
+            if (NativeBindingHeaderHelpers.TypeOperands(call.Symbol.NativeName) is not { Count: > 0 } types)
+            {
+                return;
+            }
+
+            List<NativeMacroTypeOperand> ordered = [.. types];
+            string Argument(NativeMacroTypeOperand type) => ordered.Count == 1 ? "T" : "T" + Number(ordered.IndexOf(type) + 1);
+
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var parameters = new List<(string Name, string Code)>();
+            var arguments = new List<string>();
+            for (int index = 0; index < call.Parameters.Count; index++)
+            {
+                string observed = index < call.Symbol.ParameterNames.Count ? call.Symbol.ParameterNames[index] : "";
+                Value value = CallValue(call.Parameters[index].StorageType);
+                if (types.FirstOrDefault(type => observed == "ankus_size_" + type.Name) is NativeMacroTypeOperand sized)
+                {
+                    arguments.Add($"unchecked(({value.Code})(uint)sizeof({Argument(sized)}))");
+                }
+                else if (types.FirstOrDefault(type => observed == "ankus_tag_" + type.Name) is NativeMacroTypeOperand tagged)
+                {
+                    arguments.Add($"unchecked(({value.Code}){Argument(tagged)}.Tag)");
+                }
+                else
+                {
+                    string name = Unique(names, observed.Length == 0 ? "argument" + Number(index) : observed);
+                    parameters.Add((name, value.Code));
+                    arguments.Add("@" + name);
+                }
+            }
+
+            NativeMacroTypeOperand? pointed = types.FirstOrDefault(static type => type.IsResult);
+            Value? result = call.Result is { } returned ? CallValue(returned.StorageType) : null;
+            string macro = NativeBindingHeaderHelpers.MethodName(call.Name, call.Symbol.NativeName);
+            Summary($"Invokes PostgreSQL's {macro} macro with {(types.Count == 1 ? "the type argument" : "each type argument")} in place of its type operand.", "    ");
+            foreach (NativeMacroTypeOperand type in types)
+            {
+                Line($"    /// <typeparam name=\"{Argument(type)}\">The type the macro's {type.Name} operand names{(type.IsNode ? ", a node type with its node tag" : "")}.</typeparam>");
+            }
+
+            foreach ((string name, _) in parameters)
+            {
+                Line($"    /// <param name=\"{name}\">The exact native value; referenced addresses must remain valid for the complete call.</param>");
+            }
+
+            if (result is not null)
+            {
+                Line("    /// <returns>The exact native result. Referenced storage retains its native ownership and lifetime.</returns>");
+            }
+
+            Line("    [global::Ankus.CompilerServices.NativeUnsafeAccess]");
+            string returns = pointed is not null ? Argument(pointed) + "*" : result is null ? "void" : result.Code;
+            string generics = string.Join(", ", types.Select(Argument));
+            string constraints = string.Concat(types.Select(type => $" where {Argument(type)} : unmanaged" +
+                (type.IsNode ? ", global::Ankus.IPgNativeTaggedNode" : "")));
+            string signature = string.Join(", ", parameters.Select(static parameter => parameter.Code + " @" + parameter.Name));
+            string invocation = $"@{method}({string.Join(", ", arguments)})";
+            Line($"    public static unsafe {returns} @{method}<{generics}>({signature}){constraints}\n" +
+                $"        => {(pointed is not null ? $"({returns}){invocation}" : invocation)};\n");
         }
 
         /// <summary>

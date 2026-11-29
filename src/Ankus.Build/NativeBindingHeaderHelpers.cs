@@ -46,6 +46,14 @@ internal static class NativeBindingHeaderHelpers
         => s_wrappers.TryGetValue(nativeName, out NativeMacroWrapper? macro) ? macro.Macro : name;
 
     /// <summary>
+    /// Lists a wrapped macro's type operands, which C# passes as type arguments.
+    /// </summary>
+    /// <param name="nativeName">The function's native name.</param>
+    /// <returns>The type operands, or none.</returns>
+    internal static IReadOnlyList<NativeMacroTypeOperand> TypeOperands(string nativeName)
+        => s_wrappers.TryGetValue(nativeName, out NativeMacroWrapper? macro) ? macro.Types : [];
+
+    /// <summary>
     /// Describes what a native function runs, naming a wrapped macro and its header.
     /// </summary>
     /// <param name="nativeName">The function's native name.</param>
@@ -184,7 +192,7 @@ internal static class NativeBindingHeaderHelpers
         {
             HashSet<string> names = [.. helpers.Select(static helper => helper.Name)];
             helpers.AddRange(macros.Where(macro => !names.Contains(macro.Name))
-                .Select(static macro => Macro(macro.Name, macro.Result, macro.Parameters, macro.Body)));
+                .Select(static macro => Macro(macro.Name, macro.Result, macro.Parameters, macro.Body, macro.Prelude)));
         }
 
         return helpers.AsReadOnly();
@@ -269,11 +277,11 @@ internal static class NativeBindingHeaderHelpers
 
     private static NativeBindingHeaderHelper Direct(string name) => new(name, name, null);
 
-    private static NativeBindingHeaderHelper Macro(string name, string result, string parameters, string body)
+    private static NativeBindingHeaderHelper Macro(string name, string result, string parameters, string body, string prelude = "")
     {
         string native = WrapperPrefix + name;
         return new(name, native, $"extern {result} {native}({parameters});\n" +
-            $"#if defined(ANKUS_DEFINE_HEADER_{name})\n" +
+            $"#if defined(ANKUS_DEFINE_HEADER_{name})\n" + prelude +
             "#if !defined(_WIN32)\n__attribute__((visibility(\"hidden\")))\n#endif\n" +
             $"{result} {native}({parameters})\n{{\n    {body}\n}}\n#endif\n");
     }

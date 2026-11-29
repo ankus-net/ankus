@@ -170,12 +170,35 @@ internal sealed class NativeBindingMacroShapes
         string[] body = [.. expansion.Tokens.Select(static token => token.Text)];
         NativeCTokenKind[] bodyKinds = [.. expansion.Tokens.Select(static token => token.Kind)];
         string[] placeholders = [.. formals.Select(static (_, index) => NativeBindingMacroExpansions.Formal + index.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        // A formal pasted into T_, as IsA and castNode paste a node type into its tag, or cast to as a pointer, as palloc_object
+        // casts to its type, names a type. Any other paste needs the caller's spelling.
+        var operands = new NativeMacroOperand[formals.Count];
         for (int position = 0; position < body.Length; position++)
         {
-            if (bodyKinds[position] == NativeCTokenKind.Identifier && body[position].Contains(NativeBindingMacroExpansions.Formal, StringComparison.Ordinal) &&
-                !placeholders.Contains(body[position]))
+            string token = body[position];
+            if (bodyKinds[position] != NativeCTokenKind.Identifier || !token.Contains(NativeBindingMacroExpansions.Formal, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int pasted = Array.IndexOf(placeholders, token.StartsWith("T_", StringComparison.Ordinal) ? token[2..] : string.Empty);
+            if (pasted >= 0)
+            {
+                operands[pasted] = NativeMacroOperand.NodeType;
+                continue;
+            }
+
+            int formal = Array.IndexOf(placeholders, token);
+            if (formal < 0)
             {
                 return Skipped(name, file, "pastes an operand into a name");
+            }
+
+            int open = position > 0 && body[position - 1] == "const" ? position - 2 : position - 1;
+            if (open >= 0 && body[open] == "(" && position + 2 < body.Length && body[position + 1] == "*" && body[position + 2] == ")" &&
+                operands[formal] == NativeMacroOperand.Value)
+            {
+                operands[formal] = NativeMacroOperand.Type;
             }
         }
 
@@ -206,7 +229,7 @@ internal sealed class NativeBindingMacroShapes
 
             string identifier = body[position];
             string previous = position > 0 ? body[position - 1] : string.Empty;
-            if (placeholders.Contains(identifier) || previous is "->" or "." or "struct" or "union" or "enum" || _known.Contains(identifier) ||
+            if (identifier.Contains(NativeBindingMacroExpansions.Formal, StringComparison.Ordinal) || previous is "->" or "." or "struct" or "union" or "enum" || _known.Contains(identifier) ||
                 identifier.StartsWith("__", StringComparison.Ordinal) || locals.Contains(identifier) || captures.Contains(identifier))
             {
                 continue;
@@ -237,7 +260,8 @@ internal sealed class NativeBindingMacroShapes
         var parameters = new List<NativeMacroParameter>();
         for (int index = 0; index < formals.Count; index++)
         {
-            parameters.Add(Parameter(formals[index], placeholders[index], body, capture: false, file));
+            parameters.Add(operands[index] == NativeMacroOperand.Value ? Parameter(formals[index], placeholders[index], body, capture: false, file)
+                : new NativeMacroParameter(formals[index], false, false, [], false, operands[index]));
         }
 
         foreach (string capture in captures)
@@ -746,7 +770,30 @@ internal enum NativeMacroKind
 /// <param name="IsPlace">Whether the macro assigns to the operand, increments it or takes its address.</param>
 /// <param name="Candidates">The C types its uses suggest, most specific first.</param>
 /// <param name="Collides">Whether the expansion uses an identifier spelled like the formal.</param>
-internal sealed record NativeMacroParameter(string Name, bool IsCapture, bool IsPlace, IReadOnlyList<string> Candidates, bool Collides = false);
+/// <param name="Operand">Whether the operand is a value, or a type the caller names.</param>
+internal sealed record NativeMacroParameter(string Name, bool IsCapture, bool IsPlace, IReadOnlyList<string> Candidates, bool Collides = false,
+    NativeMacroOperand Operand = NativeMacroOperand.Value);
+
+/// <summary>
+/// What a macro's operand is.
+/// </summary>
+internal enum NativeMacroOperand
+{
+    /// <summary>
+    /// A value.
+    /// </summary>
+    Value,
+
+    /// <summary>
+    /// A type, which the macro sizes or casts to.
+    /// </summary>
+    Type,
+
+    /// <summary>
+    /// A node type, whose name the macro also pastes into its node tag.
+    /// </summary>
+    NodeType,
+}
 
 /// <summary>
 /// The shape of a function-like macro.

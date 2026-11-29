@@ -10,13 +10,15 @@ namespace Ankus.Build;
 /// </summary>
 internal static class NativeBindingSourceCache
 {
+    private static readonly JsonSerializerOptions s_reportOptions = new() { WriteIndented = true };
+
     /// <summary>
     /// Names the location-independent source artifacts copied into each consuming project.
     /// </summary>
     internal static IReadOnlyList<string> Artifacts { get; } = Array.AsReadOnly<string>(
     [
         "native-records.json", "native-availability.json", "native-binding.g.cs", "native-binding.assembly-name", "native-binding.identity",
-        "native-layout.c", "native-layout.txt", "native-layout.json", "native-node-availability.json", "native-node-declarations.json",
+        "native-macro-report.json", "native-layout.c", "native-layout.txt", "native-layout.json", "native-node-availability.json", "native-node-declarations.json",
     ]);
 
     /// <summary>
@@ -105,6 +107,9 @@ internal static class NativeBindingSourceCache
                 await File.WriteAllTextAsync(Path.Join(stage, Artifacts[2]), binding.Source, token);
                 await File.WriteAllTextAsync(Path.Join(stage, Artifacts[3]), binding.AssemblyName + "\n", token);
                 await File.WriteAllTextAsync(Path.Join(stage, Artifacts[4]), binding.AbiIdentity + "\n", token);
+                // pgrx writes its macro report beside the bindings: each function it generated, and why it skipped each other macro.
+                await File.WriteAllTextAsync(Path.Join(stage, Artifacts[5]), JsonSerializer.Serialize(new NativeMacroReport(
+                    catalogs.MacroWrappers ?? [], catalogs.MacroSkips ?? new Dictionary<string, string>()), s_reportOptions) + "\n", token);
                 await VerifyObservationAsync(token);
                 // Every tool's current bytes are bound into the key and verified again
                 // before publishing or consuming the artifacts. Recording them as additional
@@ -134,7 +139,7 @@ internal static class NativeBindingSourceCache
                     arguments.Length >= 4 ? arguments[3] : "", frontend[5], frontend[6], frontend[7]];
                 NativeBindingLayout layout = await NativeBindingLayoutCommand.MeasureAsync(nodes, selected, cancellationToken);
                 _ = NativeBindingNodeRecords.Create(records.Graph, nodes.Catalog, layout);
-                foreach (string artifact in Artifacts.Skip(5))
+                foreach (string artifact in Artifacts.Skip(6))
                 {
                     if (await NativeBindingCache.HashAsync(Path.Join(directory, artifact), cancellationToken) !=
                         await NativeBindingCache.HashAsync(Path.Join(snapshot, artifact), cancellationToken))
@@ -231,3 +236,10 @@ internal static class NativeBindingSourceCache
     private static string PhysicalPath(string file)
         => new FileInfo(file).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? Path.GetFullPath(file);
 }
+
+/// <summary>
+/// Lists the functions generated for the selected headers' function-like macros, and why each other macro has none.
+/// </summary>
+/// <param name="Functions">The functions, one per macro or overload.</param>
+/// <param name="Skipped">Each skipped macro's reason.</param>
+internal sealed record NativeMacroReport(IReadOnlyList<NativeMacroWrapper> Functions, IReadOnlyDictionary<string, string> Skipped);
