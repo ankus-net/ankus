@@ -129,6 +129,22 @@ public static unsafe class RawCallBoundaryFunctions
     }
 
     /// <summary>
+    /// Calls a helper whose body cannot raise or reach a C global from a worker thread, as pgrx 0.20 runs such translated
+    /// bodies on any thread, and tries one that writes <c>CurrentMemoryContext</c>, which still needs the backend thread.
+    /// The second switches to the context already current, so it would change nothing even if it ran.
+    /// </summary>
+    /// <returns>The worker thread's aligned value and the global-writing helper's rejection.</returns>
+    [PgFunction]
+    public static string HelpersReachingNoGlobalRunOnAnyThread()
+    {
+        nint current = (nint)NativeGlobals.CurrentMemoryContext;
+        (ulong aligned, string switched) = Task.Factory.StartNew(() => (NativeMethods.MAXALIGN(13),
+            Attempt(() => _ = NativeMethods.MemoryContextSwitchTo((MemoryContextData*)current))),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+        return $"{aligned}|{switched}|{(nint)NativeGlobals.CurrentMemoryContext == current}";
+    }
+
+    /// <summary>
     /// Raises an ERROR from a generated call inside a subtransaction, then keeps using generated calls and globals.
     /// </summary>
     /// <returns>The ERROR, and whether later calls and global accesses work at the same transaction depth.</returns>

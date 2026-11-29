@@ -5,6 +5,8 @@ public sealed partial class NativeBindingNativeTests
     /// <summary>
     /// Inline helpers whose bodies reach only other such helpers, memory functions, builtins or assertion aborts cannot
     /// raise an error, while an outside call, a function pointer, integer division, inline assembly or recursion can (#115).
+    /// Of those that cannot raise, the ones that reach no variable with static storage, directly or through a helper, run
+    /// on any thread, as pgrx 0.20 runs such translated bodies.
     /// </summary>
     [TestMethod]
     public async Task HelpersThatCannotRaiseAreFound()
@@ -13,6 +15,10 @@ public sealed partial class NativeBindingNativeTests
             #include <string.h>
             extern void may_raise(void);
             extern void ExceptionalCondition(const char *condition, const char *file, int line) __attribute__((noreturn));
+            extern int shared_counter;
+            static inline int reads_global(void) { return shared_counter; }
+            static inline int calls_reader(int value) { return reads_global() + value; }
+            static inline int counts_calls(void) { static int calls; return ++calls; }
             static inline int pure_add(int left, int right) { return left + right; }
             static inline int nested(int value) { return pure_add(value, 1) * 2; }
             static inline int remainder_literal(int value) { return value % 8; }
@@ -46,8 +52,12 @@ public sealed partial class NativeBindingNativeTests
             int (*through_pointer_reference)(int (*)(int), int) = through_pointer;
             int (*recursive_reference)(int) = recursive;
             int (*assembly_reference)(int) = assembly;
+            int (*reads_global_reference)(void) = reads_global;
+            int (*calls_reader_reference)(int) = calls_reader;
+            int (*counts_calls_reference)(void) = counts_calls;
             """;
-        string[] safe = ["pure_add", "nested", "remainder_literal", "divides_size", "divides_floating", "copies", "asserts", "counts_bits"];
+        string[] anyThread = ["pure_add", "nested", "remainder_literal", "divides_size", "divides_floating", "copies", "asserts", "counts_bits"];
+        string[] safe = [.. anyThread, "reads_global", "calls_reader", "counts_calls"];
         string[] raising = ["may_raise", "calls_outside", "nested_outside", "divides", "divides_assign", "remainder_variable",
             "through_pointer", "recursive", "assembly", "defined_plain"];
         string directory = Path.Join(Path.GetTempPath(), $"ankus-raise-{Guid.NewGuid():N}");
@@ -65,14 +75,52 @@ public sealed partial class NativeBindingNativeTests
             await NativeBindingHeaderCommand.CompileAsync(compiler, frontend, Path.Join(directory, "bodies.txt"), directory,
                 context.CancellationToken, inspectBodies: true);
             string library = await NativeBindingRecordCommand.FindLibraryAsync(compiler, records.Headers.Target.ClangMajor, context.CancellationToken);
-            IReadOnlySet<string> found = await NativeBindingRaiseAnalysis.InspectAsync(ast, library, [.. safe, .. raising], directory,
+            NativeRaiseFindings found = await NativeBindingRaiseAnalysis.InspectAsync(ast, library, [.. safe, .. raising], directory,
                 context.CancellationToken);
-            Assert.AreSequenceEqual<string>(safe.Order(StringComparer.Ordinal), found.Order(StringComparer.Ordinal));
+            Assert.AreSequenceEqual<string>(safe.Order(StringComparer.Ordinal), found.CannotRaise.Order(StringComparer.Ordinal));
+            Assert.AreSequenceEqual<string>(anyThread.Order(StringComparer.Ordinal), found.AnyThread.Order(StringComparer.Ordinal));
         }
         finally
         {
             await DeleteDirectoryAsync(directory);
         }
+    }
+
+    /// <summary>
+    /// A call that cannot raise or reach a C global runs without any backend callback, while one that cannot raise but may
+    /// reach a global still needs one.
+    /// </summary>
+    [TestMethod]
+    public async Task CallsThatReachNoGlobalNeedNoCallback()
+    {
+        const string Headers = """
+            static inline int pure_add(int left, int right) { return left + right; }
+            int (*pure_add_reference)(int, int) = pure_add;
+            static inline int also_add(int left, int right) { return left + right; }
+            int (*also_add_reference)(int, int) = also_add;
+            """;
+        const string Harness = """
+            public static class BindingAssertions
+            {
+                public static long[] Run()
+                {
+                    int anyThread = NativeMethods.pure_add(40, 2);
+                    int refused = 0;
+                    try { NativeMethods.also_add(1, 2); }
+                    catch (System.InvalidOperationException) { refused++; }
+                    return [anyThread, refused];
+                }
+            }
+            """;
+        Assert.AreSequenceEqual<long>([42, 1], await ExecuteManagedCallsAsync(Headers, ["pure_add", "also_add"], Harness,
+            link: records => records with
+            {
+                Headers = records.Headers with
+                {
+                    Symbols = records.Headers.Symbols.ToDictionary(static pair => pair.Key,
+                        static pair => pair.Value with { CannotRaise = true, AnyThread = pair.Key == "pure_add" }, StringComparer.Ordinal),
+                },
+            }));
     }
 
     /// <summary>

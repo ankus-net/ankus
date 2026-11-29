@@ -206,7 +206,12 @@ caller would run it: an inline function or macro such as `TupleDescAttr`,
 `GETSTRUCT` or `MAXALIGN` qualifies when everything it calls is another such
 helper, a memory or string comparison function, or a compiler builtin, and it
 neither calls through a function pointer nor divides integers by a variable.
-`pq_sendint32` keeps the guard, because it can enlarge its buffer.
+`pq_sendint32` keeps the guard, because it can enlarge its buffer. Such a
+helper that also reads and writes no variable with static or thread storage,
+directly or through the helpers it calls, runs on any thread without a backend
+callback, as pgrx 0.20 runs such translated bodies: `MAXALIGN` works on a
+worker thread, while `MemoryContextSwitchTo`, which writes
+`CurrentMemoryContext`, still requires the backend thread.
 
 Raw calls, raw global accesses and native function-pointer invocations require
 an explicit unsafe context. Pointer signatures enforce this through the C#

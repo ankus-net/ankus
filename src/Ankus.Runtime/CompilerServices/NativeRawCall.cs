@@ -219,6 +219,39 @@ public static unsafe class NativeRawCall
     }
 
     /// <summary>
+    /// Looks up and calls a C body that cannot raise a PostgreSQL error or reach a C global, on any thread and without a
+    /// backend callback.
+    /// </summary>
+    /// <param name="accessor">The pure lookup of the generated C body.</param>
+    /// <param name="arguments">The borrowed native argument representations.</param>
+    /// <param name="result">The native result destination, or zero for a void call.</param>
+    /// <param name="resultSize">The exact result representation size, or zero for a void call.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The body address is zero.</exception>
+    /// <exception cref="InvalidOperationException">The generated body rejects its storage contract.</exception>
+    /// <remarks>
+    /// The generator uses this only for a helper whose body the selected headers show cannot raise an error, block, call
+    /// back into managed code or read or write a variable with static or thread storage, such as <c>MAXALIGN</c>. Its
+    /// result depends only on its arguments, so, as pgrx 0.20 runs such translated bodies, it needs no backend thread and
+    /// no admitted callback.
+    /// </remarks>
+    [NativeUnsafeAccess]
+    public static void InvokeAnyThread(delegate*<nint> accessor, ReadOnlySpan<NativeCallArgument> arguments, nint result, nuint resultSize)
+    {
+        ArgumentNullException.ThrowIfNull(accessor);
+        nint body = accessor();
+        ArgumentOutOfRangeException.ThrowIfZero(body);
+        fixed (NativeCallArgument* values = arguments)
+        {
+            nint status = ((delegate* unmanaged[Cdecl, SuppressGCTransition]<NativeCallArgument*, nuint, nint, nuint, int>)body)(
+                values, (nuint)arguments.Length, result, resultSize);
+            if (status != 0)
+            {
+                throw Rejected(status);
+            }
+        }
+    }
+
+    /// <summary>
     /// Gets the address of a native global for a generated access that reads or writes it in place.
     /// </summary>
     /// <param name="identity">The generated UTF-8 identity of the complete selected-header graph.</param>

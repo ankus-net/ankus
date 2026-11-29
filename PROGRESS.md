@@ -460,6 +460,13 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   `NullIfExpr` share `OpExpr`'s structure in C and have no C# type of their
   own, so they keep the tag overloads. A backend test allocates a
   `RangeTblRef` by type and the server prints it by that tag.
+- Header helpers that touch no C global run on any thread, as pgrx 0.20 runs
+  translated static inline bodies (`a2ee5ec4`). The raise analysis now also
+  proves that a body reads and writes no variable with static or thread
+  storage, directly or through the helpers it calls, and the generated call
+  then skips admission entirely: `MAXALIGN` works from a worker thread, while
+  `MemoryContextSwitchTo`, which writes `CurrentMemoryContext`, is still
+  refused there. A 18.7 test extension build marks 487 such helpers.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
