@@ -422,6 +422,38 @@ Variadic, unprototyped and incomplete-result function pointers retain typed
 address storage but have no `Invoke` method. Ankus does not infer missing call
 information or replace the native calling convention with a managed guess.
 
+### Tree walkers and mutators
+
+`NativeMethods.expression_tree_walker`, `raw_expression_tree_walker`,
+`query_tree_walker`, `range_table_walker`, `range_table_entry_walker`,
+`query_or_expression_tree_walker`, `planstate_tree_walker` and the four
+mutators have one signature on every supported major, as in pgrx 0.20.1.
+PostgreSQL 16 turned them into macros over `*_impl` functions with typed
+callbacks; Ankus wraps both forms and declares the callback types,
+`tree_walker_callback`, `planstate_tree_walker_callback` and
+`tree_mutator_callback`, on earlier majors too. A `[PgNativeCallback]` property of
+one of those types supplies a managed walker:
+
+```csharp
+[PgNativeCallback(nameof(CountColumns))]
+private static partial tree_walker_callback ColumnCounter { get; }
+
+private static bool CountColumns(Node* node, void* context)
+{
+    if (node == null)
+    {
+        return false;
+    }
+
+    if (PgNodes.DangerousIsA(node, (uint)NodeTag.T_ColumnRef))
+    {
+        (*(int*)context)++;
+    }
+
+    return NativeMethods.raw_expression_tree_walker(node, ColumnCounter, context);
+}
+```
+
 ### Managed native callbacks and hooks
 
 Apply `[PgNativeCallback]` to a static partial getter-only property whose type is

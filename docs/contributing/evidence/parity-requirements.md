@@ -49,7 +49,6 @@ Open ports, smallest first:
 | Typed constants, `d979b04e` | `PgTransactionId.Max`, MultiXact and RelFileNumber constants. |
 | Interrupt check off-thread, `f6a1dacc` | Backend proof that `PgInterrupts.Check` rejects another thread. |
 | Typed node tags, `fa05ec25`, `a3624710` | `Allocate<T>`, `IsA<T>` and typed list access from each node type's tag. |
-| Tree walkers, `a44517ac` | One typed signature for all walkers and mutators on 13–19. |
 | Macro constants, `300c7222`, `993d2009` | Header macro constants, `BUFFER_LOCK_*` typed as `BufferLockMode` on 19, and a `LockBuffer` backend test on every major. |
 | Assert and release flavors, `42f0b2ff` | The same binding surface from assert-enabled and release headers. |
 | Global-free inline bodies, `a2ee5ec4` | Decide whether bodies that touch no backend state may run without an admitted callback. |
@@ -74,6 +73,7 @@ Ported:
 | Migration guide, `220551c0`, `d447b540` | The from-pgrx guide's "Coming from pgrx 0.20" section states where 0.20 differs for Ankus users, including that 13 and 14 remain supported. |
 | 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` on a dropped attribute returns null (`DroppedAttributesRemainNullAndUnwritable`). Proofs: a packed composite read from a table (`StoredCompositesArriveWithAShortHeader`); array elements and SPI scalars with `fetch_att`'s bits for `int2`, `int4`, `"char"`, `oid`, `xid` and `float4` (`ArrayElementsWidenLikeScalarValues`), which found SPI rebuilding `oid`, `regclass` and `xid` cells zero-extended, now fixed; a SQL_ASCII `text[]` read as `string[]` failing 22021 (`SqlAsciiTextThatIsNotUtf8KeepsItsBytes`); `MERGE ... RETURNING` through SPI (`MergeReturningReturnsRowsThroughSpi`); and a wrong-typed argument rejected with 42804 by OID and 42883 by name (`WrongTypedArgumentsAreRejectedBeforeTheCall`). |
 | Alignment helpers, `8313b798` | `PgAlign` has the `TYPEALIGN` family and the `ALIGNOF_*` constants; they equal the server's constants and macros on each platform (`ManagedAlignmentMatchesTheServer`, `PgAlignTests`). |
+| Tree walkers, `a44517ac` | All eleven walkers and mutators are wrapped with PostgreSQL 16's typed callbacks on every major, and 13–15 declare those callback types (`TreeWalkersAndMutatorsTakeTypedCallbacksOnEveryMajor`, `ManagedCallbacksWalkAndMutateNodeTrees`). |
 | Active thread, `9847d780` | `PgBackendThread.IsActive` and `AssertActive()` match `assert_active_thread()`; Ankus has no build that drops its own checks, since they keep PostgreSQL errors from crossing managed frames (`OtherThreadsCannotReachTheBackend`). |
 | Interrupt check off-thread, `f6a1dacc` | `PgInterrupts.Check` rejects another thread before reading backend state (`OtherThreadsCannotReachTheBackend`). |
 | Typed constants, `d979b04e` | `PgTransactionId.Max` and `PgMultiXactId` with `Invalid`, `First` and `Max`; `PgOid.Invalid` is `InvalidRelFileNumber`. Each matches the headers of 15 through 19 (`TypedConstantsMatchTheHeaders`). |

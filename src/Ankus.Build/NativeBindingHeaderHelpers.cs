@@ -58,6 +58,33 @@ internal static class NativeBindingHeaderHelpers
                 ? Macro("heap_getattr", "Datum", "HeapTuple value, int attribute, TupleDesc descriptor, bool *is_null", "return heap_getattr(value, attribute, descriptor, is_null);")
                 : Direct("heap_getattr"),
         };
+        // PostgreSQL 16 turned the tree walkers and mutators into macros over *_impl functions with typed callbacks.
+        // These wrappers give every major the 16+ signatures under the original names, as pgrx 0.20.1 does, so a
+        // managed callback has one typed function pointer to implement on every major.
+        helpers.AddRange([
+            Macro("expression_tree_walker", "bool", "Node *node, tree_walker_callback walker, void *context",
+                "return expression_tree_walker(node, walker, context);"),
+            Macro("raw_expression_tree_walker", "bool", "Node *node, tree_walker_callback walker, void *context",
+                "return raw_expression_tree_walker(node, walker, context);"),
+            Macro("query_tree_walker", "bool", "Query *query, tree_walker_callback walker, void *context, int flags",
+                "return query_tree_walker(query, walker, context, flags);"),
+            Macro("range_table_walker", "bool", "List *rtable, tree_walker_callback walker, void *context, int flags",
+                "return range_table_walker(rtable, walker, context, flags);"),
+            Macro("range_table_entry_walker", "bool", "RangeTblEntry *rte, tree_walker_callback walker, void *context, int flags",
+                "return range_table_entry_walker(rte, walker, context, flags);"),
+            Macro("query_or_expression_tree_walker", "bool", "Node *node, tree_walker_callback walker, void *context, int flags",
+                "return query_or_expression_tree_walker(node, walker, context, flags);"),
+            Macro("planstate_tree_walker", "bool", "struct PlanState *planstate, planstate_tree_walker_callback walker, void *context",
+                "return planstate_tree_walker(planstate, walker, context);"),
+            Macro("expression_tree_mutator", "Node *", "Node *node, tree_mutator_callback mutator, void *context",
+                "return expression_tree_mutator(node, mutator, context);"),
+            Macro("query_tree_mutator", "Query *", "Query *query, tree_mutator_callback mutator, void *context, int flags",
+                "return query_tree_mutator(query, mutator, context, flags);"),
+            Macro("range_table_mutator", "List *", "List *rtable, tree_mutator_callback mutator, void *context, int flags",
+                "return range_table_mutator(rtable, mutator, context, flags);"),
+            Macro("query_or_expression_tree_mutator", "Node *", "Node *node, tree_mutator_callback mutator, void *context, int flags",
+                "return query_or_expression_tree_mutator(node, mutator, context, flags);"),
+        ]);
         if (major < 19)
         {
             helpers.AddRange([
@@ -151,6 +178,14 @@ internal static class NativeBindingHeaderHelpers
     internal static string Source(int major)
     {
         var source = new StringBuilder("\n#ifndef ANKUS_NATIVE_HEADER_HELPERS\n#define ANKUS_NATIVE_HEADER_HELPERS\n");
+        if (major < 16)
+        {
+            // The callback types PostgreSQL 16 declares, which the walker and mutator wrappers take on every major.
+            source.Append("typedef bool (*tree_walker_callback) (Node *node, void *context);\n")
+                .Append("typedef bool (*planstate_tree_walker_callback) (struct PlanState *planstate, void *context);\n")
+                .Append("typedef Node *(*tree_mutator_callback) (Node *node, void *context);\n");
+        }
+
         foreach (NativeBindingHeaderHelper helper in Read(major))
         {
             source.Append(helper.Source);

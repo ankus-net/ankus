@@ -402,6 +402,13 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   `TypeAlignDown` and the `SHORTALIGN` through `BUFFERALIGN` forms, with the
   `ALIGNOF_*` constants. A native fixture compares them with the server's own
   constants and macros, so each CI platform checks its values.
+- The tree walkers and mutators have one signature on every major, as in pgrx
+  0.20.1 (`a44517ac`). Through 15 the walkers were blocklisted and the mutators
+  took an unprototyped callback, which `[PgNativeCallback]` can't implement; from
+  16 only the `*_impl` walkers were bound. Ankus now wraps all eleven with 16's
+  typed callbacks, declaring `tree_walker_callback`,
+  `planstate_tree_walker_callback` and `tree_mutator_callback` before 16, and a
+  backend test walks a parse tree and mutates a constant with managed callbacks.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

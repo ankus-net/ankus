@@ -31,7 +31,10 @@ public sealed class NativeBindingHeaderHelpersTests
             "BufferGetBlock", "BufferGetPage", "BufferGetPageSize", "PageIsEmpty", "PageIsNew", "PageGetItemId", "PageGetContents",
             "PageGetPageSize", "PageGetPageLayoutVersion", "PageSetPageSizeAndVersion", "PageGetSpecialSize", "PageGetItem", "PageGetMaxOffsetNumber",
             "PageGetSpecialPointer", "HeapTupleHeaderIsHeapOnly", "HeapTupleHeaderIsHotUpdated", "HeapTupleHeaderXminInvalid",
-            "HeapTupleHeaderXminFrozen", "HeapTupleHeaderGetRawCommandId", "HeapTupleHeaderGetRawXmin", "HeapTupleHeaderGetXmin", "HeapTupleNoNulls"];
+            "HeapTupleHeaderXminFrozen", "HeapTupleHeaderGetRawCommandId", "HeapTupleHeaderGetRawXmin", "HeapTupleHeaderGetXmin", "HeapTupleNoNulls",
+            "expression_tree_walker", "raw_expression_tree_walker", "query_tree_walker", "range_table_walker", "range_table_entry_walker",
+            "query_or_expression_tree_walker", "planstate_tree_walker", "expression_tree_mutator", "query_tree_mutator", "range_table_mutator",
+            "query_or_expression_tree_mutator"];
         if (major < 19)
         {
             expected = [.. expected, "SpinLockFree"];
@@ -46,7 +49,9 @@ public sealed class NativeBindingHeaderHelpersTests
         {
             "GETSTRUCT", "TYPEALIGN", "MAXALIGN", "MemoryContextIsValid", "TransactionIdIsNormal", "type_is_array",
             "BufferIsLocal", "ItemIdGetOffset", "PageIsValid", "PageSizeIsValid", "SizeOfPageHeaderData", "FETCH_ALL",
-            "HeapTupleHeaderGetNatts"
+            "HeapTupleHeaderGetNatts", "expression_tree_walker", "raw_expression_tree_walker", "query_tree_walker",
+            "range_table_walker", "range_table_entry_walker", "query_or_expression_tree_walker", "planstate_tree_walker",
+            "expression_tree_mutator", "query_tree_mutator", "range_table_mutator", "query_or_expression_tree_mutator"
         };
         if (major < 15)
         {
