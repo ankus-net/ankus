@@ -20,6 +20,14 @@ public sealed partial class NodeTests(TestContext context)
         => CheckAsync($"SELECT datatype.node_range_table_roundtrip({raw})", "9|73|True|True|True");
 
     /// <summary>
+    /// Raw node pointers test and cast by tag, keep their address, and treat NULL as no match, as pgrx's
+    /// <c>PgNode::is_a_ptr</c> and <c>try_cast_ptr</c> do.
+    /// </summary>
+    [TestMethod]
+    public Task RawNodePointersCastByTag()
+        => CheckAsync("SELECT datatype.node_raw_pointer_casts()", "True|True|True|True");
+
+    /// <summary>
     /// Native AlternativeSubPlan casts through Expr and Node retain identity while rejecting an unrelated Var.
     /// </summary>
     [TestMethod]

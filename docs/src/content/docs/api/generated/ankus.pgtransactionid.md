@@ -110,6 +110,18 @@ public bool IsValid { get; }
 
 Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="member-6dc9eeae973e15a4"></a>
+
+### Max
+
+Gets the largest transaction ID, PostgreSQL's <code>MaxTransactionId</code>.
+
+```csharp
+public static PgTransactionId Max { get; }
+```
+
+Value: [PgTransactionId](/api/ankus.pgtransactionid/)
+
 <a id="member-6ff9a1f45a0e6579"></a>
 
 ### Value

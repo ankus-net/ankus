@@ -9,6 +9,36 @@ namespace Ankus;
 public static class PgNodes
 {
     /// <summary>
+    /// Tests a raw node pointer's exact tag, treating NULL as no match, as pgrx's <c>PgNode::is_a_ptr</c> does.
+    /// </summary>
+    /// <param name="node">A node pointer such as a list element or plan field, or NULL.</param>
+    /// <param name="tag">The native NodeTag value to compare.</param>
+    /// <returns>Whether the pointer is non-NULL and its tag is exactly equal.</returns>
+    /// <remarks>
+    /// The caller must guarantee that a non-NULL pointer addresses a live node, whose first field is its tag.
+    /// </remarks>
+    public static unsafe bool DangerousIsA(void* node, uint tag) => node != null && *(uint*)node == tag;
+
+    /// <summary>
+    /// Casts a raw node pointer when the target's generated cast rules accept its tag, as pgrx's
+    /// <c>PgNode::try_cast_ptr</c> does, and returns NULL for NULL or a rejected tag.
+    /// </summary>
+    /// <typeparam name="TTarget">The generated target node representation.</typeparam>
+    /// <param name="node">A node pointer such as a list element or plan field, or NULL.</param>
+    /// <returns>The original pointer as the target type, or NULL.</returns>
+    /// <remarks>
+    /// The result is the same address, so it keeps whatever right to write the input had. The caller must guarantee that a
+    /// non-NULL pointer addresses a live node whose complete storage fits the target. Use <see cref="Borrow{T}"/> for a
+    /// view that checks storage bounds and lifetime.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No backend callback is active, or the target's ABI doesn't match the server.</exception>
+    public static unsafe TTarget* DangerousTryCast<TTarget>(void* node) where TTarget : unmanaged, IPgNativeNode
+    {
+        _ = NativeNode.Validate<TTarget>();
+        return node != null && TTarget.AcceptsTag(*(uint*)node) ? (TTarget*)node : null;
+    }
+
+    /// <summary>
     /// Allocates a zeroed native node and writes its caller-supplied tag without invoking a constructor.
     /// </summary>
     /// <typeparam name="T">The complete generated native representation.</typeparam>

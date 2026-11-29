@@ -97,6 +97,13 @@ It returns null for a rejected tag. Invalid storage, insufficient bounds, or an
 incompatible ABI throws. `Tag` preserves the native tag as `uint`;
 `IsA((uint)NodeTag.T_RangeTblRef)` tests exact equality.
 
+Planner and executor code often holds raw node pointers, such as list elements or
+plan fields, which may be NULL. `PgNodes.DangerousIsA(node, tag)` tests such a
+pointer's tag and treats NULL as no match, and `PgNodes.DangerousTryCast<T>(node)`
+returns the same pointer as `T*` when `T`'s cast rules accept its tag, or NULL.
+Neither checks storage bounds or lifetime, so the pointer must address a live node
+that fits `T`.
+
 Views check the active extension's measured ABI, alignment, complete storage
 bounds and original lifetime on every access. Allocation views follow resizing.
 Freeing or resetting their owner invalidates them. Raw views retain the reset

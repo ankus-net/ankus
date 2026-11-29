@@ -364,6 +364,13 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   0.2.32 rejected two regress names and 0.2.33 ran them in order, the upgraded
   project passed with its Npgsql 10.0.3 pin, and a new project passed with no
   Npgsql reference.
+- Five more 0.20.1 ports are done. `PgBackendThread.IsActive` and `AssertActive()`
+  match `assert_active_thread()`, and `PgInterrupts.Check` rejects another
+  thread before reading backend state. `PgTransactionId.Max` and a new
+  `PgMultiXactId` match the macros in the headers of 15 through 19.
+  `PgNodes.DangerousIsA` and `DangerousTryCast<T>` take raw node pointers that
+  may be NULL. Generated `PgExtensionInfo.Version` equals the version
+  `pg_extension` records. The backend tests pass on Linux x64 with 18.7.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

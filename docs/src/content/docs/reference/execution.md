@@ -13,7 +13,10 @@ extension code from the host process.
 Your function runs synchronously on the PostgreSQL backend thread that called
 it. SPI, native bindings, logging and PostgreSQL-owned resource APIs require
 that active thread and the appropriate invocation phase. Calling them from
-`Task.Run` throws `InvalidOperationException`.
+`Task.Run` throws `InvalidOperationException`. `PgBackendThread.IsActive` reports
+whether the calling thread may reach PostgreSQL, and `PgBackendThread.AssertActive()`
+throws when it may not, for code that relies on the backend thread in ways Ankus
+doesn't check itself.
 
 Generated SQL functions are synchronous. An `async` method, `Task`/`ValueTask` result or
 `IAsyncEnumerable<T>` does not become an asynchronous PostgreSQL function.

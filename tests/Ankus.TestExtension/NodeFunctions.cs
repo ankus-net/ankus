@@ -32,6 +32,23 @@ public static unsafe partial class NodeFunctions
     }
 
     /// <summary>
+    /// Repeats pgrx's <c>is_a_ptr</c> and <c>try_cast_ptr</c> checks on a raw RangeTblRef pointer and on NULL.
+    /// </summary>
+    /// <returns>The tag tests, the accepted casts' addresses, the rejected cast and both NULL results.</returns>
+    [PgFunction]
+    public static string NodeRawPointerCasts()
+    {
+        using PgMemoryContext owner = PgMemoryContext.Create("raw node casts");
+        using PgNativeBox<RangeTblRef> value = PgNodes.DangerousAllocate<RangeTblRef>((uint)NodeTag.T_RangeTblRef, owner);
+        void* node = value.DangerousGetPointer();
+        bool tags = PgNodes.DangerousIsA(node, (uint)NodeTag.T_RangeTblRef) && !PgNodes.DangerousIsA(node, (uint)NodeTag.T_Var);
+        bool accepted = PgNodes.DangerousTryCast<Node>(node) == node && PgNodes.DangerousTryCast<RangeTblRef>(node) == node;
+        bool rejected = PgNodes.DangerousTryCast<Var>(node) == null;
+        bool nulls = !PgNodes.DangerousIsA(null, (uint)NodeTag.T_RangeTblRef) && PgNodes.DangerousTryCast<Node>(null) == null;
+        return $"{tags}|{accepted}|{rejected}|{nulls}";
+    }
+
+    /// <summary>
     /// Repeats pgrx's node inheritance and unrelated-node rejection using a real PostgreSQL allocation.
     /// </summary>
     /// <returns>The shared addresses, preserved tags and rejected Var cast.</returns>

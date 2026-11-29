@@ -11,8 +11,10 @@ Use `PgTransactionId` for PostgreSQL `xid`. A C# `uint` maps to PostgreSQL
 public static PgTransactionId Echo(PgTransactionId value) => value;
 ```
 
-`Value` contains the raw 32-bit ID. `Invalid`, `Bootstrap`, `Frozen`, and
-`FirstNormal` expose PostgreSQL's special values. Returning `Invalid` produces
+`Value` contains the raw 32-bit ID. `Invalid`, `Bootstrap`, `Frozen`,
+`FirstNormal`, and `Max` expose PostgreSQL's special values. `PgMultiXactId` holds
+a multixact ID, which names the transactions that lock one row together, with
+`Invalid`, `First`, and `Max`. Returning `Invalid` produces
 SQL `NULL`, matching pgrx.
 
 `PgTransactionId` also works in SPI parameters, rows, vectors, and `PgArray<T>`.

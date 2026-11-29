@@ -3,6 +3,15 @@
     <AnkusGenerateControlFileDependsOn>Build;SetupOSSpecificProps;_ResolveAnkusExtensionIdentity;_ResolveAnkusNativeLibrary;$(AnkusGenerateControlFileDependsOn)</AnkusGenerateControlFileDependsOn>
   </PropertyGroup>
 
+  <!-- Generated code exposes the installed extension version as Ankus.Generated.PgExtensionInfo.Version. The compiler
+       reads visible properties when its editorconfig target runs, so the identity is resolved first. -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="AnkusExtensionVersion" />
+  </ItemGroup>
+
+  <Target Name="_ResolveAnkusExtensionIdentityForCompiler" BeforeTargets="GenerateMSBuildEditorConfigFileCore"
+          DependsOnTargets="_ResolveAnkusExtensionIdentity" />
+
   <Target Name="_ResolveAnkusExtensionIdentity">
     <PropertyGroup>
       <AnkusExtensionName Condition="'$(AnkusExtensionName)' == ''">$(TargetName.ToLowerInvariant().Replace('.', '_'))</AnkusExtensionName>

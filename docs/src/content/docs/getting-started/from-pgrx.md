@@ -161,8 +161,11 @@ See [recoverable work](/transaction-callbacks/#recoverable-work) and the
 [try and catch sample](https://github.com/ankus-net/ankus/tree/main/samples/Ankus.Examples.TryCatch),
 which maps `catch_when`, `catch_rust_panic`, `rethrow` and `finally` to C#.
 
-Use `PgInterrupts.Check()` where Rust code would use `check_for_interrupts!` in
-a long loop, and `PgInterrupts.IsPending` for `interrupt_pending()`. Call it on the PostgreSQL thread; thread-pool continuations do not
+Use `PgInterrupts.Check()` where Rust code would use `check_for_interrupts()` in
+a long loop, and `PgInterrupts.IsPending` for `interrupt_pending()`.
+`PgBackendThread.AssertActive()` stands in for `assert_active_thread()`, and
+`Ankus.Generated.PgExtensionInfo.Version` and `PackageVersion` for
+`extversion!()` and `pkgversion!()`. Call it on the PostgreSQL thread; thread-pool continuations do not
 have backend access.
 
 ## Workers and configuration

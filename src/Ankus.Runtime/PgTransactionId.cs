@@ -30,6 +30,11 @@ public readonly record struct PgTransactionId(uint Value)
     public static PgTransactionId FirstNormal => new(3);
 
     /// <summary>
+    /// Gets the largest transaction ID, PostgreSQL's <c>MaxTransactionId</c>.
+    /// </summary>
+    public static PgTransactionId Max => new(uint.MaxValue);
+
+    /// <summary>
     /// Gets whether the transaction ID is valid.
     /// </summary>
     public bool IsValid => Value != Invalid.Value;
