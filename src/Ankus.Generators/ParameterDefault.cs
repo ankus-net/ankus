@@ -36,6 +36,7 @@ internal static class ParameterDefault
             {
                 "global::System.Guid" => "00000000-0000-0000-0000-000000000000",
                 "global::Ankus.PgJson" or "global::Ankus.PgJsonb" => "null",
+                "global::Ankus.PgTsVector" or "global::Ankus.PgTsQuery" => "",
                 "global::Ankus.PgNumeric" => "0",
                 "global::Ankus.PgPoint" => "(0,0)",
                 "global::Ankus.PgLineSegment" => "[(0,0),(0,0)]",

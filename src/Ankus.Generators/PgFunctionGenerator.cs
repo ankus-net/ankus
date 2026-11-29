@@ -447,6 +447,7 @@ public sealed class PgFunctionGenerator : IIncrementalGenerator
             native.AppendLine(NativeScalarFunctions.Source);
             native.AppendLine(NativeTemporalOperations.Source);
             native.AppendLine(NativeNumericOperations.Source);
+            native.AppendLine(NativeTextSearchOperations.Source);
             native.AppendLine(NativeNetworkOperations.Source);
             native.AppendLine(NativeGeometryOperations.Source);
             native.AppendLine(NativeRangeOperations.Source);
@@ -1446,8 +1447,8 @@ public sealed class PgFunctionGenerator : IIncrementalGenerator
         {
             native.AppendLine("static bool ankus_custom_type_supported(Oid type)");
             native.AppendLine("{");
-            native.AppendLine("    (void) type;");
-            native.AppendLine("    return false;");
+            native.AppendLine("    /* PostgreSQL's text search types travel as their stored bytes, as this extension's own base types do. */");
+            native.AppendLine("    return type == TSVECTOROID || type == TSQUERYOID;");
             native.AppendLine("}");
             native.AppendLine();
             return;
@@ -1465,6 +1466,11 @@ public sealed class PgFunctionGenerator : IIncrementalGenerator
         native.AppendLine();
         native.AppendLine("static bool ankus_custom_type_supported(Oid type)");
         native.AppendLine("{");
+        native.AppendLine("    if (type == TSVECTOROID || type == TSQUERYOID)");
+        native.AppendLine("    {");
+        native.AppendLine("        return true;");
+        native.AppendLine("    }");
+        native.AppendLine();
         native.AppendLine("    for (int index = 0; index < (int) lengthof(ankus_custom_types); index++)");
         native.AppendLine("    {");
         native.AppendLine("        if (ankus_resolve_named_type(&ankus_custom_types[index][0], &ankus_custom_types[index][1], true, TYPTYPE_BASE) == type)");

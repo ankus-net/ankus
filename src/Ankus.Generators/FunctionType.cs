@@ -463,6 +463,16 @@ internal sealed record FunctionType
             return new(name, temporal, temporal, temporal, string.Empty, nullable, reference: false);
         }
 
+        if (name is "global::Ankus.PgTsVector" or "global::Ankus.PgTsQuery")
+        {
+            // PostgreSQL's text search types travel as their stored bytes, as a generated base type's do.
+            string sql = name == "global::Ankus.PgTsVector" ? "tsvector" : "tsquery";
+            return new(name, sql, "custom", "custom", string.Empty, nullable, reference: false)
+            {
+                CustomType = new CustomTypeReference(sql, "pg_catalog", name),
+            };
+        }
+
         if (name is "global::System.Guid" or "global::Ankus.PgJson" or "global::Ankus.PgJsonb")
         {
             string sql = name == "global::System.Guid" ? "uuid" : name == "global::Ankus.PgJson" ? "json" : "jsonb";

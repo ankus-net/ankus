@@ -586,6 +586,12 @@ public static unsafe partial class NativeBackend
         => Scalar<T>(SpiOperation.Numeric, (int)operation, parameters);
 
     /// <summary>
+    /// Calls a PostgreSQL text search routine through the guarded scalar boundary.
+    /// </summary>
+    internal static T TextSearch<T>(TextSearchOperation operation, ReadOnlySpan<SpiParameter> parameters)
+        => Scalar<T>(SpiOperation.TextSearch, (int)operation, parameters);
+
+    /// <summary>
     /// Parses a network value through PostgreSQL's guarded input functions.
     /// </summary>
     /// <typeparam name="T">The network result type.</typeparam>

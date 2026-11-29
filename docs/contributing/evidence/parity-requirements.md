@@ -42,7 +42,6 @@ Open ports, smallest first:
 | --- | --- |
 | Windows Clang 22, `f4baa1c0` | Verify header inspection with Clang 22 on Windows. |
 | Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | Wrappers for the function-like macros pgrx translates, with a skip report. |
-| Text search, `29e24d37` | `tsvector` and `tsquery` types, operators, ranking and configuration lookups. |
 | DSM and parallel-scan LWLocks, `77ed68ab` | `PgDsmLwLock<T>` and locks in custom-scan shared memory, with a sample. |
 | SQL migration fragments, `b30f8eb5`, `5f982131`, `9bb4efa8`, `f84b57ac` | `ankus migrate` and opt-in fragments assembled into upgrade scripts. |
 | DEB and RPM packages, `60cc04d9`, `4a31190c`, `69d49b2c` | `ankus package` distribution packages with in-repository archive writers. |
@@ -64,6 +63,7 @@ Ported:
 | Tree walkers, `a44517ac` | All eleven walkers and mutators are wrapped with PostgreSQL 16's typed callbacks on every major, and 13–15 declare those callback types (`TreeWalkersAndMutatorsTakeTypedCallbacksOnEveryMajor`, `ManagedCallbacksWalkAndMutateNodeTrees`). |
 | Macro constants, `300c7222`, `993d2009` | `NativeConstants` emits the header macro constants an extension build derives from its installation's headers; on 19 `BUFFER_LOCK_*` are `BufferLockMode` constants. They match the server (`GeneratedConstantsMatchTheServer`), and a real buffer locks through `LockBuffer` with them on every major (`LockBufferTakesTheGeneratedModesOnEveryMajor`). |
 | Header derivation under 0.20.1, `4a4a74da`, `0a522c80`, `42f0b2ff` | 15–19 derive bindings under 0.20.1's configuration: bindgen 0.73's record alignment field, pgrx's rustdoc pass, the 0.20.1 blocklist, and names only one build flavor declares left out (`NativeBindingFlavorsTests`, `NativeBindingDocumentationTests`, `HeaderCatalogFollowsBindgenRepresentations`). The derived 15–19 catalogs differ from the pinned ones only in host glibc and configuration. |
+| Text search, `29e24d37` | `PgTsVector`, `PgTsQuery` and `PgTsConfig` carry the stored bytes through arguments, results, arrays and SPI; parsing, formatting, `@@`, concatenation, the query operators, every `ts_rank` and `ts_rank_cd` form, ordering, lexemes and items agree with PostgreSQL's SQL on sample matrices, including toasted and packed values and failed configuration lookups (`TextSearchTests`, `TextSearchPayloadTests`). |
 | Active thread, `9847d780` | `PgBackendThread.IsActive` and `AssertActive()` match `assert_active_thread()`; Ankus has no build that drops its own checks, since they keep PostgreSQL errors from crossing managed frames (`OtherThreadsCannotReachTheBackend`). |
 | Interrupt check off-thread, `f6a1dacc` | `PgInterrupts.Check` rejects another thread before reading backend state (`OtherThreadsCannotReachTheBackend`). |
 | Typed constants, `d979b04e` | `PgTransactionId.Max` and `PgMultiXactId` with `Invalid`, `First` and `Max`; `PgOid.Invalid` is `InvalidRelFileNumber`. Each matches the headers of 15 through 19 (`TypedConstantsMatchTheHeaders`). |

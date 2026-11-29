@@ -41,7 +41,7 @@ internal sealed class PgConversionTypes(Compilation compilation)
         "System.TimeSpan", "System.Net.IPNetwork", "Ankus.PgJson", "Ankus.PgJsonb", "Ankus.PgNumeric", "Ankus.PgDate",
         "Ankus.PgTime", "Ankus.PgTimeTz", "Ankus.PgTimestamp", "Ankus.PgTimestampTz", "Ankus.PgInterval", "Ankus.PgPoint",
         "Ankus.PgLineSegment", "Ankus.PgBox", "Ankus.PgLine", "Ankus.PgCircle", "Ankus.PgInet", "Ankus.PgCidr",
-        "Ankus.PgItemPointer", "Ankus.PgTransactionId", "Ankus.PgRelationIdentity",
+        "Ankus.PgItemPointer", "Ankus.PgTransactionId", "Ankus.PgRelationIdentity", "Ankus.PgTsVector", "Ankus.PgTsQuery",
     };
 
     private static readonly HashSet<string> s_references = new(StringComparer.Ordinal)

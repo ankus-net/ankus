@@ -16,6 +16,15 @@ public static class PgTypeRegistry
     private static readonly ConcurrentDictionary<Type, CustomTypeMapping> s_arrays = new();
 
     /// <summary>
+    /// Registers PostgreSQL's text search types, which travel as their stored bytes, as a generated base type's do.
+    /// </summary>
+    static PgTypeRegistry()
+    {
+        RegisterValue("tsvector", "pg_catalog", static () => new PgTsVectorCodec());
+        RegisterValue("tsquery", "pg_catalog", static () => new PgTsQueryCodec());
+    }
+
+    /// <summary>
     /// Registers a value type and its nullable and array representations.
     /// </summary>
     /// <typeparam name="T">The generated managed value type.</typeparam>

@@ -198,4 +198,9 @@ internal enum SpiOperation : byte
     /// Runs a synchronous managed callback with configuration settings saved and restored around it.
     /// </summary>
     Settings,
+
+    /// <summary>
+    /// Calls an allowlisted text search routine without opening an SPI connection.
+    /// </summary>
+    TextSearch,
 }
