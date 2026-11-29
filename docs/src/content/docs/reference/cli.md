@@ -645,17 +645,33 @@ be allowed to create databases; the tests themselves still run as the cluster's
 `postgres` role.
 
 Tests run sequentially in ordinal filename order, with setup first when needed.
-Each file gets a separate psql session. A positional filter matches a
-case-sensitive substring of ordinary test names:
+Only a file named exactly `setup.sql` is setup. Each file gets a separate psql
+session. Positional names select tests whose names contain any of them, as a
+case-sensitive substring. Tests run in command-line order: the matches for the
+first name, then the second, each test once, and setup still runs first when the
+database is created:
 
 ```console
 ankus regress --pg 18 addition --no-build
+ankus regress --pg 18 make_range store_ranges
 ankus regress --pg 18 --repeat 3 --verbose
 ankus regress --pg 18 --dry-run
 ```
 
-Unfiltered runs report and skip tests without expected output. An explicit filter
-that matches nothing, or selects a test without expected output, fails.
+Unfiltered runs report and skip tests without expected output. A run fails, before
+it starts, when any name matches nothing, and lists every such name; `--dry-run`
+lists them and still succeeds. A selected test without expected output fails an
+explicitly filtered run.
+
+A comment line in a test restricts the majors it runs on, as in `cargo pgrx
+regress`. `-- pgrx-regress-skip pg15 pg16` skips the test on those majors, and
+`-- pgrx-regress-only pg17 pg18` runs it only on them. The directive must be on
+its own line, and the last of several applies. A label for a major Ankus doesn't
+support is accepted; one that isn't a `pgNN` label fails the run. A skipped test
+is reported as `SKIP name (skip pg15 pg16)`, needs no expected output on that
+major, is never promoted by `--auto`, and `--add` refuses it there. Keep
+directives out of `setup.sql`, which they would skip, and don't let other tests
+depend on objects that a test with a directive creates.
 `--no-build` installs the existing publication. `--project`, `--configuration`,
 `--home`, `--port`, `--timeout`, `--valgrind`, and repeated `--postgresql-conf name=value`
 options select the project and development environment.

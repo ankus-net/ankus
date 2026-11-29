@@ -168,6 +168,13 @@ configuration, PostgreSQL major and test-publication mode. Changes to native
 declarations require another normal run. SQL-only changes take effect when
 schema generation is enabled again.
 
+The test server starts with `PGHOST`, `PGPORT` and `PGUSER` naming itself and
+its superuser, as pg_regress's temporary instance does, and without the other
+libpq variables of the process that started it. A connection a backend opens
+with only `dbname`, such as dblink's or a subscription's, reaches the same
+server, so a test can open a second session. Variables you set in
+`ProcessEnvironment` take precedence.
+
 Each case runs in its own transaction, which rolls back after success, failure
 or cancellation. `ExpectedError` matches the server's primary message exactly;
 a different error or unexpected success fails the test. Failure diagnostics

@@ -22,6 +22,11 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// </summary>
     private static readonly TimeSpan s_statusTimeout = TimeSpan.FromSeconds(30);
 
+    private static readonly string[] s_clearedClientVariables = ["PGCHANNELBINDING", "PGCLIENTENCODING", "PGCONNECT_TIMEOUT",
+        "PGDATABASE", "PGGSSDELEGATION", "PGGSSENCMODE", "PGGSSLIB", "PGHOSTADDR", "PGKRBSRVNAME", "PGPASSFILE", "PGPASSWORD",
+        "PGREQUIREPEER", "PGREQUIRESSL", "PGSERVICE", "PGSERVICEFILE", "PGSSLCERT", "PGSSLCRL", "PGSSLCRLDIR", "PGSSLKEY",
+        "PGSSLMAXPROTOCOLVERSION", "PGSSLMINPROTOCOLVERSION", "PGSSLMODE", "PGSSLROOTCERT", "PGSSLSNI", "PGTARGETSESSIONATTRS"];
+
     private readonly PostgresTestClusterOptions _options;
     private readonly IReadOnlyDictionary<string, string?> _environment;
 
@@ -403,6 +408,27 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Creates the server's environment. As in pg_regress's temporary instance, <c>PGHOST</c>, <c>PGPORT</c> and
+    /// <c>PGUSER</c> name this server and its superuser, and the other libpq variables are cleared, so a connection a
+    /// backend opens with only a database name, such as a test's second session, reaches this server. Variables in
+    /// <see cref="PostgresTestClusterOptions.ProcessEnvironment"/> take precedence.
+    /// </summary>
+    /// <returns>The environment for <c>pg_ctl start</c>.</returns>
+    private Dictionary<string, string?> CreateServerEnvironment()
+    {
+        Dictionary<string, string?> environment = new(_environment, StringComparer.Ordinal);
+        foreach (string name in s_clearedClientVariables)
+        {
+            environment.TryAdd(name, null);
+        }
+
+        environment.TryAdd("PGHOST", "127.0.0.1");
+        environment.TryAdd("PGPORT", Port.ToString(CultureInfo.InvariantCulture));
+        environment.TryAdd("PGUSER", _options.UserName);
+        return environment;
+    }
+
     private async Task InitializeAsync(PortReservation? reservation, Action<PostgresTestCluster, PortReservation?>? beforeStart, CancellationToken cancellationToken)
     {
         await _account.CreateDirectoryAsync(Path.GetDirectoryName(DataDirectory)!, cancellationToken).ConfigureAwait(false);
@@ -459,7 +485,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         [
             "start", "-D", DataDirectory, "-l", _log.NativeFilePath, "-w", "-t", GetTimeoutSeconds(_options.StartupTimeout),
         ];
-        IReadOnlyDictionary<string, string?> startupEnvironment = _environment;
+        IReadOnlyDictionary<string, string?> startupEnvironment = CreateServerEnvironment();
         if (OperatingSystem.IsWindows())
         {
             // Command-line configuration takes effect before loading configuration files,
@@ -480,7 +506,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                 "--error-markers=VALGRINDERROR-BEGIN,VALGRINDERROR-END --trace-children=yes " +
                 (suppressions is null ? string.Empty : ShellQuote("--suppressions=" + suppressions) + " ") + executable,
             ];
-            var environment = new Dictionary<string, string?>(_environment) { ["PGDATA"] = DataDirectory };
+            var environment = new Dictionary<string, string?>(startupEnvironment) { ["PGDATA"] = DataDirectory };
             if (!environment.ContainsKey("DOTNET_GCRegionRange") && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOTNET_GCRegionRange")))
             {
                 // Memcheck shares a bounded address space with its client; the runtime's default reservation can exceed it.

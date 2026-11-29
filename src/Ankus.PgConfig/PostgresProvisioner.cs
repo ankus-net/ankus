@@ -60,7 +60,7 @@ public sealed class PostgresProvisioner(HttpClient client, string? homeDirectory
             throw new PlatformNotSupportedException("PostgreSQL binary downloads require Windows x64.");
         }
 
-        IReadOnlyDictionary<int, PostgresVersion> releases = await _distributions.GetLatestAsync(majors, cancellationToken).ConfigureAwait(false);
+        IReadOnlyDictionary<int, PostgresVersion> releases = await _distributions.GetLatestAsync(majors, cancellationToken, progress).ConfigureAwait(false);
         string root = Path.Join(_home, "postgres");
         Directory.CreateDirectory(root);
         // Leave the lock inode in place, including after a failed build.

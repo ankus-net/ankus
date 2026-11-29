@@ -40,6 +40,45 @@ public sealed class ClusterPortHandoffTests(TestContext context)
     }
 
     /// <summary>
+    /// The server's backends get <c>PGHOST</c>, <c>PGPORT</c> and <c>PGUSER</c> naming it, as pg_regress's temporary
+    /// instance and pgrx's test server give theirs, so a connection a backend opens by database name alone, here a
+    /// subscription's, reaches the same server.
+    /// </summary>
+    [TestMethod]
+    public async Task BackendsReachTheirServerByDatabaseName()
+    {
+        PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(context.CancellationToken);
+        var options = new PostgresTestClusterOptions
+        {
+            Installation = defaults.Installation,
+            SharedDirectory = defaults.SharedDirectory,
+            DataDirectoryBase = defaults.DataDirectoryBase,
+            LogDirectory = defaults.LogDirectory,
+            DatabaseName = defaults.DatabaseName,
+            UserName = defaults.UserName,
+            PostgreSqlConfiguration = [.. defaults.PostgreSqlConfiguration, "wal_level = logical"],
+            ProcessEnvironment = defaults.ProcessEnvironment,
+            StartupTimeout = defaults.StartupTimeout,
+            ShutdownTimeout = defaults.ShutdownTimeout,
+        };
+        await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(options, context.CancellationToken);
+        await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(context.CancellationToken);
+        // Separate commands commit the publication before the subscription's own connection reads it.
+        await using var command = new NpgsqlCommand("CREATE TABLE self_rows(id integer PRIMARY KEY)", connection);
+        await command.ExecuteNonQueryAsync(context.CancellationToken);
+        command.CommandText = "CREATE PUBLICATION self_publication FOR TABLE self_rows";
+        await command.ExecuteNonQueryAsync(context.CancellationToken);
+        command.CommandText = $"CREATE SUBSCRIPTION self_subscription CONNECTION 'dbname={defaults.DatabaseName}' " +
+            "PUBLICATION self_publication WITH (create_slot = false, enabled = false, slot_name = NONE)";
+        await command.ExecuteNonQueryAsync(context.CancellationToken);
+        // Connecting copies the publication's table list from the server the backend reached.
+        command.CommandText = "SELECT srrelid::regclass::text FROM pg_subscription_rel";
+        Assert.AreEqual("self_rows", await command.ExecuteScalarAsync(context.CancellationToken));
+        command.CommandText = "DROP SUBSCRIPTION self_subscription";
+        await command.ExecuteNonQueryAsync(context.CancellationToken);
+    }
+
+    /// <summary>
     /// An already occupied explicit port fails native startup, cleans owned data, and leaves its owner connected.
     /// </summary>
     [TestMethod]
