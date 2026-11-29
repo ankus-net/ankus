@@ -26,12 +26,14 @@ public sealed class ExtensionDependencyTests(TestContext context)
         await File.WriteAllTextAsync(Path.Join(extensions, "ankus_cascade_dependency.control"),
             "default_version = '1.0'\nrelocatable = true\n", token);
         await File.WriteAllTextAsync(Path.Join(extensions, "ankus_cascade_dependency--1.0.sql"),
-            "CREATE FUNCTION ankus_cascade_dependency() RETURNS integer LANGUAGE sql AS 'SELECT 41';\n", token);
+            "CREATE FUNCTION ankus_cascade_dependency() RETURNS integer LANGUAGE sql AS 'SELECT 41';\n" +
+            "CREATE FUNCTION tests.dependency_probe() RETURNS integer LANGUAGE sql AS 'SELECT 6';\n", token);
         await using PostgresExtensionTest fixture = await PostgresExtensionTest.StartAsync(new PostgresExtensionTestOptions
         {
             ProjectPath = Path.Join(IntegrationEnvironment.RepositoryRoot, "tests", "Ankus.CascadeExtension", "Ankus.CascadeExtension.csproj"),
             Installation = staged.Installation,
             DataDirectoryBase = Path.Join(IntegrationEnvironment.RepositoryRoot, "artifacts", "test-pgdata"),
+            IncludeTests = true,
         }, token);
         await using NpgsqlConnection connection = await fixture.Cluster.OpenConnectionAsync(token);
         await using var command = new NpgsqlCommand("""
@@ -43,5 +45,24 @@ public sealed class ExtensionDependencyTests(TestContext context)
         Assert.IsTrue(await reader.ReadAsync(token));
         Assert.AreEqual("ankus_cascade,ankus_cascade_dependency", reader.GetString(0));
         Assert.AreEqual(42, reader.GetInt32(1));
+        await reader.CloseAsync();
+
+        // Both extensions install test objects into the shared tests schema, which belongs to neither, as pgrx's
+        // harness creates it outside extension membership before CREATE EXTENSION ... CASCADE.
+        command.CommandText = """
+            SELECT (SELECT count(*) FROM pg_depend WHERE classid = 'pg_namespace'::regclass
+                      AND objid = 'tests'::regnamespace AND deptype = 'e'),
+                   (SELECT string_agg(p.proname || ':' || e.extname, ',' ORDER BY p.proname)
+                      FROM pg_proc p
+                      JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
+                      JOIN pg_extension e ON e.oid = d.refobjid
+                     WHERE p.pronamespace = 'tests'::regnamespace),
+                   tests.cascade_probe() + tests.dependency_probe()
+            """;
+        await using NpgsqlDataReader shared = await command.ExecuteReaderAsync(token);
+        Assert.IsTrue(await shared.ReadAsync(token));
+        Assert.AreEqual(0L, shared.GetInt64(0));
+        Assert.AreEqual("cascade_probe:ankus_cascade,dependency_probe:ankus_cascade_dependency", shared.GetString(1));
+        Assert.AreEqual(13, shared.GetInt32(2));
     }
 }

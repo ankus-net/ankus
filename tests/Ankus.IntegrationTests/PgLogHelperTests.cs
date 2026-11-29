@@ -165,4 +165,54 @@ public sealed partial class PgLogTests
         Assert.AreSequenceEqual<string>([structured ? "XX000|helper error|detail|hint|42" : "XX000|helper error|||42", "0", "42"], lines[1..^1]);
         Assert.Contains("ERROR:  XX000: unhandled helper error", result.StandardError);
     }
+
+    /// <summary>
+    /// An ERROR that an error context callback raises while PostgreSQL formats a NOTICE returns to managed code as a
+    /// catchable <c>PgException</c>, so finally blocks run and the backend stays usable, as pgrx 0.20.1 catches an ERROR
+    /// raised while reporting a lower level.
+    /// </summary>
+    [TestMethod]
+    public async Task ErrorsRaisedWhileReportingANoticeAreCaught()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        await using var command = new NpgsqlCommand("SET client_min_messages = notice", connection);
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = "SELECT tests.report_under_raising_context('SELECT datatype.notice_under_raising_context()')";
+        Assert.AreEqual("22000:context callback failed while reporting|True|42", await command.ExecuteScalarAsync(token));
+        command.CommandText = "SELECT 42";
+        Assert.AreEqual(42, await command.ExecuteScalarAsync(token));
+    }
+
+    /// <summary>
+    /// The message domain of a reported ERROR is freed when PostgreSQL discards the error, as pgrx 0.20.1 frees it with
+    /// ErrorContext: twenty thousand caught ERRORs that carry a domain leave the backend's memory where it was.
+    /// </summary>
+    [TestMethod]
+    public async Task ReportedDomainsAreFreedWithTheirErrors()
+    {
+        const string Loop = """
+            DO $$
+            BEGIN
+                FOR i IN 1..{0} LOOP
+                    BEGIN
+                        PERFORM datatype.raise_domain();
+                    EXCEPTION WHEN internal_error THEN NULL;
+                    END;
+                END LOOP;
+            END $$
+            """;
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        await using var command = new NpgsqlCommand(string.Format(CultureInfo.InvariantCulture, Loop, 2000), connection);
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = "SELECT tests.top_memory_bytes()";
+        long before = Assert.IsInstanceOfType<long>(await command.ExecuteScalarAsync(token));
+        command.CommandText = string.Format(CultureInfo.InvariantCulture, Loop, 20000);
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = "SELECT tests.top_memory_bytes()";
+        long after = Assert.IsInstanceOfType<long>(await command.ExecuteScalarAsync(token));
+        // A copy kept per error would add at least a chunk each, over 600 KB for twenty thousand.
+        Assert.IsLessThan(256 * 1024, after - before, $"{before} -> {after}");
+    }
 }

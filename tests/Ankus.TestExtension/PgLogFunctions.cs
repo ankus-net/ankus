@@ -109,6 +109,36 @@ public static class PgLogFunctions
     }
 
     /// <summary>
+    /// Reports a NOTICE inside try and finally and catches the ERROR an error context callback raises while PostgreSQL
+    /// formats it, as pgrx 0.20.1's test of an ERROR raised while reporting a lower level does.
+    /// </summary>
+    /// <returns>The caught error, whether the finally block ran, and a later query's value.</returns>
+    [PgFunction]
+    public static string NoticeUnderRaisingContext()
+    {
+        bool finallyRan = false;
+        string outcome;
+        try
+        {
+            try
+            {
+                PgLog.Notice("context probe notice");
+                outcome = "returned";
+            }
+            finally
+            {
+                finallyRan = true;
+            }
+        }
+        catch (PgException error)
+        {
+            outcome = error.SqlState + ":" + error.Message;
+        }
+
+        return outcome + "|" + finallyRan + "|" + Spi.ExecuteScalar<int>("SELECT 42");
+    }
+
+    /// <summary>
     /// Raises an ERROR with its own message domain, as pgrx's <c>ereport_domain!</c> test does.
     /// </summary>
     [PgFunction]

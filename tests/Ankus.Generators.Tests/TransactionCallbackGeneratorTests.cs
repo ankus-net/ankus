@@ -120,6 +120,36 @@ public sealed partial class PgFunctionGeneratorTests
     }
 
     /// <summary>
+    /// No generated context is a child of ErrorContext. PostgreSQL resets ErrorContext, deleting its children, when it
+    /// raises an ERROR while handling another, so a context there could be deleted while in use, as pgrx 0.20.1 found for
+    /// its caught-error scratch context.
+    /// </summary>
+    [TestMethod]
+    public void NoGeneratedContextLivesUnderErrorContext()
+    {
+        (Compilation compilation, ImmutableArray<Diagnostic> diagnostics) = Generate("""
+            public static class Functions
+            {
+                [Ankus.PgFunction] public static decimal Value(decimal value) => value + 1;
+                [Ankus.PgFunction] public static void Notice(string text) => Ankus.PgLog.Notice(text);
+            }
+            """);
+        AssertMemoryCompilationSucceeds(compilation, diagnostics);
+        string native = ManifestValue(compilation, "Ankus.NativeSource");
+        int creations = 0;
+        for (int index = native.IndexOf("ContextCreate(", StringComparison.Ordinal); index >= 0;
+            index = native.IndexOf("ContextCreate(", index + 1, StringComparison.Ordinal))
+        {
+            int start = index + "ContextCreate(".Length;
+            string parent = native[start..native.IndexOf(',', start)];
+            Assert.DoesNotContain("ErrorContext", parent, native.Substring(index, Math.Min(120, native.Length - index)));
+            creations++;
+        }
+
+        Assert.IsGreaterThan(0, creations);
+    }
+
+    /// <summary>
     /// A settings scope applies its values as a function's SET clause does, after checking them in a subtransaction,
     /// and runs its callback without one.
     /// </summary>

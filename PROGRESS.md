@@ -371,6 +371,20 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   `PgNodes.DangerousIsA` and `DangerousTryCast<T>` take raw node pointers that
   may be NULL. Generated `PgExtensionInfo.Version` equals the version
   `pg_extension` records. The backend tests pass on Linux x64 with 18.7.
+- pgrx 0.20.1's three fixes for reports below ERROR were already true of Ankus,
+  and now have proofs. A native fixture's error context callback raises an
+  ERROR while PostgreSQL formats a NOTICE from managed code; the function catches
+  it as a `PgException`, its `finally` runs, and its next query returns. Twenty
+  thousand caught ERRORs that carry a message domain leave `TopMemoryContext`
+  where it was. A generator test checks that no generated memory context is a
+  child of `ErrorContext`, which PostgreSQL resets when it raises an ERROR while
+  handling another.
+- Test-mode extensions share a `tests` schema, as in pgrx 0.20.1 (`35add593`).
+  The extension fixture creates it outside any extension before `CREATE
+  EXTENSION ... CASCADE`, and a test build doesn't create `[PgSchema("tests")]`,
+  so a required extension's test objects and the extension's own land there;
+  the cascade test checks that the schema belongs to neither and each function
+  to its own extension.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

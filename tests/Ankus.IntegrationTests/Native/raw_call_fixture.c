@@ -37,6 +37,10 @@ PGDLLEXPORT Datum ankus_test_log_prefix_restore(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_log_prefix_restore);
 PGDLLEXPORT Datum ankus_test_pending_error_cleanup(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_pending_error_cleanup);
+PGDLLEXPORT Datum ankus_test_report_under_raising_context(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_report_under_raising_context);
+PGDLLEXPORT Datum ankus_test_top_memory_bytes(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_top_memory_bytes);
 PGDLLEXPORT Datum ankus_test_error_identity_arm(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_error_identity_arm);
 PGDLLEXPORT Datum ankus_test_error_identity(PG_FUNCTION_ARGS);
@@ -396,4 +400,56 @@ ankus_test_errno_error(PG_FUNCTION_ARGS)
     errno = ENOENT;
     ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("errno probe %s: %m", "file")));
     PG_RETURN_VOID();
+}
+
+static bool context_raised;
+
+/* Raises an ERROR the first time PostgreSQL formats a report under it, as an error context callback may. */
+static void
+raising_context(void *argument)
+{
+    (void) argument;
+    if (!context_raised)
+    {
+        context_raised = true;
+        ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("context callback failed while reporting")));
+    }
+}
+
+/* Runs a query that returns one text value under an error context callback that raises during its first report. */
+Datum
+ankus_test_report_under_raising_context(PG_FUNCTION_ARGS)
+{
+    char *sql = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    MemoryContext caller = CurrentMemoryContext;
+    ErrorContextCallback callback;
+    text *volatile result = NULL;
+    context_raised = false;
+    callback.callback = raising_context;
+    callback.arg = NULL;
+    callback.previous = error_context_stack;
+    error_context_stack = &callback;
+    PG_TRY();
+    {
+        if (SPI_connect() != SPI_OK_CONNECT || SPI_execute(sql, false, 1) != SPI_OK_SELECT || SPI_processed != 1)
+            ereport(ERROR, (errmsg("the report probe query did not return one row")));
+        char *value = SPI_getvalue(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1);
+        MemoryContextSwitchTo(caller);
+        result = cstring_to_text(value == NULL ? "" : value);
+        SPI_finish();
+    }
+    PG_FINALLY();
+    {
+        error_context_stack = callback.previous;
+    }
+    PG_END_TRY();
+    PG_RETURN_TEXT_P(result);
+}
+
+/* Returns the bytes allocated beneath TopMemoryContext, which every supported major can measure. */
+Datum
+ankus_test_top_memory_bytes(PG_FUNCTION_ARGS)
+{
+    (void) fcinfo;
+    PG_RETURN_INT64((int64) MemoryContextMemAllocated(TopMemoryContext, true));
 }

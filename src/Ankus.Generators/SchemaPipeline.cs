@@ -12,6 +12,11 @@ namespace Ankus.Generators;
 internal static class SchemaPipeline
 {
     /// <summary>
+    /// The schema that test-mode extensions share, which the test harness creates outside extension membership.
+    /// </summary>
+    internal const string SharedTestSchema = "tests";
+
+    /// <summary>
     /// Registers independently cached schema analysis and SQL emission.
     /// </summary>
     /// <param name="context">The generator registration context.</param>
@@ -23,8 +28,14 @@ internal static class SchemaPipeline
             static (attribute, token) => Analyze(attribute, token)).WithTrackingName("SchemaAnalysis");
         IncrementalValuesProvider<SchemaDeclaration?> models = analysis.Select(static (value, _) => value.Declaration)
             .WithTrackingName("SchemaModel");
-        IncrementalValuesProvider<string> emission = models.Select(static (value, _) => value is { Create: true }
-            ? "CREATE SCHEMA IF NOT EXISTS " + SqlText.Identifier(value.Name) + ";\n" : string.Empty)
+        // In test mode the harness creates the shared tests schema before CREATE EXTENSION ... CASCADE, outside any
+        // extension, as pgrx's does, so an extension and the extensions it requires can all install test objects there.
+        IncrementalValueProvider<bool> includeTests = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+            options.GlobalOptions.TryGetValue("build_property.AnkusIncludeTests", out string? value) &&
+            string.Equals(value, "true", StringComparison.OrdinalIgnoreCase));
+        IncrementalValuesProvider<string> emission = models.Combine(includeTests).Select(static (value, _) =>
+            value.Left is { Create: true } declaration && !(value.Right && declaration.Name == SharedTestSchema)
+                ? "CREATE SCHEMA IF NOT EXISTS " + SqlText.Identifier(declaration.Name) + ";\n" : string.Empty)
             .WithTrackingName("SchemaEmission");
         return analysis.Collect().Combine(emission.Collect()).Select(static (value, _) =>
             new EquatableArray<SchemaOutput>(value.Left.Select((item, index) => new SchemaOutput(item, value.Right[index]))));
