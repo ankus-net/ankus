@@ -547,7 +547,8 @@ consumer code can select version-specific declarations at compile time; see
 [build settings](https://ankus.net/reference/build-settings/).
 
 `PgNodes.Borrow` adds checked views over native storage, with tag-based casts that retain the original
-bounds and lifetime. `PgNodes.DangerousAllocate` creates zeroed tagged storage;
+bounds and lifetime. `PgNodes.DangerousAllocate<T>` creates zeroed storage with
+`T`'s own tag, as `makeNode` does, and `IsA<T>` tests for that tag;
 `DangerousToNativeString` formats a valid native graph through PostgreSQL's guarded
 boundary and returns owned text.
 

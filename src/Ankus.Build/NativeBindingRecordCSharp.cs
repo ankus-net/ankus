@@ -423,13 +423,20 @@ internal static partial class NativeBindingRecordCSharp
             NativeRecordField[] fields = [.. _members.Get(index).Select(static member => member.Field)];
             bool pointers = fields.Any(field => Canonical(field.Type).Kind == "pointer" && Map(field.Type).Pointer);
             Layout(size, pack);
-            Line($"public {(pointers ? "unsafe " : "")}struct @{name} : global::Ankus.{(node?.IsNode == true ? "IPgNativeNode" : "IPgNativeType")}\n{{");
+            // A node type whose name has a T_ tag carries that tag, as C's node macros paste T_ onto a type name.
+            uint? exact = node?.IsNode == true && nodes!.Tags.TryGetValue("T_" + name, out uint own) ? own : null;
+            string contract = node?.IsNode != true ? "IPgNativeType" : exact is null ? "IPgNativeNode" : "IPgNativeTaggedNode";
+            Line($"public {(pointers ? "unsafe " : "")}struct @{name} : global::Ankus.{contract}\n{{");
             Identity(size, declaration.Alignment!.Value);
             if (node?.IsNode == true)
             {
                 string predicate = name == "Node" ? "true" : node.CastTags.Count == 0 ? "false" :
                     "tag is " + string.Join(" or ", node.CastTags.Select(tag => Number(nodes!.Tags[tag]) + "U"));
                 Line($"    static bool global::Ankus.IPgNativeNode.AcceptsTag(uint tag) => {predicate};");
+                if (exact is uint value)
+                {
+                    Line($"    static uint global::Ankus.IPgNativeTaggedNode.Tag => {Number(value)}U;");
+                }
             }
 
             var members = new HashSet<string>(fields.Select(static field => field.Name).Where(static value => value.Length != 0), StringComparer.Ordinal) { name };

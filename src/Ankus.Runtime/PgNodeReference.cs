@@ -100,6 +100,13 @@ public sealed unsafe class PgNodeReference<T> where T : unmanaged, IPgNativeNode
     }
 
     /// <summary>
+    /// Tests whether the stored tag is exactly a node type's own, as C's <c>IsA</c> does.
+    /// </summary>
+    /// <typeparam name="TTarget">The generated node type whose tag to compare, such as <c>Query</c> for <c>T_Query</c>.</typeparam>
+    /// <returns>Whether the stored tag is the type's. A node of a type C derives from it has another tag.</returns>
+    public bool IsA<TTarget>() where TTarget : unmanaged, IPgNativeTaggedNode => Tag == TTarget.Tag;
+
+    /// <summary>
     /// Tries a generated node cast while retaining the complete original storage extent and lifetime.
     /// </summary>
     /// <typeparam name="TTarget">The generated target node representation.</typeparam>

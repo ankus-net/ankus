@@ -99,11 +99,15 @@ sameNode.Value = changed; // storage and both views observe the same native byte
 `TryCast<T>()` follows PostgreSQL's generated node inheritance and alias rules.
 It returns null for a rejected tag. Invalid storage, insufficient bounds, or an
 incompatible ABI throws. `Tag` preserves the native tag as `uint`;
-`IsA((uint)NodeTag.T_RangeTblRef)` tests exact equality.
+`IsA<RangeTblRef>()` tests for the tag of the type's own name, as C's
+`IsA(node, RangeTblRef)` does, and `IsA((uint)NodeTag.T_RangeTblRef)` tests any
+exact tag. C names some structures more than once with a tag for each:
+`DistinctExpr` and `NullIfExpr` are `OpExpr`, so test those by their tag.
 
 Planner and executor code often holds raw node pointers, such as list elements or
-plan fields, which may be NULL. `PgNodes.DangerousIsA(node, tag)` tests such a
-pointer's tag and treats NULL as no match, and `PgNodes.DangerousTryCast<T>(node)`
+plan fields, which may be NULL. `PgNodes.DangerousIsA<T>(node)` and
+`PgNodes.DangerousIsA(node, tag)` test such a pointer's tag and treat NULL as no
+match, and `PgNodes.DangerousTryCast<T>(node)`
 returns the same pointer as `T*` when `T`'s cast rules accept its tag, or NULL.
 Neither checks storage bounds or lifetime, so the pointer must address a live node
 that fits `T`.
@@ -119,11 +123,10 @@ extent to `context.DangerousBorrow<Node>(address, byteLength)`.
 These checks do not establish that native pointer members form valid objects.
 Keep their storage and external resources alive for every use.
 
-To follow PostgreSQL's zeroed-node allocation pattern:
+To follow PostgreSQL's zeroed-node allocation pattern, as `makeNode` does:
 
 ```csharp
-using PgNativeBox<RangeTblRef> storage = PgNodes.DangerousAllocate<RangeTblRef>(
-    (uint)NodeTag.T_RangeTblRef, owner);
+using PgNativeBox<RangeTblRef> storage = PgNodes.DangerousAllocate<RangeTblRef>(owner);
 RangeTblRef value = storage.Value; // The payload and padding start at zero.
 value.rtindex = 9;
 storage.Value = value;
@@ -131,6 +134,10 @@ PgNodeReference<Node> root = PgNodes.Borrow(storage.Borrow()).TryCast<Node>()!;
 string description = root.DangerousToNativeString();
 // {RANGETBLREF :rtindex 9}
 ```
+
+`DangerousAllocate<T>` writes the tag of `T`'s own name. Pass a tag, as in
+`DangerousAllocate<OpExpr>((uint)NodeTag.T_DistinctExpr, owner)`, for a
+structure that C names more than once.
 
 The allocation uses the generated representation's complete measured size and
 alignment, writes the supplied tag, and runs no C# constructor. The caller must

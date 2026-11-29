@@ -21,6 +21,7 @@ Assembly: `Ankus.Runtime.dll`
 - [IPgMovingAggregate&lt;TState, TArgs&gt;](/api/ankus.ipgmovingaggregate-2/)
 - [IPgMovingFinalizingAggregate&lt;TState, TDirect, TResult&gt;](/api/ankus.ipgmovingfinalizingaggregate-3/)
 - [IPgNativeNode](/api/ankus.ipgnativenode/)
+- [IPgNativeTaggedNode](/api/ankus.ipgnativetaggednode/)
 - [IPgNativeType](/api/ankus.ipgnativetype/)
 - [IPgParallelCustomScan&lt;TState, TShared&gt;](/api/ankus.ipgparallelcustomscan-2/)
 - [IPgRescannableCustomScan&lt;TState&gt;](/api/ankus.ipgrescannablecustomscan-1/)

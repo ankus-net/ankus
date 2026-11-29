@@ -20,6 +20,20 @@ public static class PgNodes
     public static unsafe bool DangerousIsA(void* node, uint tag) => node != null && *(uint*)node == tag;
 
     /// <summary>
+    /// Tests a raw node pointer for the tag of a node type, treating NULL as no match, as C's <c>IsA(node, Query)</c> and
+    /// pgrx's <c>IsA!</c> do.
+    /// </summary>
+    /// <typeparam name="T">The generated node type whose own tag to compare, such as <c>Query</c> for <c>T_Query</c>.</typeparam>
+    /// <param name="node">A node pointer such as a list element or plan field, or NULL.</param>
+    /// <returns>Whether the pointer is non-NULL and its tag is exactly the type's.</returns>
+    /// <remarks>
+    /// The caller must guarantee that a non-NULL pointer addresses a live node, whose first field is its tag. A node of a
+    /// type C derives from <typeparamref name="T"/> has another tag, so it doesn't match; use
+    /// <see cref="DangerousTryCast{TTarget}(void*)"/> to accept those too.
+    /// </remarks>
+    public static unsafe bool DangerousIsA<T>(void* node) where T : unmanaged, IPgNativeTaggedNode => DangerousIsA(node, T.Tag);
+
+    /// <summary>
     /// Casts a raw node pointer when the target's generated cast rules accept its tag, as pgrx's
     /// <c>PgNode::try_cast_ptr</c> does, and returns NULL for NULL or a rejected tag.
     /// </summary>
@@ -37,6 +51,20 @@ public static class PgNodes
         _ = NativeNode.Validate<TTarget>();
         return node != null && TTarget.AcceptsTag(*(uint*)node) ? (TTarget*)node : null;
     }
+
+    /// <summary>
+    /// Allocates a zeroed native node with its type's own tag, as C's <c>makeNode(Query)</c> and pgrx's <c>makeNode!</c> do.
+    /// </summary>
+    /// <typeparam name="T">The generated node type, whose tag the node gets.</typeparam>
+    /// <param name="context">The allocation owner, or null for the current context.</param>
+    /// <returns>An individually owned box, which can transfer ownership to its context.</returns>
+    /// <remarks>
+    /// The caller must initialize all fields required by subsequent native operations. Pointer fields retain native
+    /// lifetime obligations. Native allocator restrictions apply to individual disposal and ownership transfer.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No backend callback is active, or the type's ABI doesn't match the server.</exception>
+    public static PgNativeBox<T> DangerousAllocate<T>(PgMemoryContext? context = null) where T : unmanaged, IPgNativeTaggedNode
+        => DangerousAllocate<T>(T.Tag, context);
 
     /// <summary>
     /// Allocates a zeroed native node and writes its caller-supplied tag without invoking a constructor.

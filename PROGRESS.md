@@ -452,6 +452,14 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   assert-enabled one; its structures differ where the headers' assertion
   sections change them. 13.23 and 14.25 derive byte-identical catalogs to
   before.
+- Node types carry their own tags, as pgrx 0.20's `IsA!` and `makeNode!` read
+  them (`fa05ec25`, `a3624710`). A generated node type whose name has a `T_`
+  tag implements `IPgNativeTaggedNode` with the selected headers' value, so
+  `PgNodes.DangerousIsA<Query>(node)`, `DangerousAllocate<Query>(owner)` and
+  `PgNodeReference.IsA<Query>()` need no tag argument. `DistinctExpr` and
+  `NullIfExpr` share `OpExpr`'s structure in C and have no C# type of their
+  own, so they keep the tag overloads. A backend test allocates a
+  `RangeTblRef` by type and the server prints it by that tag.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
