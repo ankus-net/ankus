@@ -104,9 +104,28 @@ internal static partial class NativeBindingHeaderCatalogCommand
         // pgrx 0.20, which supplies PostgreSQL 15 through 19, binds only what assert-enabled and release builds both declare.
         IReadOnlyList<string> flavorSpecific = major < 15 ? []
             : await NativeBindingFlavors.SpecificAsync(compiler, options, source, ast, library, directory, cancellationToken);
+        // pgrx 0.20 generates a macro for each function-like PostgreSQL macro it can type, which its expansion shows how to.
+        string? expansions = null;
+        if (major >= 15)
+        {
+            expansions = Path.GetFullPath(Path.Join(directory, "macro-expansions.json"));
+            await using FileStream stream = File.Create(expansions);
+            await System.Text.Json.JsonSerializer.SerializeAsync(stream,
+                await NativeBindingMacroExpansions.ExpandAsync(compiler, options, source, includeRoot, directory, cancellationToken),
+                NativeBindingRecordWorker.JsonOptions, cancellationToken);
+        }
+
         NativeHeaderCatalogs catalogs = await NativeBindingHeaderCatalogWorker.InspectAsync(
-            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific), directory,
+            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific, expansions), directory,
             cancellationToken);
+        // pgrx 0.20 types each function-like macro it can, and reports why it skips the others.
+        if (catalogs.MacroShapes is { Count: > 0 } shapes)
+        {
+            NativeMacroInference inference = await NativeBindingMacroFunctions.InferAsync(compiler, options, headers, shapes, directory,
+                cancellationToken);
+            catalogs = catalogs with { MacroShapes = null, MacroWrappers = inference.Wrappers, MacroSkips = inference.Skips };
+        }
+
         // pgrx 0.20, which supplies PostgreSQL 15 through 19, has the compiler evaluate the integer macros bindgen can't.
         // PostgreSQL 13 and 14 keep pgrx 0.19.3's bindings, which have no such constants.
         if (major < 15 || catalogs.UnevaluatedMacros is not { Count: > 0 } unevaluated)

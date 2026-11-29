@@ -5,7 +5,8 @@ namespace Ankus.Build;
 /// </summary>
 /// <param name="Headers">The existing AST-based symbol contracts.</param>
 /// <param name="Graph">The independently validated Clang record and type observations.</param>
-internal sealed record NativeHeaderRecords(NativeHeaderCatalog Headers, NativeRecordGraph Graph);
+/// <param name="Macros">The C functions that run the selected headers' function-like macros.</param>
+internal sealed record NativeHeaderRecords(NativeHeaderCatalog Headers, NativeRecordGraph Graph, IReadOnlyList<NativeMacroWrapper>? Macros = null);
 
 /// <summary>
 /// Retains recursive native types without serializing native addresses or recursive managed objects.

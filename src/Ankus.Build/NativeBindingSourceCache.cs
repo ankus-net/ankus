@@ -60,6 +60,7 @@ internal static class NativeBindingSourceCache
                 Path.Join(cache, "catalogs"), Key(new { Manifest = manifest, Tools = nativeTools, Generator = helper.Hash, Compiler = compiler,
                     Library = library, Options = options, Runtime = Environment.Version.ToString() }), directory, cancellationToken);
             NativeBindingCatalog catalog = catalogs.Types;
+            NativeBindingHeaderHelpers.Register(major, catalogs.MacroWrappers);
             NativeBindingNodeRoots roots = NativeBindingNodeRecords.CreateRoots(catalog, NativeBindingResources.ReadHeaders(major),
                 NativeBindingHeaderHelpers.RequiredTypes);
             string headers = NativeBindingHeaderTarget.GenerateSource(roots.Source, major);
@@ -90,7 +91,7 @@ internal static class NativeBindingSourceCache
                 string[] selected = [arguments[0], arguments[1], stage,
                     arguments.Length >= 4 ? arguments[3] : "", frontend[5], frontend[6], frontend[7], compiler, library];
                 NativeBindingCollection collection = await NativeBindingCollectionCommand.RunAsync(catalog, catalogs.Raw, selected, token);
-                NativeHeaderRecords records = collection.Records;
+                NativeHeaderRecords records = collection.Records with { Macros = catalogs.MacroWrappers };
                 NativeBindingSelectedNodes nodes = NativeBindingNodeAvailability.Read(catalog, records.Graph);
                 NativeBindingLayout layout = await NativeBindingLayoutCommand.MeasureAsync(nodes, selected[..7], token);
                 string[] calls = [.. records.Headers.Symbols.Where(pair => pair.Value.IsFunction &&

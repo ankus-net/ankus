@@ -1,0 +1,648 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Ankus.Build;
+
+/// <summary>
+/// Types PostgreSQL's function-like macros so each can become a C function, as pgrx 0.20 generates a Rust macro for each
+/// macro it can type. The compiler is the oracle: every untyped operand starts as a distinct placeholder struct, whose
+/// diagnostics name the type the macro needs (the parameter it is passed to, the value it is compared with or assigned
+/// to), and the types its member accesses and casts suggest are tried first. A macro is wrapped only once a probe
+/// compiles with no error, and its result type is the one the compiler reports.
+/// </summary>
+internal static partial class NativeBindingMacroFunctions
+{
+    private const string Probe = "ankus_macro_probe_";
+    private const string Hole = "ankus_hole_";
+    private const string ResultMarker = "struct ankus_result_type";
+    private const int Rounds = 24;
+
+    // The overload families of an operand the macro only computes with, which C# picks by the caller's value.
+    private static readonly string[] s_families = ["int64", "uint64", "double"];
+
+    // Conversions C allows with a warning are errors for a wrapper, so that an operand's type is the one the macro needs.
+    private static readonly string[] s_strict =
+    [
+        "-Werror=incompatible-pointer-types", "-Werror=int-conversion", "-Werror=int-to-pointer-cast", "-Werror=pointer-to-int-cast",
+        "-Werror=incompatible-function-pointer-types", "-Werror=return-type", "-Werror=implicit-function-declaration",
+        "-Werror=incompatible-pointer-types-discards-qualifiers",
+    ];
+
+    /// <summary>
+    /// Types each macro and returns the wrappers that compile, and why the others can't be wrapped.
+    /// </summary>
+    /// <param name="compiler">The Clang frontend.</param>
+    /// <param name="options">The frontend's language, include and target options, including syntax-only compilation.</param>
+    /// <param name="headers">The header manifest's source.</param>
+    /// <param name="shapes">The macros' shapes.</param>
+    /// <param name="directory">A scratch directory.</param>
+    /// <param name="cancellationToken">Cancels the frontend.</param>
+    /// <returns>The wrappers, and each skipped macro's reason.</returns>
+    internal static async Task<NativeMacroInference> InferAsync(string compiler, IReadOnlyList<string> options, string headers,
+        IReadOnlyList<NativeMacroShape> shapes, string directory, CancellationToken cancellationToken)
+    {
+        var skips = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var states = new List<State>();
+        foreach (NativeMacroShape shape in shapes)
+        {
+            if (shape.Skip is string reason)
+            {
+                skips[shape.Name] = reason;
+            }
+            else if (shape.Parameters.FirstOrDefault(static parameter => parameter.IsCapture && parameter.IsPlace) is NativeMacroParameter capture)
+            {
+                skips[shape.Name] = $"assigns to {capture.Name}, which it reads from its caller";
+            }
+            else
+            {
+                states.Add(new State(shape));
+            }
+        }
+
+        int width = shapes.Count == 0 ? 0 : shapes.Max(static shape => shape.Parameters.Count);
+        for (int round = 0; round < Rounds && states.Any(static state => state.Result is null && state.Skip is null); round++)
+        {
+            List<State> pending = [.. states.Where(static state => state.Result is null && state.Skip is null)];
+            StringBuilder source = new StringBuilder(headers).AppendLine();
+            for (int index = 0; index < width; index++)
+            {
+                source.Append("struct ").Append(Hole).Append(index).AppendLine(" { int ankus_unused; };");
+            }
+
+            source.Append(ResultMarker).AppendLine(" { int ankus_unused; };");
+            int line = source.ToString().Count(static character => character == '\n') + 1;
+            var lines = new Dictionary<int, State>();
+            foreach (State state in pending)
+            {
+                lines[line++] = state;
+                source.AppendLine(state.ProbeSource());
+            }
+
+            Dictionary<State, List<string>> errors = await CompileAsync(compiler, options, source.ToString(), lines, directory, "macro-functions",
+                cancellationToken);
+            foreach (State state in pending)
+            {
+                state.Advance(errors.TryGetValue(state, out List<string>? messages) ? messages : []);
+            }
+        }
+
+        foreach (State state in states.Where(static state => state.Result is null && state.Skip is null))
+        {
+            state.Skip = "has no consistent operand types";
+        }
+
+        // pgrx's macros take any integer or floating-point type where the C macro only computes with an operand, so each
+        // such macro gets an overload per family that compiles, in place of the int the probes settled on.
+        List<State> generic = [.. states.Where(static state => state.Result is not null && state.IsGeneric)];
+        if (generic.Count > 0)
+        {
+            List<State> variants = [.. generic.SelectMany(static state => s_families.Select(state.Variant))];
+            StringBuilder variantSource = new StringBuilder(headers).AppendLine();
+            for (int index = 0; index < width; index++)
+            {
+                variantSource.Append("struct ").Append(Hole).Append(index).AppendLine(" { int ankus_unused; };");
+            }
+
+            variantSource.Append(ResultMarker).AppendLine(" { int ankus_unused; };");
+            int variantLine = variantSource.ToString().Count(static character => character == '\n') + 1;
+            var variantLines = new Dictionary<int, State>();
+            foreach (State variant in variants)
+            {
+                variantLines[variantLine++] = variant;
+                variantSource.AppendLine(variant.ProbeSource());
+            }
+
+            Dictionary<State, List<string>> variantErrors = await CompileAsync(compiler, options, variantSource.ToString(), variantLines, directory,
+                "macro-variants", cancellationToken);
+            foreach (State variant in variants)
+            {
+                variant.Validate(variantErrors.TryGetValue(variant, out List<string>? messages) ? messages : []);
+            }
+
+            foreach (State state in generic)
+            {
+                List<State> accepted = [.. variants.Where(variant => variant.Shape == state.Shape && variant.Result is not null)];
+                if (accepted.Count > 0)
+                {
+                    states[states.IndexOf(state)] = accepted[0];
+                    states.AddRange(accepted.Skip(1));
+                }
+            }
+        }
+
+        // Every wrapper must compile as a function with the strict conversions, which also rejects a return on only some paths.
+        List<State> typed = [.. states.Where(static state => state.Result is not null)];
+        StringBuilder wrappers = new StringBuilder(headers).AppendLine();
+        int wrapperLine = wrappers.ToString().Count(static character => character == '\n') + 1;
+        var wrapperLines = new Dictionary<int, State>();
+        foreach (State state in typed)
+        {
+            wrapperLines[wrapperLine++] = state;
+            wrappers.Append("static ").Append(state.Wrapper().Replace('\n', ' ')).AppendLine();
+        }
+
+        Dictionary<State, List<string>> wrapperErrors = await CompileAsync(compiler, options, wrappers.ToString(), wrapperLines, directory,
+            "macro-wrappers", cancellationToken);
+        var result = new List<NativeMacroWrapper>();
+        foreach (State state in states)
+        {
+            if (state.Skip is string reason)
+            {
+                skips[state.Shape.Name] = reason;
+            }
+            else if (wrapperErrors.TryGetValue(state, out List<string>? messages) && messages.Count > 0)
+            {
+                skips[state.Symbol] = messages[0];
+            }
+            else
+            {
+                result.Add(new NativeMacroWrapper(state.Symbol, state.Result!, state.Parameters(), state.Body(), state.Shape.File, state.Shape.Name));
+            }
+        }
+
+        return new NativeMacroInference(result, skips);
+    }
+
+    private static async Task<Dictionary<State, List<string>>> CompileAsync(string compiler, IReadOnlyList<string> options, string source,
+        Dictionary<int, State> lines, string directory, string name, CancellationToken cancellationToken)
+    {
+        string path = Path.Join(directory, name + ".c");
+        await File.WriteAllTextAsync(path, source, cancellationToken);
+        string output = await NativeBindingHeaderCommand.CompileAsync(compiler,
+            [.. options, .. s_strict, "-Xclang", "-ferror-limit", "-Xclang", "0", path],
+            Path.Join(directory, name + ".txt"), directory, cancellationToken, inspectBodies: true, allowErrors: true);
+        var errors = new Dictionary<State, List<string>>();
+        string marker = name + ".c";
+        foreach (string text in output.Split('\n'))
+        {
+            // Clang prints file:line:column, and clang-cl file(line,column).
+            int at = text.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            int error = text.IndexOf(": error: ", StringComparison.Ordinal);
+            if (at < 0 || error < 0)
+            {
+                continue;
+            }
+
+            string[] parts = text[(at + marker.Length)..].Split([':', '(', ','], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length > 0 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int number) &&
+                lines.TryGetValue(number, out State? state))
+            {
+                if (!errors.TryGetValue(state, out List<string>? messages))
+                {
+                    errors[state] = messages = [];
+                }
+
+                messages.Add(text[(error + ": error: ".Length)..].Trim());
+            }
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// Places a declarator in a C type spelling, inside the parentheses of a function pointer.
+    /// </summary>
+    /// <param name="type">The type, such as <c>int</c> or <c>void (*)(int)</c>.</param>
+    /// <param name="name">The declarator.</param>
+    /// <returns>The declaration.</returns>
+    internal static string Declare(string type, string name)
+    {
+        int pointer = type.IndexOf("(*)", StringComparison.Ordinal);
+        return pointer >= 0 ? type[..(pointer + 2)] + name + type[(pointer + 2)..]
+            : type.EndsWith('*') ? type + name : type + " " + name;
+    }
+
+    // A builtin arithmetic type, such as a literal's int, says nothing about the type an operand is meant to have.
+    private static bool Builtin(string type)
+        => type is "int" or "unsigned int" or "long" or "unsigned long" or "long long" or "unsigned long long" or "short" or
+            "unsigned short" or "char" or "signed char" or "unsigned char" or "double" or "float";
+
+    // A result's own qualifiers have no effect on a value.
+    private static string Unqualified(string type)
+    {
+        while (!type.Contains('*', StringComparison.Ordinal) && (type.StartsWith("const ", StringComparison.Ordinal) ||
+            type.StartsWith("volatile ", StringComparison.Ordinal)))
+        {
+            type = type[(type.IndexOf(' ', StringComparison.Ordinal) + 1)..];
+        }
+
+        return type;
+    }
+
+    // An array operand is passed as a pointer to its first element, as a C function parameter adjusts it.
+    private static string? Usable(string type)
+    {
+        if (type.Contains("(unnamed", StringComparison.Ordinal) || type.Contains("(anonymous", StringComparison.Ordinal) ||
+            type.Contains(Hole, StringComparison.Ordinal) || type.Contains("ankus_result_type", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        Match array = ArrayType().Match(type);
+        return array.Success ? array.Groups[1].Value.TrimEnd() + " *" : type;
+    }
+
+    [GeneratedRegex(@"^(.*?)\s*\[\d*\]$")]
+    private static partial Regex ArrayType();
+
+    [GeneratedRegex(@"passing 'struct ankus_hole_(?<hole>\d+)' to parameter of incompatible type '(?<type>[^']+)'")]
+    private static partial Regex Passing();
+
+    [GeneratedRegex(@"(?:initializing|assigning to) '(?<type>[^']+)'(?: \(aka '[^']+'\))? (?:with an expression of|from) incompatible type 'struct ankus_hole_(?<hole>\d+)'")]
+    private static partial Regex Initializing();
+
+    [GeneratedRegex(@"assigning to 'struct ankus_hole_(?<hole>\d+)' from incompatible type '(?<type>[^']+)'")]
+    private static partial Regex AssignedFrom();
+
+    [GeneratedRegex(@"returning 'struct ankus_hole_(?<hole>\d+)' from a function with incompatible result type '(?<type>[^']+)'")]
+    private static partial Regex Returning();
+
+    [GeneratedRegex(@"invalid operands to binary expression \('(?<left>[^']+)'(?: \(aka '[^']+'\))? and '(?<right>[^']+)'")]
+    private static partial Regex Operands();
+
+    [GeneratedRegex(@"'struct ankus_hole_(?<hole>\d+)' (?:where arithmetic or pointer type is required|invalid\))|(?:used type|invalid argument type|operand of type) 'struct ankus_hole_(?<hole>\d+)'")]
+    private static partial Regex Scalar();
+
+    [GeneratedRegex(@"initializing 'struct ankus_result_type' with an expression of incompatible type '(?<type>[^']+)'|returning '(?<type>[^']+)'(?: \(aka '[^']+'\))? from a function with incompatible result type 'struct ankus_result_type'")]
+    private static partial Regex ResultType();
+
+    [GeneratedRegex(@"non-void function '\w+' should return a value")]
+    private static partial Regex VoidReturn();
+
+    [GeneratedRegex(@"returning '[^']+'(?: \(aka '[^']+'\))? from a function with incompatible result type 'Datum'")]
+    private static partial Regex DatumReturn();
+
+    [GeneratedRegex(@"'struct ankus_hole_(?<hole>\d+)'")]
+    private static partial Regex AnyHole();
+
+    [GeneratedRegex(@"indirection requires pointer operand \('struct ankus_hole_(?<hole>\d+)' invalid\)|subscripted value is not an array, pointer, or vector.*'struct ankus_hole_(?<hole>\d+)'|incomplete type 'struct ankus_hole_(?<hole>\d+)' where a complete")]
+    private static partial Regex Indirection();
+
+    /// <summary>
+    /// The typing of one macro across probe rounds.
+    /// </summary>
+    private sealed class State(NativeMacroShape shape)
+    {
+        private readonly string?[] _types = [.. shape.Parameters.Select(static parameter => parameter.Candidates.Count > 0 ? parameter.Candidates[0] : null)];
+        private readonly int[] _tried = new int[shape.Parameters.Count];
+        private readonly List<(int Index, int Guess)> _guesses = [];
+        private static readonly string[] s_guesses = ["int", "void *", "char *", "long", "double"];
+        private readonly int[] _depth = new int[shape.Parameters.Count];
+        private readonly bool[] _generic = new bool[shape.Parameters.Count];
+        private ReturnMode _return = ReturnMode.Datum;
+
+        internal NativeMacroShape Shape { get; } = shape;
+
+        /// <summary>
+        /// Gets the C type that replaces each operand the macro only uses arithmetically, or null for the macro's own typing.
+        /// </summary>
+        internal string? Family { get; private init; }
+
+        internal bool IsGeneric => _generic.Any(static generic => generic);
+
+        /// <summary>
+        /// Gets the symbol that names this typing: the macro's name, with the family of a generic operand's overload.
+        /// </summary>
+        internal string Symbol => Family is null ? Shape.Name : Shape.Name + "__" + Family;
+
+        /// <summary>
+        /// Types every operand the macro only uses arithmetically as one family, so C# can overload the macro as pgrx's
+        /// generic operands accept any integer or floating-point type.
+        /// </summary>
+        internal State Variant(string family)
+        {
+            var variant = new State(Shape) { Family = family };
+            for (int index = 0; index < _types.Length; index++)
+            {
+                variant._types[index] = _generic[index] ? family + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal) : _types[index];
+                variant._depth[index] = _depth[index];
+            }
+
+            variant._return = _return;
+            return variant;
+        }
+
+        internal string? Result { get; private set; }
+
+        internal string? Skip { get; set; }
+
+        internal string ProbeSource()
+        {
+            string parameters = Parameters(probe: true);
+            string uses = Uses();
+            string invocation = Invocation();
+            return Shape.Kind switch
+            {
+                NativeMacroKind.Expression =>
+                    $"static void {Probe}{Symbol}({parameters}) {{ {uses}{ResultMarker} ankus_macro_result = {invocation}; (void)ankus_macro_result; }}",
+                NativeMacroKind.Statement => $"static void {Probe}{Symbol}({parameters}) {{ {uses}{invocation}; }}",
+                // A macro that returns returns from a version-1 function, whose result is a Datum, unless it returns another type.
+                _ => $"static {ReturnType()} {Probe}{Symbol}({parameters}) {{ {uses}{invocation}; }}",
+            };
+        }
+
+        internal string Parameters() => Parameters(probe: false);
+
+        internal string Body()
+        {
+            string uses = Uses();
+            string invocation = Invocation();
+            return uses + (Shape.Kind == NativeMacroKind.Expression && Result != "void" ? $"return {invocation};" : invocation + ";");
+        }
+
+        internal string Wrapper()
+            => $"{Result} {NativeBindingHeaderHelpers.WrapperPrefix}{Symbol}({Parameters()}) {{ {Body()} }}";
+
+        private string ReturnType() => _return switch
+        {
+            ReturnMode.Datum => "Datum",
+            ReturnMode.Void => "void",
+            _ => ResultMarker,
+        };
+
+        /// <summary>
+        /// Accepts a variant's probe when it compiles with no error but the expected result diagnostic.
+        /// </summary>
+        internal void Validate(List<string> messages)
+        {
+            string? result = null;
+            foreach (string message in messages)
+            {
+                if (ResultType().Match(message) is { Success: true } typed && !message.Contains(Hole, StringComparison.Ordinal))
+                {
+                    result = typed.Groups["type"].Value;
+                }
+                else
+                {
+                    Skip = message;
+                    return;
+                }
+            }
+
+            Finish(result);
+        }
+
+        internal void Advance(List<string> messages)
+        {
+            var other = new List<string>();
+            string? result = null;
+            bool learned = false;
+            foreach (string message in messages)
+            {
+                if (ResultType().Match(message) is { Success: true } typed && !message.Contains(Hole, StringComparison.Ordinal))
+                {
+                    result = typed.Groups["type"].Value;
+                    continue;
+                }
+
+                if (Shape.Kind == NativeMacroKind.Return && VoidReturn().IsMatch(message) && _return != ReturnMode.Void)
+                {
+                    _return = ReturnMode.Void;
+                    learned = true;
+                    continue;
+                }
+
+                if (Shape.Kind == NativeMacroKind.Return && _return == ReturnMode.Datum && DatumReturn().IsMatch(message) &&
+                    !message.Contains(Hole, StringComparison.Ordinal))
+                {
+                    _return = ReturnMode.Marker;
+                    learned = true;
+                    continue;
+                }
+
+                learned |= Learn(message);
+                other.Add(message);
+            }
+
+            if (learned)
+            {
+                return;
+            }
+
+            if (other.Count > 0)
+            {
+                // A placeholder the diagnostics don't name, such as an array subscript, is guessed as each common type in turn.
+                int hole = Array.IndexOf(_types, null);
+                if (hole >= 0)
+                {
+                    _guesses.Add((hole, 0));
+                    Guess(hole, 0);
+                    return;
+                }
+
+                for (int last = _guesses.Count - 1; last >= 0; last--)
+                {
+                    (int index, int guess) = _guesses[last];
+                    if (guess + 1 < s_guesses.Length)
+                    {
+                        _guesses[last] = (index, guess + 1);
+                        Guess(index, guess + 1);
+                        return;
+                    }
+                }
+
+                // A suggested type that fails gives way to the next one, and the last to a placeholder whose diagnostics say more.
+                for (int index = 0; index < _types.Length; index++)
+                {
+                    IReadOnlyList<string> candidates = Shape.Parameters[index].Candidates;
+                    if (_types[index] is not null && _tried[index] < candidates.Count)
+                    {
+                        _tried[index]++;
+                        _types[index] = _tried[index] < candidates.Count ? candidates[_tried[index]] : null;
+                        return;
+                    }
+                }
+
+                Skip = other[0];
+                return;
+            }
+
+            // An operand the macro doesn't use, such as one only an assert-enabled build reads, compiles as a placeholder.
+            int unused = Array.IndexOf(_types, null);
+            if (unused >= 0)
+            {
+                _types[unused] = "int";
+                return;
+            }
+
+            Finish(result);
+        }
+
+        private void Finish(string? result)
+        {
+            if (Shape.Kind == NativeMacroKind.Statement)
+            {
+                Result = "void";
+            }
+            else if (Shape.Kind == NativeMacroKind.Return && _return != ReturnMode.Marker)
+            {
+                Result = _return == ReturnMode.Void ? "void" : "Datum";
+            }
+            else if (result is not null && Usable(Unqualified(result)) is string usable)
+            {
+                Result = Shape.IsTruth ? "bool" : usable == "_Bool" ? "bool" : usable;
+            }
+            else
+            {
+                Skip = result is null ? "has no result type" : $"has result type {result}, which a function can't return";
+            }
+        }
+
+        private void Guess(int index, int guess)
+        {
+            string type = s_guesses[guess];
+            _types[index] = type + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal);
+            _generic[index] = !type.Contains('*', StringComparison.Ordinal);
+        }
+
+        // Applies what a placeholder's diagnostic says about the type the macro needs.
+        private bool Learn(string message)
+        {
+            foreach (Regex pattern in (Regex[])[Passing(), Initializing(), Returning()])
+            {
+                if (pattern.Match(message) is { Success: true } match && Set(match.Groups["hole"].Value, match.Groups["type"].Value, generic: false))
+                {
+                    return true;
+                }
+            }
+
+            // An operand assigned an arithmetic value of a builtin type, such as int, only has that type through the expression.
+            if (AssignedFrom().Match(message) is { Success: true } assigned &&
+                Set(assigned.Groups["hole"].Value, assigned.Groups["type"].Value, Builtin(assigned.Groups["type"].Value)))
+            {
+                return true;
+            }
+
+            if (Operands().Match(message) is { Success: true } operands)
+            {
+                string left = operands.Groups["left"].Value;
+                string right = operands.Groups["right"].Value;
+                Match leftHole = AnyHole().Match("'" + left + "'");
+                Match rightHole = AnyHole().Match("'" + right + "'");
+                bool changed = false;
+                // Two operands or an offset from a pointer are only arithmetic; one compared or combined with a typed value has its type.
+                if (leftHole.Success)
+                {
+                    bool arithmetic = rightHole.Success || right.Contains('*', StringComparison.Ordinal);
+                    changed |= Set(leftHole.Groups["hole"].Value, arithmetic ? "int" : right, arithmetic || Builtin(right));
+                }
+
+                if (rightHole.Success)
+                {
+                    bool arithmetic = leftHole.Success || left.Contains('*', StringComparison.Ordinal);
+                    changed |= Set(rightHole.Groups["hole"].Value, arithmetic ? "int" : left, arithmetic || Builtin(left));
+                }
+
+                return changed;
+            }
+
+            // An operand the macro dereferences points to a placeholder, whose own diagnostics then name the pointee.
+            if (Indirection().Match(message) is { Success: true } indirection &&
+                int.Parse(indirection.Groups["hole"].Value, NumberStyles.None, CultureInfo.InvariantCulture) is int pointer &&
+                pointer < _types.Length && _types[pointer] is null && _depth[pointer] < 3)
+            {
+                _depth[pointer]++;
+                return true;
+            }
+
+            return Scalar().Match(message) is { Success: true } scalar &&
+                Set(scalar.Groups["hole"].Captures[^1].Value, "int", generic: true);
+        }
+
+        private bool Set(string hole, string type, bool generic)
+        {
+            int index = int.Parse(hole, NumberStyles.None, CultureInfo.InvariantCulture);
+            if (index >= _types.Length || _types[index] is not null || Usable(type) is not string usable)
+            {
+                return false;
+            }
+
+            _types[index] = usable + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal);
+            _generic[index] = generic;
+            return true;
+        }
+
+        private string Parameters(bool probe)
+        {
+            if (_types.Length == 0)
+            {
+                return "void";
+            }
+
+            var parameters = new List<string>();
+            for (int index = 0; index < _types.Length; index++)
+            {
+                NativeMacroParameter parameter = Shape.Parameters[index];
+                string type = _types[index] ?? (probe ? "struct " + Hole + index.ToString(CultureInfo.InvariantCulture) +
+                    new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal) : "int");
+                parameters.Add(Declare(parameter.IsPlace ? type + " *" : type, Name(index)));
+            }
+
+            return string.Join(", ", parameters);
+        }
+
+        // An operand the macro ignores, as a release build ignores an assertion's, is still used.
+        private string Uses() => string.Concat(Enumerable.Range(0, _types.Length)
+            .Select(index => "(void)" + Name(index) + "; "));
+
+        private string Invocation()
+        {
+            var arguments = new List<string>();
+            for (int index = 0; index < Shape.Parameters.Count; index++)
+            {
+                if (!Shape.Parameters[index].IsCapture)
+                {
+                    arguments.Add(Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index));
+                }
+            }
+
+            return Shape.IsFunctionLike ? Shape.Name + "(" + string.Join(", ", arguments) + ")" : Shape.Name;
+        }
+
+        // A capture keeps the caller's name, which the macro reads; a formal is renamed, so it can't capture a name the
+        // expansion uses.
+        private string Name(int index)
+            => Shape.Parameters[index].Collides ? "ankus_arg_" + Shape.Parameters[index].Name : Shape.Parameters[index].Name;
+    }
+}
+
+/// <summary>
+/// The result a probe gives a macro that returns from its caller.
+/// </summary>
+internal enum ReturnMode
+{
+    /// <summary>
+    /// A Datum, as a version-1 function returns.
+    /// </summary>
+    Datum,
+
+    /// <summary>
+    /// Nothing, for a bare return.
+    /// </summary>
+    Void,
+
+    /// <summary>
+    /// A placeholder, whose diagnostic names the type the macro returns.
+    /// </summary>
+    Marker,
+}
+
+/// <summary>
+/// A C function that runs a function-like macro.
+/// </summary>
+/// <param name="Name">The function's symbol: the macro's name, with an overload's operand family.</param>
+/// <param name="Result">The C result type.</param>
+/// <param name="Parameters">The C parameter list: the formals, a pointer for each the macro assigns, then the identifiers it
+/// reads from its caller.</param>
+/// <param name="Body">The function's body.</param>
+/// <param name="File">The header that defines the macro, relative to the include root.</param>
+/// <param name="Macro">The macro's name, which every overload's C# method takes.</param>
+internal sealed record NativeMacroWrapper(string Name, string Result, string Parameters, string Body, string File, string Macro);
+
+/// <summary>
+/// The macros that became functions, and why the others didn't.
+/// </summary>
+/// <param name="Wrappers">The functions, in name order.</param>
+/// <param name="Skips">Each other macro's reason.</param>
+internal sealed record NativeMacroInference(IReadOnlyList<NativeMacroWrapper> Wrappers, IReadOnlyDictionary<string, string> Skips);

@@ -30,6 +30,7 @@ internal static class NativeBindingLinkCommand
 
         byte[] image = await File.ReadAllBytesAsync(arguments[3], cancellationToken);
         int major = records.Headers.Target.PostgresVersion / 10000;
+        NativeBindingHeaderHelpers.Register(major, records.Macros);
         string source = NativeBindingCallImports.Generate(records, NativeBindingResources.ReadHeaders(major), image);
         NativeObjectImports imports = NativeObjectSymbols.Read(image, NativeBindingCallImports.Prefix);
         int globalCount = NativeBindingGlobalImports.Select(image).Count;

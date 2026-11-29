@@ -36,7 +36,16 @@ internal static class NativeBindingHeaderCatalogWorker
         using var library = new NativeClang(request.Library);
         using NativeClangUnit unit = library.Load(request.Ast);
         NativeBindingHeaderAst ast = new NativeBindingHeaderReader(library, unit).Read();
-        NativeHeaderCatalogs catalogs = NativeBindingHeaderCatalog.Build(ast, request.Major, request.IncludeRoot, request.FlavorSpecific ?? []);
+        IReadOnlyList<NativeMacroExpansion>? expansions = null;
+        if (request.MacroExpansions is string path)
+        {
+            await using FileStream stream = File.OpenRead(path);
+            expansions = await JsonSerializer.DeserializeAsync<List<NativeMacroExpansion>>(stream, NativeBindingRecordWorker.JsonOptions)
+                ?? throw new FormatException("Empty native macro expansions.");
+        }
+
+        NativeHeaderCatalogs catalogs = NativeBindingHeaderCatalog.Build(ast, request.Major, request.IncludeRoot, request.FlavorSpecific ?? [],
+            expansions);
         await using Stream output = Console.OpenStandardOutput();
         await JsonSerializer.SerializeAsync(output, catalogs);
     }
@@ -68,7 +77,8 @@ internal static class NativeBindingHeaderCatalogWorker
     {
         if (request.Major is < 13 or > 19 || string.IsNullOrEmpty(request.Ast) || string.IsNullOrEmpty(request.Library) ||
             string.IsNullOrEmpty(request.IncludeRoot) || !Path.IsPathFullyQualified(request.Ast) ||
-            !Path.IsPathFullyQualified(request.Library) || !Path.IsPathFullyQualified(request.IncludeRoot))
+            !Path.IsPathFullyQualified(request.Library) || !Path.IsPathFullyQualified(request.IncludeRoot) ||
+            request.MacroExpansions is string expansions && !Path.IsPathFullyQualified(expansions))
         {
             throw new FormatException("Invalid native catalog worker request.");
         }
@@ -83,5 +93,6 @@ internal static class NativeBindingHeaderCatalogWorker
 /// <param name="Major">The PostgreSQL major.</param>
 /// <param name="IncludeRoot">The server include directory, whose declarations are allowlisted.</param>
 /// <param name="FlavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
+/// <param name="MacroExpansions">A file holding the expansions of the macros under the include root.</param>
 internal sealed record NativeCatalogRequest(string Ast, string Library, int Major, string IncludeRoot,
-    IReadOnlyList<string>? FlavorSpecific = null);
+    IReadOnlyList<string>? FlavorSpecific = null, string? MacroExpansions = null);

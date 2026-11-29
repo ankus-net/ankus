@@ -112,14 +112,25 @@ internal sealed class NativeBindingHeaderCatalog
     /// <param name="includeRoot">The server include directory, whose declarations are allowlisted.</param>
     /// <param name="flavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
     /// <returns>The type catalog and the raw inventory.</returns>
-    internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot, IEnumerable<string>? flavorSpecific = null)
+    /// <param name="expansions">The expansions of the macros under the include root, whose function-like ones pgrx 0.20 wraps.</param>
+    internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot, IEnumerable<string>? flavorSpecific = null,
+        IReadOnlyList<NativeMacroExpansion>? expansions = null)
     {
         ArgumentNullException.ThrowIfNull(ast);
         var builder = new NativeBindingHeaderCatalog(ast, includeRoot, major, flavorSpecific ?? []);
         builder.Name();
         builder.Allowlist();
         NativeBindingRawCatalog raw = builder.EmitRaw(major);
-        return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated);
+        // pgrx 0.20, which supplies PostgreSQL 15 through 19, generates a macro for each function-like macro it can type.
+        IReadOnlyList<NativeMacroShape>? shapes = null;
+        if (major >= 15 && expansions is not null)
+        {
+            HashSet<string> bound = [.. raw.Functions.Keys, .. raw.Globals.Keys, .. raw.ReferenceConstants.Keys, .. builder._flavorSpecific,
+                .. NativeBindingHeaderHelpers.Read(major).Select(static helper => helper.Name)];
+            shapes = NativeBindingMacroShapes.Read(ast, expansions, bound);
+        }
+
+        return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated, shapes);
     }
 
     /// <summary>
@@ -1116,4 +1127,9 @@ internal sealed class NativeBindingHeaderCatalog
 /// <param name="Types">The node tags, records, aliases and enums.</param>
 /// <param name="Raw">The foreign functions and globals.</param>
 /// <param name="UnevaluatedMacros">The PostgreSQL object-like macros the bindings lack, in definition order.</param>
-internal sealed record NativeHeaderCatalogs(NativeBindingCatalog Types, NativeBindingRawCatalog Raw, IReadOnlyList<string>? UnevaluatedMacros = null);
+/// <param name="MacroShapes">The shapes of the PostgreSQL function-like macros nothing else binds.</param>
+/// <param name="MacroWrappers">The C functions that run the macros the compiler typed.</param>
+/// <param name="MacroSkips">Why each other macro has no function.</param>
+internal sealed record NativeHeaderCatalogs(NativeBindingCatalog Types, NativeBindingRawCatalog Raw, IReadOnlyList<string>? UnevaluatedMacros = null,
+    IReadOnlyList<NativeMacroShape>? MacroShapes = null, IReadOnlyList<NativeMacroWrapper>? MacroWrappers = null,
+    IReadOnlyDictionary<string, string>? MacroSkips = null);

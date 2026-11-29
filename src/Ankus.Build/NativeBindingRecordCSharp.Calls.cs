@@ -18,10 +18,12 @@ internal static partial class NativeBindingRecordCSharp
             foreach (NativeBindingCall call in selected)
             {
                 // A parameterless Finalize declaration has special C# destructor diagnostics even on a static class.
+                // Each overload of a generated macro shares the macro's name.
                 string method = call.Name == "NativeMethods" || call is { Name: "Finalize", Parameters.Count: 0 }
-                    ? Unique(members, "Native_" + call.Name) : call.Name;
+                    ? Unique(members, "Native_" + call.Name) : NativeBindingHeaderHelpers.MethodName(call.Name, call.Symbol.NativeName);
                 string accessor = Unique(members, "GetNativeBody_" + call.Name);
-                Member("NativeMethods." + method);
+                // An overload's document is its own symbol's, so each overload keeps a distinct member file.
+                Member("NativeMethods." + (method == NativeBindingHeaderHelpers.MethodName(call.Name, call.Symbol.NativeName) && method != call.Name ? call.Name : method));
                 Method(call, method, accessor);
                 LongOverload(call, method);
                 Summary("Obtains a native body address without entering PostgreSQL.", "    ");
@@ -125,7 +127,7 @@ internal static partial class NativeBindingRecordCSharp
             direct &= !separate;
             // A body that also reaches no C global runs on any thread, as pgrx 0.20 runs such translated bodies.
             anyThread &= direct;
-            Summary("Invokes " + nativeName + (anyThread ? ", which cannot raise a PostgreSQL error or reach a C global, on any thread."
+            Summary("Invokes " + NativeBindingHeaderHelpers.Describe(nativeName) + (anyThread ? ", which cannot raise a PostgreSQL error or reach a C global, on any thread."
                 : direct ? ", which cannot raise a PostgreSQL error, without the error guard."
                 : " beneath the active PostgreSQL error guard."), "    ");
             foreach ((string name, _) in parameters.Skip(indirect ? 1 : 0))
