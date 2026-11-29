@@ -7,22 +7,23 @@ namespace Ankus.Build.Tests;
 public sealed class NativeBindingUpstreamTests
 {
     /// <summary>
-    /// Every major comes from one upstream release and retains the actual reference server version.
+    /// Every major comes from its pinned upstream release, pgrx 0.20.1 for 15 through 19 and 0.19.3 for 13 and 14, and retains
+    /// the actual reference server version.
     /// </summary>
     /// <param name="major">The PostgreSQL major.</param>
     /// <param name="version">The version recorded by the upstream reference build.</param>
     [TestMethod]
     [DataRow(13, "13.23")]
     [DataRow(14, "14.24")]
-    [DataRow(15, "15.19")]
-    [DataRow(16, "16.15")]
-    [DataRow(17, "17.11")]
-    [DataRow(18, "18.6")]
-    [DataRow(19, "19beta4")]
-    public void CatalogsShareCurrentUpstreamRevisionAndServerRelease(int major, string version)
+    [DataRow(15, "15.20")]
+    [DataRow(16, "16.16")]
+    [DataRow(17, "17.12")]
+    [DataRow(18, "18.7")]
+    [DataRow(19, "19.0")]
+    public void CatalogsRetainTheirPinnedRevisionAndServerRelease(int major, string version)
     {
         NativeBindingRawCatalog catalog = NativeBindingResources.ReadRawCatalog(major);
-        Assert.AreEqual("fc91c63ebad11784647b50ee7e265c1fd9c9924f", catalog.SourceRevision);
+        Assert.AreEqual(NativeBindingCatalogCommand.RevisionFor(major), catalog.SourceRevision);
         Assert.AreEqual(new NativeBindingConstant("&::core::ffi::CStr", "c\"" + version + "\""),
             catalog.ReferenceConstants["PG_VERSION"]);
     }

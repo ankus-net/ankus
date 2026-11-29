@@ -25,14 +25,18 @@ through 0.1.7, 0.2.0 on 2026-10-17, 0.2.1 and 0.2.2 on 2026-10-18, 0.2.3 on
 2026-11-04, 0.2.24 on 2026-11-06, 0.2.25 on 2026-11-08, 0.2.26 on
 2026-11-10, and 0.2.27 on 2026-11-11 (see remaining-work item 8).
 
-The upstream inventory is pinned to pgrx **0.19.3**, commit
-`fc91c63ebad11784647b50ee7e265c1fd9c9924f`. The refresh covers every release
-change, including expanded headers and their source-derived maintenance command,
-PG19 beta 4, CLI options, allocation cleanups, shared-memory lookup, reporting
-interrupts and varlena safety. The pin and all seven header manifests already
-match; matching inputs do not complete the release audit. See:
+The upstream inventory is pinned to pgrx **0.20.1**, commit
+`357d7580436f0b637d81741aa68fdb1a4c3d394d`, for PostgreSQL 15 through 19, and to
+**0.19.3**, commit `fc91c63ebad11784647b50ee7e265c1fd9c9924f`, for 13 and 14,
+which pgrx 0.20 dropped. The 0.19.3 refresh covers every change in that
+release, including expanded headers and their source-derived maintenance
+command, CLI options, allocation cleanups, shared-memory lookup, reporting
+interrupts and varlena safety. The 0.20.1 delta lists every change since, with
+its open ports. All seven header manifests match their pinned release; matching
+inputs do not complete the release audit. See:
 
 - [Complete requirement inventory](docs/contributing/evidence/parity-requirements.md): every inventoried command, API family, test corpus and release contract remains in scope.
+- [pgrx 0.20.1 refresh gates](docs/contributing/evidence/parity-requirements.md#pgrx-0201-release-delta-and-refresh-gates): all 100 commits since 0.19.3, classified, with every open port listed.
 - [pgrx 0.19.3 refresh gates](docs/contributing/evidence/parity-requirements.md#pgrx-0193-release-delta-and-refresh-gates): all eleven release commits, their .NET equivalents, existing evidence and remaining acceptance.
 - [Original phase plan](docs/contributing/evidence/port-history.md#phase-plan): the full implementation requirements and original milestones.
 - [Implementation and acceptance history](docs/contributing/evidence/port-history.md): complete retained evidence, including failures and later corrections. Historical completion states may be superseded.
@@ -271,6 +275,19 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
 
 ## Active validation and work
 
+- Native binding inputs for PostgreSQL 15 through 19 now come from pgrx 0.20.1
+  (`357d7580`); 13 and 14, which pgrx 0.20 dropped, stay on 0.19.3. The
+  catalogs gain 68–94 functions and 640–690 reference constants per major, the
+  OID catalog is unchanged, and the header manifests for 15–19 follow 0.20.1's
+  rules, adding `utils/timeout.h`, `utils/errcodes.h`, `datatype/timestamp.h`
+  and `common/scram-common.h`; all seven match their pinned release byte for
+  byte. 14.25 through 18.7 and 19.0 turned `DatumGetHeapTupleHeader`,
+  `DatumGetHeapTupleHeaderCopy` and, before 18, `HeapTupleHeaderGetTypMod` from
+  macros into functions; the helper transitions now record the releases that
+  did, so a build wraps the macro only where its headers lack the function, and
+  the wrappers compile against 13.23, 14.24 and 18.6. Extension builds still
+  derive bindings under 0.19.3's bindgen configuration, which the 0.20.1 delta
+  lists as open.
 - PostgreSQL 19.0 shipped on 2026-11-19, and 14.25, 15.20, 16.16, 17.12 and
   18.7 on 2026-11-12 with the fix for CVE-2026-6460. pgrx 0.20.0 and 0.20.1
   followed; their 100 commits are triaged in the

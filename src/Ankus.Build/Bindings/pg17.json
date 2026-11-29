@@ -4807,6 +4807,24 @@
         "T_BaseBackupCmd"
       ]
     },
+    "BinaryUpgradeAttributeVersions": {
+      "Name": "BinaryUpgradeAttributeVersions",
+      "IsUnion": false,
+      "Fields": [
+        {
+          "Name": "natts",
+          "NativeName": "natts",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "versions",
+          "NativeName": "versions",
+          "Representation": "__IncompleteArrayField\u003CXLogRecPtr\u003E"
+        }
+      ],
+      "IsNode": false,
+      "CastTags": []
+    },
     "BitString": {
       "Name": "BitString",
       "IsUnion": false,
@@ -10757,6 +10775,24 @@
       "IsNode": false,
       "CastTags": []
     },
+    "DisableTimeoutParams": {
+      "Name": "DisableTimeoutParams",
+      "IsUnion": false,
+      "Fields": [
+        {
+          "Name": "id",
+          "NativeName": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "keep_indicator",
+          "NativeName": "keep_indicator",
+          "Representation": "bool"
+        }
+      ],
+      "IsNode": false,
+      "CastTags": []
+    },
     "DiscardStmt": {
       "Name": "DiscardStmt",
       "IsUnion": false,
@@ -11426,6 +11462,34 @@
           "Name": "unused_edges",
           "NativeName": "unused_edges",
           "Representation": "::core::ffi::c_int"
+        }
+      ],
+      "IsNode": false,
+      "CastTags": []
+    },
+    "EnableTimeoutParams": {
+      "Name": "EnableTimeoutParams",
+      "IsUnion": false,
+      "Fields": [
+        {
+          "Name": "id",
+          "NativeName": "id",
+          "Representation": "TimeoutId::Type"
+        },
+        {
+          "Name": "type_",
+          "NativeName": "type",
+          "Representation": "TimeoutType::Type"
+        },
+        {
+          "Name": "delay_ms",
+          "NativeName": "delay_ms",
+          "Representation": "::core::ffi::c_int"
+        },
+        {
+          "Name": "fin_time",
+          "NativeName": "fin_time",
+          "Representation": "TimestampTz"
         }
       ],
       "IsNode": false,
@@ -13417,9 +13481,9 @@
           "Representation": "*mut FieldStore"
         },
         {
-          "Name": "rowcache",
-          "NativeName": "rowcache",
-          "Representation": "*mut ExprEvalRowtypeCache"
+          "Name": "tupdesc",
+          "NativeName": "tupdesc",
+          "Representation": "TupleDesc"
         },
         {
           "Name": "values",
@@ -13430,11 +13494,6 @@
           "Name": "nulls",
           "NativeName": "nulls",
           "Representation": "*mut bool"
-        },
-        {
-          "Name": "ncolumns",
-          "NativeName": "ncolumns",
-          "Representation": "::core::ffi::c_int"
         }
       ],
       "IsNode": false,
@@ -21991,11 +22050,6 @@
       "IsUnion": false,
       "Fields": [
         {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
-          "Representation": "[u16; 0]"
-        },
-        {
           "Name": "_bitfield_1",
           "NativeName": "_bitfield_1",
           "Representation": "__BindgenBitfieldUnit\u003C[u8; 4usize]\u003E"
@@ -24534,9 +24588,9 @@
       "IsUnion": false,
       "Fields": [
         {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
-          "Representation": "[u16; 0]"
+          "Name": "_bindgen_align",
+          "NativeName": "_bindgen_align",
+          "Representation": "[u32; 0]"
         },
         {
           "Name": "_bitfield_1",
@@ -27729,6 +27783,11 @@
         {
           "Name": "updatable",
           "NativeName": "updatable",
+          "Representation": "bool"
+        },
+        {
+          "Name": "idxisreplident",
+          "NativeName": "idxisreplident",
           "Representation": "bool"
         },
         {
@@ -39897,11 +39956,6 @@
           "Representation": "int32"
         },
         {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
-          "Representation": "[u32; 0]"
-        },
-        {
           "Name": "_bitfield_1",
           "NativeName": "_bitfield_1",
           "Representation": "__BindgenBitfieldUnit\u003C[u8; 4usize]\u003E"
@@ -42345,6 +42399,11 @@
           "Name": "combocid",
           "NativeName": "combocid",
           "Representation": "CommandId"
+        },
+        {
+          "Name": "subxid",
+          "NativeName": "subxid",
+          "Representation": "TransactionId"
         }
       ],
       "IsNode": false,
@@ -46380,11 +46439,6 @@
       "IsUnion": false,
       "Fields": [
         {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
-          "Representation": "[u32; 0]"
-        },
-        {
           "Name": "_bitfield_1",
           "NativeName": "_bitfield_1",
           "Representation": "__BindgenBitfieldUnit\u003C[u8; 4usize]\u003E"
@@ -46413,9 +46467,9 @@
       "IsUnion": false,
       "Fields": [
         {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
-          "Representation": "[u16; 0]"
+          "Name": "_bindgen_align",
+          "NativeName": "_bindgen_align",
+          "Representation": "[u32; 0]"
         },
         {
           "Name": "_bitfield_1",
@@ -46467,8 +46521,8 @@
       "IsUnion": false,
       "Fields": [
         {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
+          "Name": "_bindgen_align",
+          "NativeName": "_bindgen_align",
           "Representation": "[u32; 0]"
         },
         {
@@ -47534,6 +47588,11 @@
         {
           "Name": "havenullrows",
           "NativeName": "havenullrows",
+          "Representation": "bool"
+        },
+        {
+          "Name": "hashtablestale",
+          "NativeName": "hashtablestale",
           "Representation": "bool"
         },
         {
@@ -53799,8 +53858,8 @@
       "IsUnion": false,
       "Fields": [
         {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
+          "Name": "_bindgen_align",
+          "NativeName": "_bindgen_align",
           "Representation": "[u32; 0]"
         },
         {
@@ -54723,11 +54782,6 @@
           "Name": "_fileno",
           "NativeName": "_fileno",
           "Representation": "::core::ffi::c_int"
-        },
-        {
-          "Name": "_bitfield_align_1",
-          "NativeName": "_bitfield_align_1",
-          "Representation": "[u32; 0]"
         },
         {
           "Name": "_bitfield_1",
@@ -57065,6 +57119,13 @@
           "Representation": "uint64"
         }
       ],
+      "IsNode": false,
+      "CastTags": []
+    },
+    "pg_cryptohash_ctx": {
+      "Name": "pg_cryptohash_ctx",
+      "IsUnion": false,
+      "Fields": [],
       "IsNode": false,
       "CastTags": []
     },
@@ -61867,6 +61928,7 @@
     "slock_t": "::core::ffi::c_uchar",
     "socklen_t": "__socklen_t",
     "text": "varlena",
+    "timeout_handler_proc": "::core::option::Option\u003Cunsafe extern \u0022C-unwind\u0022 fn()\u003E",
     "tree_mutator_callback": "::core::option::Option\u003C\n    unsafe extern \u0022C-unwind\u0022 fn(node: *mut Node, context: *mut ::core::ffi::c_void) -\u003E *mut Node,\n\u003E",
     "tree_walker_callback": "::core::option::Option\u003C\n    unsafe extern \u0022C-unwind\u0022 fn(node: *mut Node, context: *mut ::core::ffi::c_void) -\u003E bool,\n\u003E",
     "uid_t": "__uid_t",
@@ -62534,6 +62596,14 @@
         "CMDTAG_UNLISTEN": "190",
         "CMDTAG_UPDATE": "191",
         "CMDTAG_VACUUM": "192"
+      }
+    },
+    "CompositeTypeMismatchOptions": {
+      "Storage": "::core::ffi::c_uint",
+      "Values": {
+        "COMPOSITE_TYPE_MISMATCH_DISABLED": "2",
+        "COMPOSITE_TYPE_MISMATCH_ERROR": "0",
+        "COMPOSITE_TYPE_MISMATCH_WARN": "1"
       }
     },
     "ComputeQueryIdType": {
@@ -64664,6 +64734,34 @@
         "TEMP_NAMESPACE_NOT_TEMP": "0"
       }
     },
+    "TimeoutId": {
+      "Storage": "::core::ffi::c_uint",
+      "Values": {
+        "CLIENT_CONNECTION_CHECK_TIMEOUT": "11",
+        "DEADLOCK_TIMEOUT": "1",
+        "IDLE_IN_TRANSACTION_SESSION_TIMEOUT": "7",
+        "IDLE_SESSION_TIMEOUT": "9",
+        "IDLE_STATS_UPDATE_TIMEOUT": "10",
+        "LOCK_TIMEOUT": "2",
+        "MAX_TIMEOUTS": "23",
+        "STANDBY_DEADLOCK_TIMEOUT": "4",
+        "STANDBY_LOCK_TIMEOUT": "6",
+        "STANDBY_TIMEOUT": "5",
+        "STARTUP_PACKET_TIMEOUT": "0",
+        "STARTUP_PROGRESS_TIMEOUT": "12",
+        "STATEMENT_TIMEOUT": "3",
+        "TRANSACTION_TIMEOUT": "8",
+        "USER_TIMEOUT": "13"
+      }
+    },
+    "TimeoutType": {
+      "Storage": "::core::ffi::c_uint",
+      "Values": {
+        "TMPARAM_AFTER": "0",
+        "TMPARAM_AT": "1",
+        "TMPARAM_EVERY": "2"
+      }
+    },
     "ToastCompressionId": {
       "Storage": "::core::ffi::c_uint",
       "Values": {
@@ -64812,7 +64910,8 @@
         "WCO_RLS_MERGE_DELETE_CHECK": "5",
         "WCO_RLS_MERGE_UPDATE_CHECK": "4",
         "WCO_RLS_UPDATE_CHECK": "2",
-        "WCO_VIEW_CHECK": "0"
+        "WCO_VIEW_CHECK": "0",
+        "WCO_VIEW_CONFLICT_CHECK": "6"
       }
     },
     "WaitEventActivity": {
@@ -65246,6 +65345,17 @@
         "jbvNumeric": "2",
         "jbvObject": "17",
         "jbvString": "1"
+      }
+    },
+    "pg_cryptohash_type": {
+      "Storage": "::core::ffi::c_uint",
+      "Values": {
+        "PG_MD5": "0",
+        "PG_SHA1": "1",
+        "PG_SHA224": "2",
+        "PG_SHA256": "3",
+        "PG_SHA384": "4",
+        "PG_SHA512": "5"
       }
     },
     "pg_enc": {

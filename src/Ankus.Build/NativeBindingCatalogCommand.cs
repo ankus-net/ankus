@@ -9,6 +9,24 @@ namespace Ankus.Build;
 internal static class NativeBindingCatalogCommand
 {
     /// <summary>
+    /// Gets the pgrx 0.20.1 commit that PostgreSQL 15 through 19 inputs come from.
+    /// </summary>
+    internal const string Revision = "357d7580436f0b637d81741aa68fdb1a4c3d394d";
+
+    /// <summary>
+    /// Gets the pgrx 0.19.3 commit that PostgreSQL 13 and 14 inputs come from. pgrx 0.20 dropped both majors, and Ankus
+    /// keeps them on the last release that carries them.
+    /// </summary>
+    internal const string LegacyRevision = "fc91c63ebad11784647b50ee7e265c1fd9c9924f";
+
+    /// <summary>
+    /// Selects the pgrx commit whose generated inputs a major's catalogs come from.
+    /// </summary>
+    /// <param name="major">The PostgreSQL major.</param>
+    /// <returns>The full commit ID.</returns>
+    internal static string RevisionFor(int major) => major <= 14 ? LegacyRevision : Revision;
+
+    /// <summary>
     /// Writes catalogs to the supplied directory, or checks their exact existing contents.
     /// </summary>
     /// <param name="arguments">The pgrx checkout, output directory, and optional --check flag.</param>
@@ -19,24 +37,24 @@ internal static class NativeBindingCatalogCommand
             throw new ArgumentException("Expected binding-catalogs <pgrx-checkout> <output-directory> [--check].", nameof(arguments));
         }
 
-        const string Revision = "fc91c63ebad11784647b50ee7e265c1fd9c9924f";
         var options = new JsonSerializerOptions { WriteIndented = true };
         for (int major = 13; major <= 19; major++)
         {
-            string source = await ReadSourceAsync(arguments[0], Revision, $"pgrx-pg-sys/src/include/pg{major}.rs");
+            string revision = RevisionFor(major);
+            string source = await ReadSourceAsync(arguments[0], revision, $"pgrx-pg-sys/src/include/pg{major}.rs");
             NativeBindingCatalog catalog = NativeBindingParser.Parse(source, major);
             string path = Path.Join(arguments[1], $"pg{major}.json");
             string content = JsonSerializer.Serialize(catalog, options) + "\n";
             await WriteAsync(path, content, arguments.Length == 3);
             NativeBindingRawCatalog raw = NativeBindingRawParser.Parse(source, major) with
             {
-                SourceRevision = Revision
+                SourceRevision = revision
             };
             await WriteAsync(Path.Join(arguments[1], $"pg{major}.raw.json"),
                 JsonSerializer.Serialize(raw, options) + "\n", arguments.Length == 3);
             if (arguments.Length == 3)
             {
-                string headers = await ReadSourceAsync(arguments[0], Revision, $"pgrx-pg-sys/include/pg{major}.h");
+                string headers = await ReadSourceAsync(arguments[0], revision, $"pgrx-pg-sys/include/pg{major}.h");
                 await WriteAsync(Path.Join(arguments[1], $"pg{major}.h"), headers, check: true);
             }
 

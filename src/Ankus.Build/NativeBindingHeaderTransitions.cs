@@ -9,7 +9,8 @@ namespace Ankus.Build;
 /// <remarks>
 /// Each wrapper takes the prototype of the nearest major that declares the function with the macro's arity. The table
 /// covers every such helper in the server headers of PostgreSQL 13.23, 14.24, 15.19, 16.15, 17.11, 18.6 and 19 RC1, and
-/// every wrapper compiles against them with and without assertions.
+/// those that 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 turned into functions, and every wrapper compiles against them
+/// with and without assertions.
 /// </remarks>
 internal static partial class NativeBindingHeaderTransitions
 {
@@ -43,6 +44,8 @@ internal static partial class NativeBindingHeaderTransitions
         new("DatumGetCommandId", 13, 15, "CommandId", "Datum X"),
         new("DatumGetDateADT", 13, 15, "DateADT", "Datum X"),
         new("DatumGetGinTernaryValue", 13, 15, "GinTernaryValue", "Datum X"),
+        new("DatumGetHeapTupleHeader", 13, 18, "struct HeapTupleHeaderData *", "Datum t", FunctionSince: "14.25, 15.20, 16.16, 17.12, 18.7"),
+        new("DatumGetHeapTupleHeaderCopy", 13, 18, "struct HeapTupleHeaderData *", "Datum t", FunctionSince: "14.25, 15.20, 16.16, 17.12, 18.7"),
         new("DatumGetInt16", 13, 15, "int16", "Datum X"),
         new("DatumGetInt32", 13, 15, "int32", "Datum X"),
         new("DatumGetInt64", 13, 15, "int64", "Datum X"),
@@ -111,7 +114,7 @@ internal static partial class NativeBindingHeaderTransitions
         new("HeapTupleHeaderGetDatumLength", 13, 17, "uint32", "const HeapTupleHeaderData *tup"),
         new("HeapTupleHeaderGetRawXmax", 13, 17, "TransactionId", "const HeapTupleHeaderData *tup"),
         new("HeapTupleHeaderGetSpeculativeToken", 13, 17, "BlockNumber", "const HeapTupleHeaderData *tup"),
-        new("HeapTupleHeaderGetTypMod", 13, 17, "int32", "const HeapTupleHeaderData *tup"),
+        new("HeapTupleHeaderGetTypMod", 13, 17, "int32", "const HeapTupleHeaderData *tup", FunctionSince: "14.25, 15.20, 16.16, 17.12"),
         new("HeapTupleHeaderGetTypeId", 13, 17, "Oid", "const HeapTupleHeaderData *tup"),
         new("HeapTupleHeaderGetUpdateXid", 13, 17, "TransactionId", "const HeapTupleHeaderData *tup", "return HeapTupleHeaderGetUpdateXid((HeapTupleHeader) tup);"),
         new("HeapTupleHeaderGetXvac", 13, 17, "TransactionId", "const HeapTupleHeaderData *tup"),
@@ -347,4 +350,10 @@ internal static partial class NativeBindingHeaderTransitions
 /// <param name="Result">The C result type.</param>
 /// <param name="Parameters">The C parameter list, or <c>void</c>.</param>
 /// <param name="Body">An explicit wrapper body when calling the macro with the parameters does not match the function.</param>
-internal sealed record NativeBindingHeaderTransition(string Name, int First, int Last, string Result, string Parameters, string? Body = null);
+/// <param name="FunctionSince">
+/// The minor releases, such as <c>14.25</c>, from which wrapped majors declare the function, where a minor release replaced
+/// the macro; null when every release of the wrapped majors defines only the macro. A build wraps the helper only when its
+/// installation's headers lack the function.
+/// </param>
+internal sealed record NativeBindingHeaderTransition(string Name, int First, int Last, string Result, string Parameters, string? Body = null,
+    string? FunctionSince = null);

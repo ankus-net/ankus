@@ -1,8 +1,10 @@
 # Native declaration catalogs
 
 The generated `pg13.json` through `pg19.json` files retain native node tags,
-structs/unions, fields, typedefs, enums and node cast sets from pgrx commit
-`fc91c63ebad11784647b50ee7e265c1fd9c9924f` (pgrx 0.19.3). They preserve complete bindgen type
+structs/unions, fields, typedefs, enums and node cast sets from pgrx: commit
+`357d7580436f0b637d81741aa68fdb1a4c3d394d` (pgrx 0.20.1) for PostgreSQL 15
+through 19, and `fc91c63ebad11784647b50ee7e265c1fd9c9924f` (pgrx 0.19.3) for 13
+and 14, which pgrx 0.20 dropped. They preserve complete bindgen type
 expressions and do not assert physical sizes or offsets. Physical layouts must
 come from the selected PostgreSQL headers and target toolchain.
 
@@ -25,7 +27,12 @@ function-like macros, such as `TupleDescAttr` before PostgreSQL 18, are listed i
 wrapper uses the prototype of the nearest major that declares the function with
 the macro's arity. With the wrappers written out in `NativeBindingHeaderHelpers.cs`,
 they cover all 276 such helpers in the headers of PostgreSQL 13.23 through 19
-RC1, and every wrapper compiles there with and without assertions.
+RC1, and every wrapper compiles there with and without assertions. Minor
+releases can also turn a macro into a function: 14.25, 15.20, 16.16 and 17.12
+did so for `HeapTupleHeaderGetTypMod`, and those and 18.7 for
+`DatumGetHeapTupleHeader` and `DatumGetHeapTupleHeaderCopy`. Their entries name
+those releases, and a build wraps the macro only when its installation's
+headers lack the function, as on 13.23, 14.24 and 18.6.
 
 `ReferenceConstants` retain unevaluated expressions from pgrx's reference build.
 They include configuration values and platform-specific widths. Never use them
@@ -37,21 +44,24 @@ node layout graph.
 |---|---:|---:|---:|
 | 13 | 8,666 | 552 | 5,664 |
 | 14 | 9,058 | 580 | 6,353 |
-| 15 | 9,294 | 595 | 6,473 |
-| 16 | 9,622 | 615 | 6,564 |
-| 17 | 9,814 | 636 | 6,691 |
-| 18 | 10,204 | 686 | 6,861 |
-| 19 | 10,424 | 750 | 6,939 |
+| 15 | 9,377 | 597 | 7,141 |
+| 16 | 9,711 | 617 | 7,206 |
+| 17 | 9,882 | 638 | 7,340 |
+| 18 | 10,272 | 684 | 7,518 |
+| 19 | 10,493 | 747 | 7,629 |
 
-The reference server versions are 13.23, 14.24, 15.19, 16.15, 17.11,
-18.6 and 19 beta 4. The OID catalog uses the same pgrx revision; SQLSTATE
-generation reads PostgreSQL's `REL_19_BETA4` tag. Selected-header measurements
+The reference server versions are 13.23, 14.24, 15.20, 16.16, 17.12, 18.7 and
+19.0. The OID catalog uses the same pgrx revisions; SQLSTATE generation reads
+PostgreSQL's `REL_13_23`, `REL_14_25`, `REL_15_20`, `REL_16_16`, `REL_17_12`,
+`REL_18_7` and `REL_19_0` tags. Selected-header measurements
 remain authoritative for each consumer's installation.
 
 Regenerate catalogs and attribution with `eng/Ankus.Bindings.cs`. Regenerate each
 `pgXX.h` directly from that major's installed PostgreSQL server headers with
-`eng/Ankus.Headers.cs`. The manifest generation follows pgrx 0.19.3's source
-rules and does not copy pgrx's already-generated output. The binding app's check
+`eng/Ankus.Headers.cs`. The manifest generation follows each major's pinned pgrx
+release: 0.20.1 adds `datatype/timestamp.h`, `common/scram-common.h`,
+`utils/errcodes.h` and `utils/timeout.h` and drops the PostgreSQL 13 suffix. It
+does not copy pgrx's already-generated output. The binding app's check
 mode compares those source-derived files with the pinned pgrx release bytes as a
 separate drift guard. Do not edit generated inputs by hand. Builds derive their
 own declarations from the selected headers, described below; these pinned files
@@ -91,8 +101,9 @@ as bindgen types them: integers as `u32`, or `i32` when negative, widening to
 strings as C string literals. A redefined macro keeps its first value, and
 pgrx's built-in OID constants become `Oid`.
 
-For PostgreSQL 13.23, 14.24, 15.19, 16.15, 17.11, 18.6 and 19 beta 4 on Linux
-x64, the derived catalogs match the pinned ones, apart from formatting, except
+Against the pgrx 0.19.3 catalogs, for PostgreSQL 13.23, 14.24, 15.19, 16.15,
+17.11, 18.6 and 19 beta 4 on Linux x64, the derived catalogs match the pinned
+ones, apart from formatting, except
 where the installation was configured differently from pgrx's reference
 build: assert-only declarations, configure options such as `USE_ICU`, NLS and
 liburing declarations, version strings, the default port and socket directory,
@@ -101,6 +112,18 @@ Against a PostgreSQL 19 beta 4 built by `ankus init` like pgrx's reference,
 only the C library layout, the port and the version string differ. pgrx
 re-exports `yytoken_kind_t` for 13 through 15 with `pub use`, and the pinned
 catalogs record it as an alias so both sources agree.
+
+The derivation still follows pgrx 0.19.3's configuration, so against the pgrx
+0.20.1 catalogs for 15 through 19 it differs more. pgrx 0.20 moved to bindgen
+0.73, which gives fewer bitfield records an alignment field and names it
+`_bindgen_align` in place of `_bitfield_align_1`, and trims a documentation
+comment's leading whitespace. It removed the blocklist
+entries for helpers it used to port by hand, so static functions such as
+`MemoryContextSwitchTo`, `GETSTRUCT`, `heap_getattr`, `varsize_any` and the
+`TransactionIdPrecedes` family are bound. Its macro support adds about 650
+evaluated constants, such as `VARHDRSZ` and `TOAST_MAX_CHUNK_SIZE`, and it gives
+assert-enabled and release headers the same declarations. Each is an open item
+in the [pgrx 0.20.1 delta](../../../docs/contributing/evidence/parity-requirements.md#pgrx-0201-release-delta-and-refresh-gates).
 
 Extension builds use the derived catalogs. `binding-sources` derives them with
 the build's own Clang options and libclang and caches them by the preprocessed

@@ -31,7 +31,7 @@ internal static class NativeBindingHeaderManifestCommand
         }
 
         string path = Path.GetFullPath(arguments[2]);
-        string content = NativeBindingHeaderManifest.Generate(installation.ServerIncludeDirectory);
+        string content = NativeBindingHeaderManifest.Generate(installation.ServerIncludeDirectory, major);
         bool check = arguments.Length == 4;
         if (File.Exists(path) && await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false) == content)
         {
