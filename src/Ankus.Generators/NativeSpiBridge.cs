@@ -253,9 +253,10 @@ internal static class NativeSpiBridge
                 case INT2OID: return Int16GetDatum(value->integral);
                 case INT4OID: return Int32GetDatum(value->integral);
                 case INT8OID: return Int64GetDatum(value->integral);
-                case OIDOID: case REGCLASSOID: return ObjectIdGetDatum(value->integral);
+                /* A 4-byte value read from a tuple widens as fetch_att reads it, as a signed int32, so a rebuilt
+                 * oid, regclass or xid has the bits PostgreSQL's own copy has. ObjectIdGetDatum zero-extends. */
+                case OIDOID: case REGCLASSOID: case XIDOID: return Int32GetDatum((int32) (uint32) value->integral);
                 case TIDOID: return ankus_write_item_pointer(value);
-                case XIDOID: return TransactionIdGetDatum(value->integral);
                 case DATEOID:
                 case TIMEOID:
                 case TIMETZOID:

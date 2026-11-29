@@ -428,7 +428,8 @@ public static class CompositeFunctions
             ordinal = error.GetType().Name;
         }
 
-        return $"{value.Count}:{value.Get<int>(0)}:{value[1] is null}:{value.Get<string>(2)}:{named}:{ordinal}";
+        // A dropped slot reads as null as a raw datum too, as pgrx's get_by_index returns None for it.
+        return $"{value.Count}:{value.Get<int>(0)}:{value[1] is null}:{value.Get<PgDatum>(1) is null}:{value.Get<string>(2)}:{named}:{ordinal}";
     }
 
     /// <summary>

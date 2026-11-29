@@ -41,8 +41,6 @@ Open ports, smallest first:
 
 | Upstream change | Required Ankus behavior |
 | --- | --- |
-| Migration guide, `220551c0`, `d447b540` | The from-pgrx guide states where 0.20 differs for Ankus users, including that 13 and 14 remain supported. |
-| 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` returns null for a dropped attribute; add the five missing backend proofs. |
 | Reporting below ERROR, `435d2c16`, `9ee9e685`, `3ad2902c` | Document that a report below ERROR can throw; prove domain and scratch-context handling in nested cases. |
 | Shared tests schema, `35add593` | Test-mode extensions share a harness-created `tests` schema. |
 | Extension version, `edf43ae0` | Generate the installed extension version as a compile-time constant. |
@@ -74,6 +72,8 @@ Ported:
 | Rethrow fields, `3bf6120d` | A rethrown `PgException` restores `message_id`, `context_domain` and `saved_errno`; a native log hook saw a null message id before the change (`RethrownErrorsKeepTheirReportIdentity`). |
 | Log levels, `b3a6c767` | `PgLogLevel.WarningClientOnly` and `FatalClientOnly` take the next values, so released values are unchanged; bridges ask whether a level is below ERROR or terminal, and majors without a level reject it (`ClientOnlyWarningsSkipTheServerLog`, `ClientOnlyFatalsEndTheSessionWithoutServerLog`, `ClientOnlyLevelsKeepTheirSeverity`). |
 | Scaffold Npgsql, `b507b2e7` | New test projects take Npgsql from `Ankus.Testing`, whose minimum stays at 10.0.3 so projects that pinned it keep building after `ankus upgrade` (the scaffold and upgrade integration tests). |
+| Migration guide, `220551c0`, `d447b540` | The from-pgrx guide's "Coming from pgrx 0.20" section states where 0.20 differs for Ankus users, including that 13 and 14 remain supported. |
+| 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` on a dropped attribute returns null (`DroppedAttributesRemainNullAndUnwritable`). Proofs: a packed composite read from a table (`StoredCompositesArriveWithAShortHeader`); array elements and SPI scalars with `fetch_att`'s bits for `int2`, `int4`, `"char"`, `oid`, `xid` and `float4` (`ArrayElementsWidenLikeScalarValues`), which found SPI rebuilding `oid`, `regclass` and `xid` cells zero-extended, now fixed; a SQL_ASCII `text[]` read as `string[]` failing 22021 (`SqlAsciiTextThatIsNotUtf8KeepsItsBytes`); `MERGE ... RETURNING` through SPI (`MergeReturningReturnsRowsThroughSpi`); and a wrong-typed argument rejected with 42804 by OID and 42883 by name (`WrongTypedArgumentsAreRejectedBeforeTheCall`). |
 | Active thread, `9847d780` | `PgBackendThread.IsActive` and `AssertActive()` match `assert_active_thread()`; Ankus has no build that drops its own checks, since they keep PostgreSQL errors from crossing managed frames (`OtherThreadsCannotReachTheBackend`). |
 | Interrupt check off-thread, `f6a1dacc` | `PgInterrupts.Check` rejects another thread before reading backend state (`OtherThreadsCannotReachTheBackend`). |
 | Typed constants, `d979b04e` | `PgTransactionId.Max` and `PgMultiXactId` with `Invalid`, `First` and `Max`; `PgOid.Invalid` is `InvalidRelFileNumber`. Each matches the headers of 15 through 19 (`TypedConstantsMatchTheHeaders`). |

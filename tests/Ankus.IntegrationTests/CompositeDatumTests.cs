@@ -619,7 +619,7 @@ public sealed class CompositeDatumTests(TestContext context)
             async (connection, transaction, token) =>
             {
                 await using var command = new NpgsqlCommand("SELECT tuple_values.tuple_dropped(ROW(17,'last')::tuple_values.dropped)", connection, transaction);
-                Assert.AreEqual("3:17:True:last:ArgumentException:InvalidOperationException", await command.ExecuteScalarAsync(token));
+                Assert.AreEqual("3:17:True:True:last:ArgumentException:InvalidOperationException", await command.ExecuteScalarAsync(token));
             }, context.CancellationToken);
 
     /// <summary>

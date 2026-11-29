@@ -545,6 +545,8 @@ public sealed class RelationWriterTests(TestContext context)
                 "SELECT datatype.writer_keeps_unconverted_text('t'::regclass::oid)", token));
             Assert.AreEqual("1|636166e9206c6f63616c|e9e9|e961|7b226b223a2022e9227d|7be92c6f6b7d|changed;" + Second,
                 await ScalarAsync<string>(connection, Bytes, token));
+            // The same bytes in a text[] read through SPI as string[] fail with 22021 too, as pgrx 0.20's audit checks.
+            Assert.AreEqual("22021|42", await ScalarAsync<string>(connection, "SELECT datatype.sql_ascii_array_as_strings()", token));
             Assert.AreEqual(connection.ProcessID, await ScalarAsync<int>(connection, "SELECT pg_catalog.pg_backend_pid()", token));
         }
         finally

@@ -385,6 +385,19 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   so a required extension's test objects and the extension's own land there;
   the cascade test checks that the schema belongs to neither and each function
   to its own extension.
+- pgrx 0.20's safety audit (`6e9ccefe`) is ported. `PgHeapTuple.Get<PgDatum>` on
+  a dropped attribute returns null, as pgrx returns `None`, and five cases its
+  audit tested now have Ankus proofs: a packed composite read from a table,
+  array elements and SPI scalars against `fetch_att`'s bits, a SQL_ASCII
+  `text[]` read as `string[]` (22021), `MERGE ... RETURNING` through SPI on 17
+  and later, and wrong-typed arguments rejected before the call (42804 by OID,
+  42883 by name). The bit comparison found a defect: a `PgDatum` read from an
+  SPI row rebuilt `oid`, `regclass` and `xid` cells zero-extended, as
+  `ObjectIdGetDatum` does, while PostgreSQL's copy of a 4-byte value is the
+  sign-extended one `fetch_att` reads. They now rebuild as `int32`, so a value
+  such as `4294967295::oid` has the same bits from a row and from an array.
+  The full integration suite passes on Linux x64 with 18.7 (5,657 tests, 27
+  skipped for platform or account requirements).
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
