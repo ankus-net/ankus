@@ -33,6 +33,7 @@ Assembly: `Ankus.Runtime.dll`
 - [PgAggregateContext](/api/ankus.pgaggregatecontext/)
 - [PgAggregateSortKey](/api/ankus.pgaggregatesortkey/)
 - [PgAggregateState&lt;T&gt;](/api/ankus.pgaggregatestate-1/)
+- [PgAlign](/api/ankus.pgalign/)
 - [PgAllocation](/api/ankus.pgallocation/)
 - [PgAnyArray](/api/ankus.pganyarray/)
 - [PgAnyElement](/api/ankus.pganyelement/)

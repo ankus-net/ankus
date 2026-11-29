@@ -559,6 +559,16 @@ PostgreSQL's recursive reporter can reset its error memory context and replaces
 non-ASCII bytes with `?` when sending nested diagnostics to the client. The hook
 can still copy the original text before that client conversion.
 
+### Alignment
+
+`PgAlign` has PostgreSQL's alignment macros from `c.h` for sizing structures
+PostgreSQL lays out, such as the usable space on a page. `TypeAlign` and
+`TypeAlignDown` round to any power-of-two alignment, and `ShortAlign`,
+`IntAlign`, `DoubleAlign`, `MaxAlign`, `MaxAlignDown` and `BufferAlign` round to
+the platform's `ALIGNOF_*` values, which `ShortAlignment` through
+`BufferAlignment` hold. An alignment that isn't a power of two throws, where the
+C macros would give a wrong result, and so does a rounding that overflows.
+
 ## Raw SQL values
 
 Use `PgDatum` with `[PgSqlType]` for a type without a built-in C# mapping:

@@ -41,6 +41,8 @@ PGDLLEXPORT Datum ankus_test_report_under_raising_context(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_report_under_raising_context);
 PGDLLEXPORT Datum ankus_test_top_memory_bytes(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_top_memory_bytes);
+PGDLLEXPORT Datum ankus_test_alignment(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_alignment);
 PGDLLEXPORT Datum ankus_test_error_identity_arm(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_error_identity_arm);
 PGDLLEXPORT Datum ankus_test_error_identity(PG_FUNCTION_ARGS);
@@ -452,4 +454,16 @@ ankus_test_top_memory_bytes(PG_FUNCTION_ARGS)
 {
     (void) fcinfo;
     PG_RETURN_INT64((int64) MemoryContextMemAllocated(TopMemoryContext, true));
+}
+
+/* Returns this server's alignment constants and its alignment macros applied to the given length. */
+Datum
+ankus_test_alignment(PG_FUNCTION_ARGS)
+{
+    int64 length = PG_GETARG_INT64(0);
+    PG_RETURN_TEXT_P(cstring_to_text(psprintf("%d|%d|%d|%d|%d|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu",
+        ALIGNOF_SHORT, ALIGNOF_INT, ALIGNOF_DOUBLE, MAXIMUM_ALIGNOF, ALIGNOF_BUFFER,
+        (size_t) TYPEALIGN(16, length), (size_t) TYPEALIGN_DOWN(16, length), (size_t) SHORTALIGN(length),
+        (size_t) INTALIGN(length), (size_t) DOUBLEALIGN(length), (size_t) MAXALIGN(length),
+        (size_t) MAXALIGN_DOWN(length), (size_t) BUFFERALIGN(length))));
 }
