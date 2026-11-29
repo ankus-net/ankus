@@ -115,6 +115,15 @@ internal static partial class NativeBindingHeaderCatalogCommand
                 NativeBindingRecordWorker.JsonOptions, cancellationToken);
         }
 
+        if (Environment.GetEnvironmentVariable("ANKUS_MACRO_DEBUG") is string debug)
+        {
+            await File.WriteAllLinesAsync(debug + ".flavor", flavorSpecific, cancellationToken);
+            if (expansions is not null)
+            {
+                File.Copy(expansions, debug + ".expansions.json", overwrite: true);
+            }
+        }
+
         NativeHeaderCatalogs catalogs = await NativeBindingHeaderCatalogWorker.InspectAsync(
             new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific, expansions), directory,
             cancellationToken);
