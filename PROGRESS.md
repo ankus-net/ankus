@@ -409,6 +409,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   typed callbacks, declaring `tree_walker_callback`,
   `planstate_tree_walker_callback` and `tree_mutator_callback` before 16, and a
   backend test walks a parse tree and mutates a constant with managed callbacks.
+- Before 0.2.34, main at `480797ef` passed PostgreSQL versions (46336939969),
+  Linux ARM64 (46336942937) and platform versions for macOS ARM64 and Windows
+  x64 on 13 through 19 (46336945863); .NET versions passed at `7acee1e6`
+  (46326619180), and later commits changed only tests. Those runs first caught
+  two test inputs: `'\377'::"char"` reads a backslash before PostgreSQL 15,
+  which added the `\ooo` form, and plain `char` is unsigned on Linux ARM64, so
+  a 0xFF `"char"` widens to 0xFF there. A consumer check in a fresh `ankus new`
+  solution against 18.7 read `4294967295::oid` as a `PgDatum` from an SPI row
+  and from an array: 0.2.33 from nuget.org gave `00000000ffffffff` and
+  `ffffffffffffffff`, and a local 0.2.34 pack gave the array's bits for both.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
