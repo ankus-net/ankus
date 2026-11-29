@@ -30,6 +30,12 @@ Each level has a named helper with literal-text and `PgDiagnostic` overloads:
 `Error`, `Fatal` and `Panic`. Use `PgLog.Write` when the severity is selected at
 runtime. The helpers retain the same filtering, SQLSTATE and diagnostic fields.
 
+A report below ERROR can still throw. PostgreSQL runs the error context callbacks
+of the code that called your function while it formats the message, and one of
+them, or a log hook, may raise an ERROR. Ankus catches it at the report and
+throws it as a `PgException`, so `finally` blocks run and the backend stays
+usable, as pgrx turns it into a panic.
+
 Nonterminal message emission temporarily holds PostgreSQL interrupts. Pending
 cancellation is processed at a later interrupt check, after the report finishes.
 Call `PgInterrupts.Check()` periodically in loops that only log messages. Native

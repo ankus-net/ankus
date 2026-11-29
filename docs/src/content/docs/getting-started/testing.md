@@ -201,6 +201,15 @@ identifier limit, even for long C# method names. An explicit `[PgSchema]` select
 the function schema; otherwise the fixture uses the installed extension schema,
 including a schema supplied by its control file.
 
+With `IncludeTests`, the fixture creates a `tests` schema before `CREATE
+EXTENSION ... CASCADE`, and it belongs to no extension, as pgrx's test framework
+does. A test build doesn't
+create `[PgSchema("tests")]` itself, so your extension and the extensions it
+requires can all put test objects there. Object names in it are shared:
+a second object with the same name, or a function with the same signature,
+fails to create unless its SQL replaces the first. A normal build still creates
+the schema.
+
 Normal `dotnet publish` excludes test functions. The fixture sets
 `AnkusIncludeTests` to match `IncludeTests` and rejects a conflicting
 `BuildProperties` value; `true` also defines the `ANKUS_TESTS` compilation

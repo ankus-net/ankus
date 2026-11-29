@@ -12,3 +12,17 @@ public static class Functions
     [PgFunction]
     public static int CascadeValue() => Spi.ExecuteScalar<int>("SELECT ankus_cascade_dependency()") + 1;
 }
+
+/// <summary>
+/// Puts a function in the tests schema that a required extension also installs into.
+/// </summary>
+[PgSchema("tests")]
+public static class SharedTests
+{
+    /// <summary>
+    /// Returns a value from the shared tests schema.
+    /// </summary>
+    /// <returns>Seven.</returns>
+    [PgFunction]
+    public static int CascadeProbe() => 7;
+}

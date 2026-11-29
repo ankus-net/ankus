@@ -65,6 +65,31 @@ public sealed partial class PgFunctionGeneratorTests
     }
 
     /// <summary>
+    /// In test mode an extension leaves the shared tests schema to the harness, which creates it outside extension
+    /// membership, while still qualifying its objects there; other schemas and normal builds keep creating theirs, as
+    /// pgrx 0.20.1's test-mode SQL does.
+    /// </summary>
+    /// <param name="enabled">The compiler-visible build switch.</param>
+    /// <param name="createsTests">Whether the installation script creates the tests schema.</param>
+    [TestMethod]
+    [DataRow("true", false)]
+    [DataRow("false", true)]
+    public void TestModeLeavesTheSharedTestsSchemaToTheHarness(string enabled, bool createsTests)
+    {
+        (Compilation compilation, ImmutableArray<Diagnostic> diagnostics) = Generate("""
+            [Ankus.PgSchema("tests")]
+            public static class Shared { [Ankus.PgFunction] public static int Probe() => 7; }
+            [Ankus.PgSchema("other")]
+            public static class Other { [Ankus.PgFunction] public static int Value() => 8; }
+            """, options: new BackendOptions(enabled));
+        Assert.IsEmpty(diagnostics);
+        string sql = InstallationBody(compilation);
+        Assert.AreEqual(createsTests, sql.Contains("CREATE SCHEMA IF NOT EXISTS \"tests\";", StringComparison.Ordinal), sql);
+        Assert.Contains("CREATE SCHEMA IF NOT EXISTS \"other\";", sql);
+        Assert.Contains("CREATE FUNCTION \"tests\".\"probe\"()", sql);
+    }
+
+    /// <summary>
     /// Discovery preserves exact metadata and stable SQL names without initializing backend-only author types.
     /// </summary>
     [TestMethod]

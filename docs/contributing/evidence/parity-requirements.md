@@ -45,6 +45,11 @@ Open ports, smallest first:
 | 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` returns null for a dropped attribute; add the five missing backend proofs. |
 | Reporting below ERROR, `435d2c16`, `9ee9e685`, `3ad2902c` | Document that a report below ERROR can throw; prove domain and scratch-context handling in nested cases. |
 | Shared tests schema, `35add593` | Test-mode extensions share a harness-created `tests` schema. |
+| Extension version, `edf43ae0` | Generate the installed extension version as a compile-time constant. |
+| Active thread, `9847d780` | Public assertion that the caller is on the backend thread. |
+| Raw node casts, `4c8a5e0d` | `IsA` and `TryCast` for raw node pointers. |
+| Typed constants, `d979b04e` | `PgTransactionId.Max`, MultiXact and RelFileNumber constants. |
+| Interrupt check off-thread, `f6a1dacc` | Backend proof that `PgInterrupts.Check` rejects another thread. |
 | Typed node tags, `fa05ec25`, `a3624710` | `Allocate<T>`, `IsA<T>` and typed list access from each node type's tag. |
 | Tree walkers, `a44517ac` | One typed signature for all walkers and mutators on 13–19. |
 | Alignment helpers, `8313b798` | Managed `TYPEALIGN` family and measured `ALIGNOF_*` constants. |
@@ -74,6 +79,8 @@ Ported:
 | Typed constants, `d979b04e` | `PgTransactionId.Max` and `PgMultiXactId` with `Invalid`, `First` and `Max`; `PgOid.Invalid` is `InvalidRelFileNumber`. Each matches the headers of 15 through 19 (`TypedConstantsMatchTheHeaders`). |
 | Raw node casts, `4c8a5e0d` | `PgNodes.DangerousIsA` and `DangerousTryCast<T>` for raw node pointers, with NULL as no match and the original address kept (`RawNodePointersCastByTag`). |
 | Extension version, `edf43ae0` | Generated `Ankus.Generated.PgExtensionInfo.Version` and `PackageVersion`; the version equals `pg_extension.extversion` (`GeneratedExtensionVersionMatchesTheInstalledOne`). |
+| Shared tests schema, `35add593` | The fixture creates `tests` outside extension membership before `CREATE EXTENSION ... CASCADE`, and test builds don't create `[PgSchema("tests")]` (`TestModeLeavesTheSharedTestsSchemaToTheHarness`, `FixtureInstallsRequiredExtensionsWithCascade`). |
+| Reporting below ERROR, `435d2c16`, `9ee9e685`, `3ad2902c` | A context callback's ERROR during a NOTICE reaches managed code as a catchable `PgException` (`ErrorsRaisedWhileReportingANoticeAreCaught`); a reported ERROR's domain is freed with it (`ReportedDomainsAreFreedWithTheirErrors`); no generated context is a child of `ErrorContext` (`NoGeneratedContextLivesUnderErrorContext`). The logging guide says a report below ERROR can throw. |
 
 Covered with existing evidence: `3e5bad35` (`GucRuntimeTests`), `454dd684`
 (`/std:c11` everywhere), `8131044c` (`PgInternalTests`), `4389a940`
