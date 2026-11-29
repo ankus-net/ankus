@@ -20,7 +20,10 @@ internal interface INativeSharedBlock<out TResult>
 /// <summary>
 /// Tracks one callback-owned lock acquisition without exposing a shared-memory address.
 /// </summary>
-internal sealed unsafe class NativeSharedMemoryLease(NativeBorrowScope scope, nint storage) : IDisposable
+/// <param name="scope">The callback scope that releases a forgotten lease.</param>
+/// <param name="storage">The registration handle, or a dynamic shared-memory lock's address.</param>
+/// <param name="operations">Zero for a registered lock, or 10 for a dynamic shared-memory lock's native operations.</param>
+internal sealed unsafe class NativeSharedMemoryLease(NativeBorrowScope scope, nint storage, int operations = 0) : IDisposable
 {
     private readonly int _process = Environment.ProcessId;
     private nint _token;
@@ -192,7 +195,7 @@ internal sealed unsafe class NativeSharedMemoryLease(NativeBorrowScope scope, ni
         NativeMemoryRequest request = new()
         {
             _operation = NativeMemoryOperation.SharedMemory,
-            _flags = mutable ? 7 : 6,
+            _flags = operations + (mutable ? 7 : 6),
             _context = storage,
             _other = _token,
             _length = length,
@@ -229,7 +232,7 @@ internal sealed unsafe class NativeSharedMemoryLease(NativeBorrowScope scope, ni
         NativeMemoryRequest request = new()
         {
             _operation = NativeMemoryOperation.SharedMemory,
-            _flags = 5,
+            _flags = operations + 5,
             _context = storage,
             _other = _token,
         };
@@ -249,7 +252,7 @@ internal sealed unsafe class NativeSharedMemoryLease(NativeBorrowScope scope, ni
         NativeMemoryRequest request = new()
         {
             _operation = NativeMemoryOperation.SharedMemory,
-            _flags = operation,
+            _flags = operations + operation,
             _context = storage,
             _other = _token,
             _data = data,

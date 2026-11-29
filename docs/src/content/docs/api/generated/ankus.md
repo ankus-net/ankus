@@ -73,6 +73,7 @@ Assembly: `Ankus.Runtime.dll`
 - [PgDdlCommand](/api/ankus.pgddlcommand/)
 - [PgDiagnostic](/api/ankus.pgdiagnostic/)
 - [PgDroppedObject](/api/ankus.pgdroppedobject/)
+- [PgDsmLwLockTranche](/api/ankus.pgdsmlwlocktranche/)
 - [PgEnumAttribute](/api/ankus.pgenumattribute/)
 - [PgEnumInfo](/api/ankus.pgenuminfo/)
 - [PgEnumLabelAttribute](/api/ankus.pgenumlabelattribute/)
@@ -258,6 +259,7 @@ Assembly: `Ankus.Runtime.dll`
 - [PgCustomScanPlanner](/api/ankus.pgcustomscanplanner/)
 - [PgCustomScanSortKey](/api/ankus.pgcustomscansortkey/)
 - [PgDate](/api/ankus.pgdate/)
+- [PgDsmLwLock&lt;T&gt;](/api/ankus.pgdsmlwlock-1/)
 - [PgExplainWriter](/api/ankus.pgexplainwriter/)
 - [PgFixedDequeEnumerator&lt;T&gt;](/api/ankus.pgfixeddequeenumerator-1/)
 - [PgFixedDeque&lt;T&gt;](/api/ankus.pgfixeddeque-1/)
@@ -296,6 +298,7 @@ Assembly: `Ankus.Runtime.dll`
 
 ## Delegates
 
+- [PgDsmLwLockSelector&lt;TShared, T&gt;](/api/ankus.pgdsmlwlockselector-2/)
 - [PgSharedArrayMutator&lt;THeader, TElement, TResult&gt;](/api/ankus.pgsharedarraymutator-3/)
 - [PgSharedArrayReader&lt;THeader, TElement, TResult&gt;](/api/ankus.pgsharedarrayreader-3/)
 - [PgSharedMutator&lt;T, TResult&gt;](/api/ankus.pgsharedmutator-2/)

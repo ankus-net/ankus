@@ -1,0 +1,3 @@
+comment = 'A parallel custom scan that claims rows under a lock in dynamic shared memory; requires shared_preload_libraries'
+relocatable = false
+superuser = false

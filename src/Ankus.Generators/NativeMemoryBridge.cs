@@ -1940,11 +1940,14 @@ internal static class NativeMemoryBridge
                 return 0;
             }
 
-            if (request->operation == ANKUS_MEMORY_SHARED && request->flags == 5)
+            if (request->operation == ANKUS_MEMORY_SHARED && (request->flags == 5 || request->flags == 15))
             {
                 /* Lease release never allocates or raises ERROR. It remains available
                  * during callback cleanup and preserves the balanced interrupt count. */
-                ankus_shared_release(request);
+                if (request->flags == 5)
+                    ankus_shared_release(request);
+                else
+                    ankus_dsm_release(request);
                 return 0;
             }
 
@@ -1977,7 +1980,8 @@ internal static class NativeMemoryBridge
             }
 
             if (request->operation == ANKUS_MEMORY_SHARED &&
-                (request->flags == 3 || request->flags == 4 || request->flags == 6 || request->flags == 7))
+                (request->flags == 3 || request->flags == 4 || request->flags == 6 || request->flags == 7 ||
+                    request->flags == 13 || request->flags == 14 || request->flags == 16 || request->flags == 17))
             {
                 return ankus_shared_value(request, result, error);
             }

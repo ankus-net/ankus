@@ -478,6 +478,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   its canonical bytes, a tsquery by PostgreSQL's comparison, which ignores
   labels and prefix flags. Backend tests compare every operation with SQL over
   sample matrices.
+- `PgDsmLwLock<T>` and `PgDsmLwLockTranche` port pgrx 0.20's locks for dynamic
+  shared memory (`77ed68ab`). The tranche is a named tranche requested at
+  shared preload, which gives one server-wide ID on every major without
+  PostgreSQL 19's `LWLockNewTrancheId` change. The lock lives in a parallel
+  custom scan's memory, is initialized in place in `InitializeShared`, and is
+  acquired through the scan's shared-memory handle, which checks that the
+  selected field lies inside the segment. Its leases share the registered
+  locks' accounting, so callback exit releases a forgotten guard and an abort
+  that released the lock is noticed. `Ankus.Examples.ParallelScanLwLock` ports
+  pgrx's `parallel_scan_lwlock` example with a parallel custom scan.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

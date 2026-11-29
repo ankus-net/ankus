@@ -80,6 +80,22 @@ internal static class NativeSharedMemoryBridge
             struct AnkusSharedStorage *next;
         } AnkusSharedStorage;
 
+        /* A PgDsmLwLock places PostgreSQL's LWLock at its start and the tranche it was initialized with at byte 56,
+         * before its value at byte 64. Its leases live here, apart from the registered storage. */
+        #define ANKUS_DSM_LOCK_SLOTS 64
+        #define ANKUS_DSM_TRANCHE_OFFSET 56
+        #define ANKUS_DSM_VALUE_OFFSET 64
+        StaticAssertDecl(sizeof(LWLock) <= ANKUS_DSM_TRANCHE_OFFSET, "Ankus dynamic shared-memory lock storage is too small for LWLock");
+
+        typedef struct AnkusDsmLease
+        {
+            LWLock *lock;
+            uint64 lease;
+            bool exclusive;
+        } AnkusDsmLease;
+
+        static AnkusDsmLease ankus_dsm_leases[ANKUS_DSM_LOCK_SLOTS];
+
         static AnkusSharedStorage *ankus_shared_storage;
         static AnkusSharedStorage *ankus_shared_last_storage;
         static uint64 ankus_shared_next_storage = 1;
@@ -463,6 +479,45 @@ internal static class NativeSharedMemoryBridge
             }
         }
 
+        static AnkusDsmLease *
+        ankus_dsm_find(intptr_t lock, uint64 lease)
+        {
+            for (int index = 0; index < ANKUS_DSM_LOCK_SLOTS; index++)
+            {
+                if (ankus_dsm_leases[index].lease != 0 && ankus_dsm_leases[index].lease == lease &&
+                    (intptr_t) ankus_dsm_leases[index].lock == lock)
+                {
+                    return &ankus_dsm_leases[index];
+                }
+            }
+
+            return NULL;
+        }
+
+        static void
+        ankus_dsm_release(AnkusMemoryRequest *request)
+        {
+            AnkusDsmLease *slot = ankus_dsm_find((intptr_t) request->context, (uint64) request->other);
+            if (slot == NULL)
+            {
+                return;
+            }
+
+            LWLock *lock = slot->lock;
+            slot->lease = 0;
+            slot->lock = NULL;
+            ankus_shared_held_count--;
+            if (LWLockHeldByMe(lock))
+            {
+                if (InterruptHoldoffCount == 0)
+                {
+                    HOLD_INTERRUPTS();
+                }
+
+                LWLockRelease(lock);
+            }
+        }
+
         static uint32
         ankus_shared_restore_interrupts(uint32 before, uint32 held_before)
         {
@@ -477,6 +532,16 @@ internal static class NativeSharedMemoryBridge
                 }
             }
 
+            for (int index = 0; index < ANKUS_DSM_LOCK_SLOTS; index++)
+            {
+                if (ankus_dsm_leases[index].lease != 0 && !LWLockHeldByMe(ankus_dsm_leases[index].lock))
+                {
+                    ankus_dsm_leases[index].lease = 0;
+                    ankus_dsm_leases[index].lock = NULL;
+                    ankus_shared_held_count--;
+                }
+            }
+
             uint64 adjusted = (uint64) before + ankus_shared_held_count;
             return adjusted < held_before ? 0 : (uint32) (adjusted - held_before);
         }
@@ -486,6 +551,45 @@ internal static class NativeSharedMemoryBridge
         {
             /* This validation must not allocate, ereport, process interrupts or enter
              * callbacks: another original shared reference can already be borrowed. */
+            if (request->flags >= 13)
+            {
+                /* A dynamic shared-memory lock's value follows its lock in the caller's checked layout. */
+                AnkusDsmLease *slot = ankus_dsm_find((intptr_t) request->context, (uint64) request->other);
+                if (slot == NULL || !LWLockHeldByMe(slot->lock))
+                {
+                    error->sqlstate = ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
+                    strlcpy(error->message, "the Ankus shared-memory lock guard is no longer held", sizeof(error->message));
+                    return 1;
+                }
+
+                if ((request->flags == 14 || request->flags == 17) && !slot->exclusive)
+                {
+                    error->sqlstate = ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
+                    strlcpy(error->message, "the Ankus shared-memory operation requires an exclusive lock guard", sizeof(error->message));
+                    return 1;
+                }
+
+                if ((request->flags == 13 || request->flags == 14) && request->data == 0)
+                {
+                    error->sqlstate = ERRCODE_DATATYPE_MISMATCH;
+                    strlcpy(error->message, "the Ankus shared-memory value copy has no buffer", sizeof(error->message));
+                    return 1;
+                }
+
+                result->data = (intptr_t) slot->lock + ANKUS_DSM_VALUE_OFFSET;
+                result->length = request->length;
+                if (request->flags == 13)
+                {
+                    memcpy((void *) request->data, (void *) result->data, request->length);
+                }
+                else if (request->flags == 14)
+                {
+                    memcpy((void *) result->data, (void *) request->data, request->length);
+                }
+
+                return 0;
+            }
+
             AnkusSharedStorage *entry = ankus_shared_find((uint64) request->context);
             if (entry == NULL || entry->kind != 0 || entry->header == NULL || entry->lock == NULL ||
                 entry->lease == 0 || entry->lease != (uint64) request->other || !LWLockHeldByMe(entry->lock))
@@ -533,6 +637,61 @@ internal static class NativeSharedMemoryBridge
                 return;
             }
 
+            if (request->flags == 11 || request->flags == 12 || request->flags == 18)
+            {
+                LWLock *lock = (LWLock *) request->context;
+                int32 tranche = (int32) request->other;
+                int32 *marker = (int32 *) ((char *) lock + ANKUS_DSM_TRANCHE_OFFSET);
+                if (lock == NULL || tranche <= 0 || tranche > PG_UINT16_MAX)
+                {
+                    ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid Ankus dynamic shared-memory lock")));
+                }
+
+                if (request->flags == 18)
+                {
+                    memset(lock, 0, ANKUS_DSM_TRANCHE_OFFSET);
+                    LWLockInitialize(lock, tranche);
+                    *marker = tranche;
+                    return;
+                }
+
+                if (*marker != tranche || lock->tranche != tranche)
+                {
+                    ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                        errmsg("the Ankus dynamic shared-memory lock was not initialized with this tranche")));
+                }
+
+                if (LWLockHeldByMe(lock))
+                {
+                    ereport(ERROR, (errcode(ERRCODE_OBJECT_IN_USE),
+                        errmsg("recursive acquisition of an Ankus dynamic shared-memory lock is not supported")));
+                }
+
+                AnkusDsmLease *slot = NULL;
+                for (int index = 0; index < ANKUS_DSM_LOCK_SLOTS && slot == NULL; index++)
+                {
+                    if (ankus_dsm_leases[index].lease == 0)
+                    {
+                        slot = &ankus_dsm_leases[index];
+                    }
+                }
+
+                if (slot == NULL || ankus_shared_next_lease == 0)
+                {
+                    ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many Ankus dynamic shared-memory locks are held")));
+                }
+
+                uint64 lease = ankus_shared_next_lease++;
+                bool exclusive = request->flags == 12;
+                ankus_shared_acquire_lock(lock, exclusive ? LW_EXCLUSIVE : LW_SHARED);
+                slot->lock = lock;
+                slot->exclusive = exclusive;
+                slot->lease = lease;
+                ankus_shared_held_count++;
+                result->value = (intptr_t) lease;
+                return;
+            }
+
             AnkusSharedStorage *entry = ankus_shared_find((uint64) request->context);
             if (entry == NULL || (entry->header == NULL && !IsUnderPostmaster))
             {
@@ -541,6 +700,13 @@ internal static class NativeSharedMemoryBridge
             }
 
             ankus_shared_attach(entry, false);
+            if (request->flags == 19)
+            {
+                /* A dynamic shared-memory lock tranche is the named tranche of a registered lock. */
+                result->value = entry->lock == NULL ? 0 : (intptr_t) entry->lock->tranche;
+                return;
+            }
+
             if (entry->kind != 0)
             {
                 ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH),
