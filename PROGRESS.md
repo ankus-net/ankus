@@ -334,6 +334,15 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   pgrx 0.20.1's copy of a caught ERROR keeps them (`3bf6120d`). A native log
   hook in `RethrownErrorsKeepTheirReportIdentity` saw a null message id on the
   rethrow before the change; `PgDiagnosticTests` pass on Linux x64 with 18.7.
+  The Windows platform-version run on main then passed for every major from 13
+  through 19.
+- `PgLogLevel` gains `WarningClientOnly` and `FatalClientOnly`, as pgrx 0.20.1
+  adds `WARNING_CLIENT_ONLY` and `FATAL_CLIENT_ONLY` (`b3a6c767`). They take the
+  next values, 13 and 14, so released values are unchanged; the native bridges
+  and managed checks now ask whether a level is below ERROR or terminal instead
+  of comparing its number. PostgreSQL 13 has no client-only warning and only 19
+  has the client-only fatal, so earlier majors reject them. `PgLogTests`, with
+  the new backend tests, pass on Linux x64 with 13.23, 18.7 and 19.0.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under

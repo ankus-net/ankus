@@ -87,6 +87,17 @@ Unwinds managed code, then terminates the backend connection at the native repor
 Fatal = 11
 ```
 
+<a id="member-2d33820e2d341e7b"></a>
+
+### FatalClientOnly
+
+Unwinds managed code, then terminates the backend connection as [Fatal](/api/ankus.pgloglevel/#member-b4b2cd8d058a9959) does, reporting to the client
+but never to the server log. PostgreSQL 19 and later; earlier majors reject it.
+
+```csharp
+FatalClientOnly = 14
+```
+
 <a id="member-6cf2212a5223baec"></a>
 
 ### Info
@@ -145,4 +156,15 @@ Reports unexpected events while allowing execution to continue.
 
 ```csharp
 Warning = 9
+```
+
+<a id="member-6268ac69bec52134"></a>
+
+### WarningClientOnly
+
+Reports a warning to the client as [Warning](/api/ankus.pgloglevel/#member-43d2059eeecd1fce) does, but never to the server log. PostgreSQL 14 and
+later; earlier majors reject it.
+
+```csharp
+WarningClientOnly = 13
 ```

@@ -106,7 +106,7 @@ internal static class GuardedBackend
         static int
         ankus_spi_execute_core(AnkusRequest *request, AnkusResult *result, AnkusError *error)
         {
-            if (request->operation == ANKUS_SPI_REPORT && request->log_level >= 11)
+            if (request->operation == ANKUS_SPI_REPORT && ANKUS_LOG_LEVEL_TERMINAL(request->log_level))
                 return ankus_recovery_terminal(request->log_level, request->diagnostic, error);
 
             bool abort_session = false;
@@ -119,7 +119,7 @@ internal static class GuardedBackend
                 /* A session owns an enclosing recovery subtransaction. Closing it
                  * must restore the caller's transaction depth before rethrow. */
                 bool close_session = request->operation == ANKUS_SPI_CLOSE_SESSION;
-                bool terminal_cleanup = error->report_level >= 12 && (error->flags & ANKUS_ERROR_UNRECOVERED) == 0 &&
+                bool terminal_cleanup = ANKUS_LOG_LEVEL_TERMINAL(error->report_level - 1) && (error->flags & ANKUS_ERROR_UNRECOVERED) == 0 &&
                     (request->operation == ANKUS_SPI_REPORT || request->operation == ANKUS_SPI_IS_LOG_ENABLED);
                 if (!close_session && !terminal_cleanup && (!release || request->session_id != 0))
                     return 1;
@@ -210,7 +210,7 @@ internal static class GuardedBackend
             /* Without a log hook, a report below ERROR runs only PostgreSQL's own formatting and
              * client-encoding conversion. Neither holds a resource when it fails, so the report
              * needs no subtransaction and its failure is still recovered. */
-            bool light_report = reporting && request->log_level >= 0 && request->log_level < 10 && emit_log_hook == NULL;
+            bool light_report = reporting && ANKUS_LOG_LEVEL_BELOW_ERROR(request->log_level) && emit_log_hook == NULL;
             volatile bool report_started = false;
             /* A function reads its arguments, operation 17, as PG_GETARG_DATUM does, with no subtransaction:
              * one per call makes a transaction that calls a function many times after creating many
@@ -263,7 +263,7 @@ internal static class GuardedBackend
                 caller_nest_level = ankus_session->caller_nest_level;
             }
 
-            if (reporting && request->log_level >= 0 && request->log_level < 10)
+            if (reporting && ANKUS_LOG_LEVEL_BELOW_ERROR(request->log_level))
             {
                 /* PostgreSQL's reporter and subtransaction DEBUG messages check
                  * interrupts. Hold them through the complete logging operation,

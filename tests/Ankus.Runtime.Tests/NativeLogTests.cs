@@ -523,12 +523,34 @@ public sealed partial class NativeLogTests
     }
 
     /// <summary>
+    /// The client-only levels follow Panic to keep released values, so severity comes from their meaning: a client-only
+    /// warning reports and continues, and a client-only fatal ends the session as FATAL does.
+    /// </summary>
+    /// <param name="level">The severity.</param>
+    /// <param name="error">Whether it is ERROR or above.</param>
+    /// <param name="terminal">Whether it ends the session or cluster.</param>
+    [TestMethod]
+    [DataRow(PgLogLevel.Warning, false, false)]
+    [DataRow(PgLogLevel.WarningClientOnly, false, false)]
+    [DataRow(PgLogLevel.Error, true, false)]
+    [DataRow(PgLogLevel.Fatal, true, true)]
+    [DataRow(PgLogLevel.FatalClientOnly, true, true)]
+    [DataRow(PgLogLevel.Panic, true, true)]
+    public void ClientOnlyLevelsKeepTheirSeverity(PgLogLevel level, bool error, bool terminal)
+    {
+        Assert.AreEqual(error, PgLog.IsErrorOrAbove(level));
+        Assert.AreEqual(terminal, PgLog.IsTerminal(level));
+        Assert.AreEqual(13, (int)PgLogLevel.WarningClientOnly);
+        Assert.AreEqual(14, (int)PgLogLevel.FatalClientOnly);
+    }
+
+    /// <summary>
     /// Values outside the public severity range are rejected before either native logging operation.
     /// </summary>
     /// <param name="level">The invalid reporting severity.</param>
     [TestMethod]
     [DataRow((PgLogLevel)(-1))]
-    [DataRow((PgLogLevel)13)]
+    [DataRow((PgLogLevel)15)]
     public void InvalidSeverityNeverReachesNativeLogging(PgLogLevel level)
     {
         using var fixture = new LogFixture();

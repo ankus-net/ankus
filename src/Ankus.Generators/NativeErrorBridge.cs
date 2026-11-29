@@ -39,6 +39,12 @@ internal static class NativeErrorBridge
             ANKUS_ERROR_INCOMPLETE = 32, ANKUS_ERROR_SHOW_FUNCTION = 64, ANKUS_ERROR_UNRECOVERED = 128
         };
 
+        /* Managed PgLogLevel values keep their released order: Warning is 9, Error 10, Fatal 11 and Panic 12, and
+         * WarningClientOnly (13) and FatalClientOnly (14) follow them. A report level is the log level plus one. */
+        #define ANKUS_LOG_LEVEL_VALID(level) ((level) >= 0 && (level) <= 14)
+        #define ANKUS_LOG_LEVEL_BELOW_ERROR(level) (((level) >= 0 && (level) < 10) || (level) == 13)
+        #define ANKUS_LOG_LEVEL_TERMINAL(level) ((level) == 11 || (level) == 12 || (level) == 14)
+
         typedef struct AnkusError
         {
             int sqlstate;
@@ -504,6 +510,12 @@ internal static class NativeErrorBridge
                 case 9: return WARNING;
                 case 11: return FATAL;
                 case 12: return PANIC;
+        #if PG_VERSION_NUM >= 140000
+                case 13: return WARNING_CLIENT_ONLY;
+        #endif
+        #if PG_VERSION_NUM >= 190000
+                case 14: return FATAL_CLIENT_ONLY;
+        #endif
                 default: return ERROR;
             }
         }
@@ -644,7 +656,7 @@ internal static class NativeErrorBridge
 
             if (ankus_recovery_failed(error))
             {
-                if (error->report_level < 12 || (error->flags & ANKUS_ERROR_UNRECOVERED) != 0)
+                if (!ANKUS_LOG_LEVEL_TERMINAL(error->report_level - 1) || (error->flags & ANKUS_ERROR_UNRECOVERED) != 0)
                     return 1;
                 memset(error, 0, sizeof(*error));
             }
@@ -656,7 +668,7 @@ internal static class NativeErrorBridge
             uint32 shared_held_before = ankus_shared_held_count;
             uint32 cancel_holdoff = QueryCancelHoldoffCount;
             volatile int status = 0;
-            if (operation == 1 && level >= 0 && level < 10)
+            if (operation == 1 && ANKUS_LOG_LEVEL_BELOW_ERROR(level))
             {
                 HOLD_INTERRUPTS();
             }
@@ -668,13 +680,13 @@ internal static class NativeErrorBridge
             {
                 ANKUS_PG_TRY_INNER();
                 {
-                    if ((operation != 0 && operation != 1) || level < 0 || level > 12 || enabled == NULL)
+                    if ((operation != 0 && operation != 1) || !ANKUS_LOG_LEVEL_VALID(level) || enabled == NULL)
                     {
                         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("Invalid initializer logging request")));
                     }
 
-                    if (operation == 1 && (level >= 10 || report == NULL))
+                    if (operation == 1 && (!ANKUS_LOG_LEVEL_BELOW_ERROR(level) || report == NULL))
                     {
                         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("Terminal initializer messages must unwind managed code before reporting")));

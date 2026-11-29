@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Ankus.CompilerServices;
@@ -56,7 +57,7 @@ public static partial class PgLog
     /// <param name="diagnostic">The message and optional diagnostic fields.</param>
     public static void Write(PgLogLevel level, PgDiagnostic diagnostic)
     {
-        if (level >= PgLogLevel.Error)
+        if (IsErrorOrAbove(level))
         {
             throw CreateTerminal(level, diagnostic);
         }
@@ -93,21 +94,49 @@ public static partial class PgLog
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
         ValidateLevel(level);
-        NativeLog.CheckAccess(terminal: level >= PgLogLevel.Error);
+        NativeLog.CheckAccess(terminal: IsErrorOrAbove(level));
         if (diagnostic.SqlState is string state &&
             (state.Length != 5 || state.Any(static value => value is not (>= '0' and <= '9' or >= 'A' and <= 'Z')) ||
-            (level >= PgLogLevel.Error && state == "00000")))
+            (IsErrorOrAbove(level) && state == "00000")))
         {
             throw new ArgumentException("SQLSTATE must contain five uppercase ASCII letters or digits; errors cannot use 00000.",
                 nameof(diagnostic));
         }
     }
 
+    /// <summary>
+    /// Reports whether a severity ends the statement or the session, which <see cref="PgLogLevel.WarningClientOnly"/>
+    /// doesn't although it follows <see cref="PgLogLevel.Panic"/>.
+    /// </summary>
+    /// <param name="level">A validated severity.</param>
+    /// <returns>Whether the level is ERROR or above.</returns>
+    internal static bool IsErrorOrAbove(PgLogLevel level) => level is >= PgLogLevel.Error and not PgLogLevel.WarningClientOnly;
+
+    /// <summary>
+    /// Reports whether a severity ends the session or the cluster.
+    /// </summary>
+    /// <param name="level">A validated severity.</param>
+    /// <returns>Whether the level is FATAL, FATAL_CLIENT_ONLY or PANIC.</returns>
+    internal static bool IsTerminal(PgLogLevel level) => level is PgLogLevel.Fatal or PgLogLevel.FatalClientOnly or PgLogLevel.Panic;
+
     private static void ValidateLevel(PgLogLevel level)
     {
-        if (level is < PgLogLevel.Debug5 or > PgLogLevel.Panic)
+        if (level is < PgLogLevel.Debug5 or > PgLogLevel.FatalClientOnly)
         {
             throw new ArgumentOutOfRangeException(nameof(level));
+        }
+
+        // A server without the level would report it as another, so it is rejected instead.
+        int required = level switch
+        {
+            PgLogLevel.WarningClientOnly => 14,
+            PgLogLevel.FatalClientOnly => 19,
+            _ => 0,
+        };
+        if (required != 0 && NativeBackend.GetPostgresMajor() < required)
+        {
+            throw new ArgumentOutOfRangeException(nameof(level), level,
+                string.Create(CultureInfo.InvariantCulture, $"{level} requires PostgreSQL {required} or later."));
         }
     }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using Ankus.Testing;
 using Npgsql;
 
@@ -49,6 +50,80 @@ public sealed partial class PgLogTests
                 Assert.Contains(severity + ":  " + marker, PostgresFixture.Cluster.ReadServerLog());
                 Assert.AreEqual(backend, connection.ProcessID);
             }, context.CancellationToken);
+
+    /// <summary>
+    /// <c>WarningClientOnly</c> reaches the client as a WARNING and never the server log, as pgrx 0.20.1's
+    /// <c>WARNING_CLIENT_ONLY</c> does; PostgreSQL 13, which lacks the level, rejects it instead of reporting another.
+    /// </summary>
+    [TestMethod]
+    public async Task ClientOnlyWarningsSkipTheServerLog()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        var notices = new List<PostgresNotice>();
+        connection.Notice += (_, args) => notices.Add(args.Notice);
+        string marker = "client only warning " + Guid.NewGuid().ToString("N");
+        // The server log would record an ordinary WARNING at any setting down to debug5.
+        await using var command = new NpgsqlCommand("SET log_min_messages = debug5", connection);
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = "SELECT datatype.log_message(13, $1)";
+        command.Parameters.AddWithValue(marker);
+        if (PostgresFixture.Cluster.Installation.Version.Major < 14)
+        {
+            PostgresException rejected = await Assert.ThrowsExactlyAsync<PostgresException>(() => command.ExecuteScalarAsync(token));
+            Assert.Contains("WarningClientOnly requires PostgreSQL 14 or later.", rejected.MessageText);
+            Assert.IsEmpty(notices);
+            return;
+        }
+
+        Assert.AreEqual(42, await command.ExecuteScalarAsync(token));
+        PostgresNotice notice = Assert.ContainsSingle(notices.Where(notice => notice.MessageText == marker));
+        Assert.AreEqual("WARNING", notice.InvariantSeverity);
+        Assert.AreEqual("01000", notice.SqlState);
+        Assert.DoesNotContain(marker, PostgresFixture.Cluster.ReadServerLog());
+    }
+
+    /// <summary>
+    /// <c>FatalClientOnly</c> unwinds managed code and ends the session with a FATAL that only the client sees, on
+    /// PostgreSQL 19, the first major with <c>FATAL_CLIENT_ONLY</c>; earlier majors reject it with an ordinary error.
+    /// </summary>
+    [TestMethod]
+    public async Task ClientOnlyFatalsEndTheSessionWithoutServerLog()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        string marker = "client only fatal " + Guid.NewGuid().ToString("N");
+        await using var command = new NpgsqlCommand("SELECT datatype.log_message(14, $1)", connection);
+        command.Parameters.AddWithValue(marker);
+        if (PostgresFixture.Cluster.Installation.Version.Major < 19)
+        {
+            PostgresException error = await Assert.ThrowsExactlyAsync<PostgresException>(() => command.ExecuteScalarAsync(token));
+            Assert.AreEqual("ERROR", error.InvariantSeverity);
+            Assert.Contains("FatalClientOnly requires PostgreSQL 19 or later.", error.MessageText);
+            command.CommandText = "SELECT 42";
+            command.Parameters.Clear();
+            Assert.AreEqual(42, await command.ExecuteScalarAsync(token));
+            return;
+        }
+
+        NpgsqlException failure = await Assert.ThrowsAsync<NpgsqlException>(() => command.ExecuteScalarAsync(token));
+        if (failure is PostgresException fatal)
+        {
+            Assert.AreEqual("FATAL", fatal.InvariantSeverity);
+            Assert.AreEqual(marker, fatal.MessageText);
+        }
+        else
+        {
+            // PostgreSQL has already flushed FATAL, but Windows can reset the closing socket before it is read.
+            Assert.IsTrue(OperatingSystem.IsWindows());
+            IOException transport = Assert.IsInstanceOfType<IOException>(failure.InnerException);
+            SocketException socket = Assert.IsInstanceOfType<SocketException>(transport.InnerException);
+            Assert.AreEqual(SocketError.ConnectionReset, socket.SocketErrorCode);
+        }
+
+        Assert.AreEqual(System.Data.ConnectionState.Closed, connection.State);
+        Assert.DoesNotContain(marker, PostgresFixture.Cluster.ReadServerLog());
+    }
 
     /// <summary>
     /// Catchable helper errors preserve default and optional fields, while unhandled errors unwind through the native boundary.

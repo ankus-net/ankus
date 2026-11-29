@@ -390,11 +390,12 @@ internal static class NativeMemoryBridge
         static void
         ankus_report_completion_cleanup(AnkusError *error)
         {
-            if (error->report_level >= 12)
+            if (ANKUS_LOG_LEVEL_TERMINAL(error->report_level - 1))
             {
                 /* FATAL runs AbortTransaction during process exit. A durable commit
                  * or prepare can no longer be aborted, so PostgreSQL requires PANIC. */
-                volatile int level = error->report_level == 12 && !ankus_memory_completion_after_commit() ? FATAL : PANIC;
+                volatile int level = error->report_level != 13 && !ankus_memory_completion_after_commit() ?
+                    ankus_log_level(error->report_level - 1) : PANIC;
                 uint32 interrupt_holdoff = InterruptHoldoffCount;
                 HOLD_INTERRUPTS();
                 PG_TRY();

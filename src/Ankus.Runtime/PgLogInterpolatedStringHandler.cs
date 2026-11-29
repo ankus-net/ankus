@@ -26,7 +26,7 @@ public ref struct PgLogInterpolatedStringHandler
     /// <param name="isEnabled">Receives whether the compiler should evaluate and append the interpolated expressions.</param>
     public PgLogInterpolatedStringHandler(int literalLength, int formattedCount, PgLogLevel level, out bool isEnabled)
     {
-        isEnabled = level >= PgLogLevel.Error || PgLog.IsEnabled(level);
+        isEnabled = PgLog.IsErrorOrAbove(level) || PgLog.IsEnabled(level);
         IsEnabled = isEnabled;
         _builder = isEnabled ? new DefaultInterpolatedStringHandler(literalLength, formattedCount) : default;
     }

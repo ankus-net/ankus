@@ -123,7 +123,7 @@ internal static class NativeRecoveryBridge
             {
                 /* An explicit subtransaction may roll back ERROR, but must not
                  * turn a terminal report into a catchable ordinary error. */
-                if (frame->failure.report_level >= 12)
+                if (ANKUS_LOG_LEVEL_TERMINAL(frame->failure.report_level - 1))
                     ankus_recovery_store(frame->previous, &frame->failure);
 
                 ankus_release_error(error);
@@ -160,7 +160,7 @@ internal static class NativeRecoveryBridge
         static int
         ankus_recovery_terminal(int level, AnkusError *report, AnkusError *error)
         {
-            if (ankus_recovery_frame == NULL || report == NULL || level < 11 || level > 12)
+            if (ankus_recovery_frame == NULL || report == NULL || !ANKUS_LOG_LEVEL_TERMINAL(level))
             {
                 memset(error, 0, sizeof(*error));
                 error->sqlstate = ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;

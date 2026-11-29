@@ -22,6 +22,8 @@ phase restrictions and the failure policy for an unhandled `Error`.
 `Debug5` through `Debug1` provide decreasing detail. `Log` reports operational
 messages, and `ServerOnly` keeps them out of the client connection. `Info` always
 reaches clients. `Notice` and `Warning` report events without stopping execution.
+`WarningClientOnly` sends a warning to the client and never to the server log;
+PostgreSQL 13 has no such level, so there it throws `ArgumentOutOfRangeException`.
 
 Each level has a named helper with literal-text and `PgDiagnostic` overloads:
 `PgLog.Debug5` through `Debug1`, `Log`, `ServerOnly`, `Info`, `Notice`, `Warning`,
@@ -205,7 +207,9 @@ critical section early, then call `Check()` to process the interrupt.
 `Fatal` and `Panic` also unwind managed code before reporting at the native
 boundary. Their severity and diagnostics remain pending even if a
 `catch (Exception)` block swallows the managed exception or a subtransaction
-rolls back. `Fatal` ends the backend connection.
+rolls back. `Fatal` ends the backend connection. `FatalClientOnly` does the same
+but reports only to the client; it needs PostgreSQL 19, and earlier majors throw
+`ArgumentOutOfRangeException` for it.
 `Panic` aborts the backend and causes PostgreSQL to terminate peer backends and
 perform crash recovery.
 
