@@ -349,6 +349,15 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   from `Ankus.Testing`, as pgrx's scaffold takes its client from the test
   framework (`b507b2e7`), and `Ankus.Testing` keeps 10.0.3 as its minimum, so
   projects created earlier, which pin it, still build after `ankus upgrade`.
+- Before 0.2.33, main at `529190ed` passed PostgreSQL versions (46239231288),
+  Linux ARM64 (46239233623), .NET versions (46241338916) and platform versions
+  for macOS ARM64 and Windows x64 on 13 through 19 (46246682021). A consumer
+  check in a fresh `ankus new` solution against 18.7 compared 0.2.32 from
+  nuget.org with a local 0.2.33 pack: `ankus regress a_one b_two` exited 1
+  with "Unrecognized command or argument 'b_two'" on 0.2.32 and ran both in
+  command-line order on 0.2.33; after `ankus upgrade`, the project's tests
+  passed with its own Npgsql 10.0.3 pin; and a new 0.2.33 project with no
+  Npgsql reference resolved 10.0.3 through `Ankus.Testing` and passed its tests.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
