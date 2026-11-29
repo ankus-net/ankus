@@ -256,7 +256,6 @@ internal static partial class NativeBindingHeaderTransitions
         new("dsa_create", 17, 19, "dsa_area *", "int tranche_id"),
         new("dsa_create_in_place", 17, 19, "dsa_area *", "void *place, size_t size, int tranche_id, dsm_segment *segment"),
         new("dshash_find_or_insert", 19, 19, "void *", "dshash_table *hash_table, const void *key, bool *found"),
-        new("expression_tree_mutator", 16, 19, "Node *", "Node *node, Node *(*mutator) (), void *context"),
         new("fastgetattr", 13, 14, "Datum", "HeapTuple tup, int attnum, TupleDesc tupleDesc, bool *isnull"),
         new("fetch_att", 13, 15, "Datum", "const void *T, bool attbyval, int attlen"),
         new("geqo_randint", 13, 14, "int", "PlannerInfo *root, int upper, int lower"),
@@ -266,9 +265,6 @@ internal static partial class NativeBindingHeaderTransitions
         new("list_make_ptr_cell", 13, 18, "ListCell", "void *v"),
         new("list_make_xid_cell", 16, 18, "ListCell", "TransactionId v"),
         new("newNode", 13, 16, "Node *", "size_t size, NodeTag tag"),
-        new("query_or_expression_tree_mutator", 16, 19, "Node *", "Node *node, Node *(*mutator) (), void *context, int flags"),
-        new("query_tree_mutator", 16, 19, "Query *", "Query *query, Node *(*mutator) (), void *context, int flags"),
-        new("range_table_mutator", 16, 19, "List *", "List *rtable, Node *(*mutator) (), void *context, int flags"),
         new("store_att_byval", 13, 15, "void", "void *T, Datum newdatum, int attlen"),
     ];
 

@@ -14,8 +14,8 @@ public sealed class NativeBindingHeaderTransitionsTests
     {
         Dictionary<int, NativeBindingRawCatalog> inventories = Enumerable.Range(13, 7)
             .ToDictionary(static major => major, static major => NativeBindingResources.ReadRawCatalog(major));
-        Assert.HasCount(254, NativeBindingHeaderTransitions.All);
-        Assert.HasCount(252, NativeBindingHeaderTransitions.All.Select(static transition => transition.Name).Distinct(StringComparer.Ordinal));
+        Assert.HasCount(250, NativeBindingHeaderTransitions.All);
+        Assert.HasCount(248, NativeBindingHeaderTransitions.All.Select(static transition => transition.Name).Distinct(StringComparer.Ordinal));
         foreach (NativeBindingHeaderTransition transition in NativeBindingHeaderTransitions.All)
         {
             Assert.IsGreaterThanOrEqualTo(13, transition.First, transition.Name);
@@ -74,6 +74,34 @@ public sealed class NativeBindingHeaderTransitionsTests
     }
 
     /// <summary>
+    /// The tree walkers and mutators take PostgreSQL 16's typed callbacks on every major, as pgrx 0.20.1 gives them one
+    /// signature: before 16 Ankus declares the callback types and wraps the functions, and from 16 it wraps the macros.
+    /// </summary>
+    /// <param name="major">The PostgreSQL major.</param>
+    [TestMethod]
+    [DataRow(13)]
+    [DataRow(15)]
+    [DataRow(16)]
+    [DataRow(19)]
+    public void TreeWalkersAndMutatorsTakeTypedCallbacksOnEveryMajor(int major)
+    {
+        string[] names = ["expression_tree_walker", "raw_expression_tree_walker", "query_tree_walker", "range_table_walker",
+            "range_table_entry_walker", "query_or_expression_tree_walker", "planstate_tree_walker", "expression_tree_mutator",
+            "query_tree_mutator", "range_table_mutator", "query_or_expression_tree_mutator"];
+        IReadOnlyList<NativeBindingHeaderHelper> helpers = NativeBindingHeaderHelpers.Read(major);
+        foreach (string name in names)
+        {
+            NativeBindingHeaderHelper helper = helpers.Single(value => value.Name == name);
+            Assert.AreEqual("ankus_header_" + name, helper.NativeName);
+            Assert.Contains(name.EndsWith("mutator", StringComparison.Ordinal) ? "tree_mutator_callback mutator" : "_walker_callback walker", helper.Source!);
+            Assert.DoesNotContain(value => value.Name == name, NativeBindingHeaderTransitions.Read(major));
+        }
+
+        Assert.AreEqual(major < 16, NativeBindingHeaderHelpers.Source(major).Contains(
+            "typedef Node *(*tree_mutator_callback) (Node *node, void *context);", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Wrapper bodies pass each parameter to the macro in order, including function pointers, and omit the result of void helpers.
     /// </summary>
     [TestMethod]
@@ -82,7 +110,6 @@ public sealed class NativeBindingHeaderTransitionsTests
         Assert.AreEqual("return TupleDescAttr(tupdesc, i);", Body("TupleDescAttr", 17));
         Assert.AreEqual("return fetch_att(T, attbyval, attlen);", Body("fetch_att", 15));
         Assert.AreEqual("store_att_byval(T, newdatum, attlen);", Body("store_att_byval", 15));
-        Assert.AreEqual("return expression_tree_mutator(node, mutator, context);", Body("expression_tree_mutator", 16));
         Assert.AreEqual("WalSndWakeupProcessRequests();", Body("WalSndWakeupProcessRequests", 15));
         Assert.AreEqual("bool result; HeapKeyTest(tuple, tupdesc, nkeys, keys, result); return result;", Body("HeapKeyTest", 13));
         Assert.AreEqual("PageXLogRecPtrSet(*ptr, lsn);", Body("PageXLogRecPtrSet", 18));

@@ -39,7 +39,8 @@ internal static partial class NativeBindingHeaderRules
 
     [GeneratedRegex(@"\A(?:pg_re_throw|err(?:start|code|msg|detail|context_msg|hint|finish)|heap_getattr|BufferIsLocal|" +
         @"GetMemoryChunkContext|GETSTRUCT|MAXALIGN|MemoryContextIsValid|MemoryContextSwitchTo|TYPEALIGN|TransactionIdIsNormal|" +
-        @"expression_tree_walker|get_pg_major_minor_version_string|get_pg_major_version_num|get_pg_major_version_string|" +
+        @"expression_tree_walker|expression_tree_mutator|query_tree_mutator|range_table_mutator|query_or_expression_tree_mutator|" +
+        @"get_pg_major_minor_version_string|get_pg_major_version_num|get_pg_major_version_string|" +
         @"get_pg_version_string|heap_tuple_get_struct|planstate_tree_walker|query_or_expression_tree_walker|query_tree_walker|" +
         @"range_table_entry_walker|range_table_walker|raw_expression_tree_walker|type_is_array|varsize_any|" +
         @"PageValidateSpecialPointer|PageIsValid|IsQueryIdEnabled|am_tablesync_worker|am_sequencesync_worker|" +
