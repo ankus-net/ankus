@@ -303,7 +303,7 @@ public static class PgLogFunctions
                     PgLog.Write((PgLogLevel)(-1), "bad");
                     break;
                 case 1:
-                    PgLog.IsEnabled((PgLogLevel)13);
+                    PgLog.IsEnabled((PgLogLevel)15);
                     break;
                 case 2:
                     PgLog.Write(PgLogLevel.Warning, new PgDiagnostic("bad") { SqlState = "bad" });

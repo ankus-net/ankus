@@ -57,4 +57,14 @@ public enum PgLogLevel
     /// Unwinds managed code, then aborts the backend and triggers PostgreSQL cluster crash recovery.
     /// </summary>
     Panic,
+    /// <summary>
+    /// Reports a warning to the client as <see cref="Warning"/> does, but never to the server log. PostgreSQL 14 and
+    /// later; earlier majors reject it.
+    /// </summary>
+    WarningClientOnly,
+    /// <summary>
+    /// Unwinds managed code, then terminates the backend connection as <see cref="Fatal"/> does, reporting to the client
+    /// but never to the server log. PostgreSQL 19 and later; earlier majors reject it.
+    /// </summary>
+    FatalClientOnly,
 }

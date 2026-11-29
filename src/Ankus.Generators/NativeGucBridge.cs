@@ -1260,7 +1260,7 @@ internal static class NativeGucBridge
 
             if (ankus_recovery_failed(error))
             {
-                if (error->report_level < 12 || (error->flags & ANKUS_ERROR_UNRECOVERED) != 0)
+                if (!ANKUS_LOG_LEVEL_TERMINAL(error->report_level - 1) || (error->flags & ANKUS_ERROR_UNRECOVERED) != 0)
                     return 1;
                 memset(error, 0, sizeof(*error));
             }
@@ -1272,7 +1272,7 @@ internal static class NativeGucBridge
             uint32 cancel_holdoff = QueryCancelHoldoffCount;
             volatile int status = 0;
             volatile bool flushed = false;
-            if (operation == 1 && level >= 0 && level < 10)
+            if (operation == 1 && ANKUS_LOG_LEVEL_BELOW_ERROR(level))
             {
                 HOLD_INTERRUPTS();
             }
@@ -1282,9 +1282,9 @@ internal static class NativeGucBridge
             {
                 ANKUS_PG_TRY_INNER();
                 {
-                    if ((operation != 0 && operation != 1) || level < 0 || level > 12 || enabled == NULL)
+                    if ((operation != 0 && operation != 1) || !ANKUS_LOG_LEVEL_VALID(level) || enabled == NULL)
                         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("Invalid configuration logging request")));
-                    if (operation == 1 && (level >= 10 || report == NULL))
+                    if (operation == 1 && (!ANKUS_LOG_LEVEL_BELOW_ERROR(level) || report == NULL))
                         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("Terminal configuration messages must unwind managed code before reporting")));
                     *enabled = ankus_log_enabled(ankus_log_level(level), error) ? 1 : 0;
                     status = error->sqlstate != 0;

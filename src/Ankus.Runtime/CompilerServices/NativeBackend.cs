@@ -896,7 +896,7 @@ public static unsafe partial class NativeBackend
     {
         // Terminal transport only copies owned diagnostics into the native frame.
         // It must remain available so held locks can unwind before PostgreSQL reports the failure.
-        bool terminal = request->_operation == SpiOperation.Report && request->_logLevel >= PgLogLevel.Fatal;
+        bool terminal = request->_operation == SpiOperation.Report && PgLog.IsTerminal(request->_logLevel);
         if (!terminal)
         {
             NativeBorrowScope.CheckBackendAccess();
