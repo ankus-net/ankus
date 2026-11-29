@@ -29,7 +29,8 @@ public static class SafetyAuditFunctions
         return string.Join(",",
             SameBits("SELECT ARRAY[-1]::int2[]", "SELECT (-1)::int2"),
             SameBits("SELECT ARRAY[-1]::int4[]", "SELECT (-1)::int4"),
-            SameBits(@"SELECT ARRAY['\377']::""char""[]", @"SELECT '\377'::""char"""),
+            // PostgreSQL 15 added the \ooo input form for "char"; the integer cast makes the 0xFF byte on every major.
+            SameBits(@"SELECT ARRAY[(-1)::""char""]", @"SELECT (-1)::""char"""),
             SameBits("SELECT ARRAY[4294967295]::oid[]", "SELECT 4294967295::oid"),
             SameBits("SELECT ARRAY['4294967295'::xid]", "SELECT '4294967295'::xid"),
             SameBits("SELECT ARRAY[-1.5]::float4[]", "SELECT (-1.5)::float4"));
