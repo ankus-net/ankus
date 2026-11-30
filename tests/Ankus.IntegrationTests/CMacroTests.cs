@@ -11,12 +11,14 @@ public sealed class CMacroTests(TestContext context)
 {
     /// <summary>
     /// Scalar macros follow their C definitions: BUFFERALIGN rounds to 32 bytes, ACL_GRANT_OPTION_FOR shifts into the
-    /// upper half and ACL_OPTION_TO_PRIVS shifts back, PGLZ_MAX_OUTPUT adds four bytes, Min picks the overload of its
-    /// operands, and TransactionIdAdvance wraps past the special transaction IDs to 3.
+    /// upper half of the selected version's AclMode, 32 bits on PostgreSQL 15 and 64 bits later, and ACL_OPTION_TO_PRIVS
+    /// shifts back, PGLZ_MAX_OUTPUT adds four bytes, Min picks the overload of its operands, and TransactionIdAdvance
+    /// wraps past the special transaction IDs to 3.
     /// </summary>
     [TestMethod]
     public Task ScalarMacrosFollowTheirDefinitions()
-        => CheckAsync("SELECT datatype.scalar_macros()", "64|4294967296|1|1028|3|-1|3");
+        => CheckAsync("SELECT datatype.scalar_macros()",
+            $"64|{(PostgresFixture.Cluster.Installation.Version.Major == 15 ? 65536 : 4294967296)}|1|1028|3|-1|3");
 
     /// <summary>
     /// makeNode allocates a zeroed node with its type's tag, IsA tests it by type, castNode returns it unchanged,

@@ -284,16 +284,18 @@ internal sealed class NativeBindingMacroShapes
         if (offsets.Count > 0)
         {
             var text = new List<string>();
-            for (int position = 0; position < body.Length; position++)
+            int position = 0;
+            while (position < body.Length)
             {
                 if (offsets.FirstOrDefault(offset => offset.Start == position) is { End: > 0 } offset)
                 {
                     text.Add(NativeBindingMacroExpansions.Offset + offset.Formal.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    position = offset.End;
-                    continue;
+                    position = offset.End + 1;
                 }
-
-                text.Add(body[position]);
+                else
+                {
+                    text.Add(body[position++]);
+                }
             }
 
             expansionText = string.Join(' ', text);
