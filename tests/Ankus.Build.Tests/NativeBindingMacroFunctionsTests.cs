@@ -105,9 +105,9 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
     [TestMethod]
     public void DeclarePlacesTheName()
     {
-        Assert.AreEqual("int value", NativeBindingMacroFunctions.Declare("int", "value"));
-        Assert.AreEqual("char *value", NativeBindingMacroFunctions.Declare("char *", "value"));
-        Assert.AreEqual("void (*callback)(int)", NativeBindingMacroFunctions.Declare("void (*)(int)", "callback"));
+        Assert.AreEqual("int value", NativeMacroDiagnostics.Declare("int", "value"));
+        Assert.AreEqual("char *value", NativeMacroDiagnostics.Declare("char *", "value"));
+        Assert.AreEqual("void (*callback)(int)", NativeMacroDiagnostics.Declare("void (*)(int)", "callback"));
     }
 
     /// <summary>
