@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Ankus.PgConfig;
 using Ankus.Testing;
 using Npgsql;
@@ -215,9 +216,9 @@ public sealed partial class ToolCommandTests
             await using var message = new NpgsqlCommand($"DO $test$ BEGIN RAISE LOG '{marker}'; END $test$", connection);
             await message.ExecuteNonQueryAsync(token);
             DateTime deadline = DateTime.UtcNow.AddSeconds(30);
-            while (!(await ReadCollectorLogAsync(cluster.DataDirectory, token)).Contains(marker, StringComparison.Ordinal))
+            while (!(await ReadCollectorLogsAsync(cluster.DataDirectory, token)).Contains(marker, StringComparison.Ordinal))
             {
-                Assert.IsLessThan(deadline, DateTime.UtcNow, "PostgreSQL's current log file never received the message.");
+                Assert.IsLessThan(deadline, DateTime.UtcNow, "PostgreSQL's log files never received the message.");
                 await Task.Delay(50, token);
             }
 
@@ -233,24 +234,23 @@ public sealed partial class ToolCommandTests
     /// <summary>
     /// Reads the stderr file PostgreSQL's logging collector names in <c>current_logfiles</c>.
     /// </summary>
-    private static async Task<string> ReadCollectorLogAsync(string dataDirectory, CancellationToken token)
+    // pg_rotate_logfile only asks the collector to rotate, so the message can still reach the file before the one
+    // current_logfiles names; every file in the log directory is read.
+    private static async Task<string> ReadCollectorLogsAsync(string dataDirectory, CancellationToken token)
     {
-        string current = Path.Join(dataDirectory, "current_logfiles");
-        if (!File.Exists(current))
+        string directory = Path.Join(dataDirectory, "log");
+        if (!Directory.Exists(directory))
         {
             return string.Empty;
         }
 
-        foreach (string line in await File.ReadAllLinesAsync(current, token))
+        var text = new StringBuilder();
+        foreach (string path in Directory.EnumerateFiles(directory))
         {
-            if (line.StartsWith("stderr ", StringComparison.Ordinal))
-            {
-                string path = line["stderr ".Length..];
-                return await ReadSharedAsync(Path.IsPathRooted(path) ? path : Path.Join(dataDirectory, path), token);
-            }
+            text.Append(await ReadSharedAsync(path, token));
         }
 
-        return string.Empty;
+        return text.ToString();
     }
 
     /// <summary>
