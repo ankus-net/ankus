@@ -112,14 +112,60 @@ internal sealed class NativeBindingHeaderCatalog
     /// <param name="includeRoot">The server include directory, whose declarations are allowlisted.</param>
     /// <param name="flavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
     /// <returns>The type catalog and the raw inventory.</returns>
-    internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot, IEnumerable<string>? flavorSpecific = null)
+    /// <param name="expansions">The expansions of the macros under the include root, whose function-like ones pgrx 0.20 wraps.</param>
+    /// <param name="flavorCalls">The functions this flavor declares where the other defines a function-like macro.</param>
+    /// <param name="otherExpansions">The macros' expansions in the other build flavor, typed to keep one API for both.</param>
+    internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot, IEnumerable<string>? flavorSpecific = null,
+        IReadOnlyList<NativeMacroExpansion>? expansions = null, IReadOnlyList<string>? flavorCalls = null,
+        IReadOnlyList<NativeMacroExpansion>? otherExpansions = null)
     {
         ArgumentNullException.ThrowIfNull(ast);
         var builder = new NativeBindingHeaderCatalog(ast, includeRoot, major, flavorSpecific ?? []);
         builder.Name();
         builder.Allowlist();
         NativeBindingRawCatalog raw = builder.EmitRaw(major);
-        return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated);
+        // pgrx 0.20, which supplies PostgreSQL 15 through 19, generates a macro for each function-like macro it can type.
+        IReadOnlyList<NativeMacroShape>? shapes = null;
+        IReadOnlyList<NativeMacroShape>? otherShapes = null;
+        if (major >= 15 && expansions is not null)
+        {
+            HashSet<string> bound = [.. raw.Functions.Keys, .. raw.Globals.Keys, .. raw.ReferenceConstants.Keys, .. builder._flavorSpecific,
+                .. NativeBindingHeaderHelpers.Read(major).Select(static helper => helper.Name)];
+            // A function the other flavor defines as a macro, such as an assertion helper, is called the same way in both, so
+            // its generated function serves both flavors, as pgrx's macro for it does.
+            HashSet<string> calls = [.. flavorCalls ?? []];
+            bound.ExceptWith(calls);
+            string root = builder._includeRoot;
+            List<NativeMacroExpansion> all = [.. expansions];
+            foreach (AstFunction function in ast.Functions.Where(function => calls.Contains(function.Name)).DistinctBy(static function => function.Name))
+            {
+                string[] formals = [.. Enumerable.Range(0, function.Type.Parameters.Count).Select(index =>
+                    index < function.Type.ParameterNames.Count && function.Type.ParameterNames[index] is { Length: > 0 } named ? named
+                        : "arg" + index.ToString(CultureInfo.InvariantCulture))];
+                List<NativeMacroToken> tokens = [new(NativeCTokenKind.Identifier, function.Name), new(NativeCTokenKind.Punctuation, "(")];
+                for (int index = 0; index < formals.Length; index++)
+                {
+                    if (index > 0)
+                    {
+                        tokens.Add(new(NativeCTokenKind.Punctuation, ","));
+                    }
+
+                    tokens.Add(new(NativeCTokenKind.Identifier, NativeBindingMacroExpansions.Formal + index.ToString(CultureInfo.InvariantCulture)));
+                }
+
+                tokens.Add(new(NativeCTokenKind.Punctuation, ")"));
+                string file = (function.File ?? string.Empty).Replace('\\', '/');
+                all.Add(new NativeMacroExpansion(function.Name, file.StartsWith(root, StringComparison.Ordinal) ? file[root.Length..] : file,
+                    formals, tokens));
+            }
+
+            shapes = NativeBindingMacroShapes.Read(ast, all, bound);
+            // The other flavor can call functions only it declares, as an assert-enabled build's castNode calls castNodeImpl; its
+            // own probes check them.
+            otherShapes = otherExpansions is null ? null : NativeBindingMacroShapes.Read(ast, otherExpansions, bound, unknownCalls: true);
+        }
+
+        return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated, shapes) { OtherMacroShapes = otherShapes };
     }
 
     /// <summary>
@@ -1116,4 +1162,15 @@ internal sealed class NativeBindingHeaderCatalog
 /// <param name="Types">The node tags, records, aliases and enums.</param>
 /// <param name="Raw">The foreign functions and globals.</param>
 /// <param name="UnevaluatedMacros">The PostgreSQL object-like macros the bindings lack, in definition order.</param>
-internal sealed record NativeHeaderCatalogs(NativeBindingCatalog Types, NativeBindingRawCatalog Raw, IReadOnlyList<string>? UnevaluatedMacros = null);
+/// <param name="MacroShapes">The shapes of the PostgreSQL function-like macros nothing else binds.</param>
+/// <param name="MacroWrappers">The C functions that run the macros the compiler typed.</param>
+/// <param name="MacroSkips">Why each other macro has no function.</param>
+internal sealed record NativeHeaderCatalogs(NativeBindingCatalog Types, NativeBindingRawCatalog Raw, IReadOnlyList<string>? UnevaluatedMacros = null,
+    IReadOnlyList<NativeMacroShape>? MacroShapes = null, IReadOnlyList<NativeMacroWrapper>? MacroWrappers = null,
+    IReadOnlyDictionary<string, string>? MacroSkips = null)
+{
+    /// <summary>
+    /// Gets the macros' shapes in the other build flavor, when this one is a release build.
+    /// </summary>
+    public IReadOnlyList<NativeMacroShape>? OtherMacroShapes { get; init; }
+}

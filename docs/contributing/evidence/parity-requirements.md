@@ -36,17 +36,12 @@ PostgreSQL releases (#2420, #2501, #2523, #2498, #2499):
 | SQLSTATE 22P07, `3ce5366a` | `PgSqlStates` is generated from `REL_13_23`, `REL_14_25`, `REL_15_20`, `REL_16_16`, `REL_17_12`, `REL_18_7` and `REL_19_0` and includes `DatumVersionMismatch`. Done. |
 | Binding pin, `e0995ebd`, `357d7580` | Done: 15–19 read `357d7580` and 13–14 stay on `fc91c63e`; catalogs, OIDs and attribution are regenerated, and the manifests for 15–19 follow 0.20.1's rules, with `utils/timeout.h` (`d8e43231`), `utils/errcodes.h`, `datatype/timestamp.h` and `common/scram-common.h`, and match its bytes. `TimeoutTests` checks `get_timeout_active` under a set and an unset `statement_timeout` on 15–19. The helper transitions record `DatumGetHeapTupleHeader`, `DatumGetHeapTupleHeaderCopy` and `HeapTupleHeaderGetTypMod`, which minor releases turned into functions. |
 
-Open ports, smallest first:
-
-| Upstream change | Required Ankus behavior |
-| --- | --- |
-| Windows Clang 22, `f4baa1c0` | Verify header inspection with Clang 22 on Windows. |
-| Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | Wrappers for the function-like macros pgrx translates, with a skip report. |
-
-Ported:
+Every code change in the delta is ported:
 
 | Upstream change | Ankus behavior and evidence |
 | --- | --- |
+| Windows Clang 22, `f4baa1c0` | Clang 22 turns the pointer mismatch in PostgreSQL's MSVC atomics into an error. Ankus's Clang inspection already reads the server headers as system headers (`/imsvc`), where that diagnostic stays quiet, and its layout and native compiles use MSVC. On Windows with PostgreSQL 18, clang-cl 22.1.3 and 21.1.7 derive identical type catalogs, raw inventories, macro functions and macro skips; Clang 22's `__size_t` and `__ptrdiff_t` result sugar is read as the type it stands for, and forward record declarations resolve to their definitions, so the generated API doesn't depend on the Clang release. `/I` include paths reproduce the atomics error. |
+| Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | On 15–19, each function-like macro in the selected headers is a `NativeMethods` method that runs it through a C function. Clang types operands from the expansion through placeholder probes; arithmetic operands get `long`, `ulong` and `double` overloads, type operands are type arguments (`IsA<T>`, `makeNode<T>`, `palloc_object<T>`), `offsetof` members are offsets, and object-like macros reading globals take no arguments. `native-macro-report.json` lists every function and skip. Against pgrx 0.20.1's documentation snapshot, every macro it generates for 18 has a method, a helper or a function binding on 18.7, except `GET_STRING_RELOPTION` and `multi_for_advance_cell`, which read a member their operand names, and `lengthof`, which measures a C array (`NativeBindingMacroFunctionsTests`, `CMacroTests`). |
 | Release-list retry, `743fe3c1` | `ankus init` retries the source index and checksum fetches with the archive's backoff (`ReleaseListFailuresAreRetriedWithBackoff`, `ChecksumFetchFailuresAreRetried`). |
 | Test client environment, `cbe1a728` | Test servers start with `PGHOST`, `PGPORT` and `PGUSER` naming themselves, so a backend connection by database name reaches them (`BackendsReachTheirServerByDatabaseName`, which fails without it). |
 | Regress test names, `ad360e64`, `56f7b3cc` | `ankus regress` takes several names, runs matches in command-line order once each, and reports every unmatched name; only `setup.sql` is setup (`RegressionSelectionTests`, `RegressDryRunAndSelectionAreReadOnly`, `RegressBuildsAndPreservesSetupLifecycle`). |

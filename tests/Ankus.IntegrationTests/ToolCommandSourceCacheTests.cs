@@ -36,7 +36,8 @@ public sealed partial class ToolCommandTests
             string sources = Path.Join(cache, "sources");
             string initial = await GenerateAsync("initial", first, reused: false);
             Dictionary<string, string> expected = await SourceArtifactHashesAsync(initial, token);
-            Assert.HasCount(10, expected);
+            Assert.HasCount(11, expected);
+            Assert.IsTrue(expected.ContainsKey("native-macro-report.json"));
             string entry = Assert.ContainsSingle(Directory.GetDirectories(sources));
             string catalogs = Path.Join(cache, "catalogs");
             string catalogEntry = Assert.ContainsSingle(Directory.GetDirectories(catalogs));

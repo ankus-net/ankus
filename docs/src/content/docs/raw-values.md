@@ -260,6 +260,66 @@ through a wrapper where it is still a macro, so the same call builds against
 PostgreSQL 13 through 19. A few went the other way, such as `bms_is_empty` in 16,
 and are wrapped on the newer versions.
 
+### PostgreSQL macros
+
+On PostgreSQL 15 through 19, `NativeMethods` also has a method for each
+function-like macro in the selected headers, as pgrx 0.20 generates a Rust
+macro for each one. The method has the macro's name and runs the macro through a
+C function compiled against the same headers:
+
+```csharp
+unsafe
+{
+    uint xid = uint.MaxValue;
+    NativeMethods.TransactionIdAdvance(&xid); // 3, past the special IDs
+    ulong rounded = NativeMethods.BUFFERALIGN(33); // 64
+    bool standby = NativeMethods.InHotStandby();
+}
+```
+
+Clang types each operand from what the macro does with it: the parameter it is
+passed to, the value it is compared with or assigned to, or the record whose
+members it reads. An operand the macro assigns to or takes the address of is a
+pointer, as `TransactionIdAdvance`'s is. An identifier the macro reads from its
+caller, such as `fcinfo` in `PG_GETARG_DATUM`, comes after the macro's own
+operands. An object-like macro that reads a global, such as `InHotStandby` or
+`AddinShmemInitLock`, is a method with no parameters.
+
+An operand the macro only computes with has overloads for `long`, `ulong` and
+`double`, as pgrx's macros take any numeric operand, and one it dereferences
+has overloads for `sbyte*`, `byte*`, `long*` and `ulong*`. C# picks the
+overload from your values, so `Min(8192L, -1L)` is `-1` and `Min(8192UL, 3UL)`
+compares unsigned values. A comparison or logical expression returns `bool`.
+
+A macro that names a type takes it as a type argument. A node type also gives
+the macro its node tag, so `IsA<T>`, `castNode<T>`, `makeNode<T>` and the
+`lfirst_node` family take a generated node type:
+
+```csharp
+unsafe
+{
+    Query* query = NativeMethods.makeNode<Query>();
+    bool isQuery = NativeMethods.IsA<Query>(query);
+    long* counter = NativeMethods.palloc_object<long>();
+}
+```
+
+A macro that returns from its function, such as `PG_RETURN_BOOL`, returns the
+`Datum` it would have returned. A member named in `offsetof`, such as
+`proclist_push_head`'s `link_member`, is passed as that member's byte offset.
+A method runs without the error guard, or on any thread, under the same rules
+as the helpers above.
+
+The method evaluates each argument once, as a function call does, where the C
+macro can evaluate one several times or not at all. An assertion that quotes an
+operand, as `Assert` does in an assert-enabled build, quotes the method's
+parameter in place of your expression. Some macros have no method: those that
+paste an operand into another name or read a member it names, that begin a
+statement you finish, such as `foreach`, or that pair with another macro, such
+as `PG_TRY`. The build writes `native-macro-report.json` beside the generated
+bindings in the project's intermediate output, with each method's C signature
+and each skipped macro's reason.
+
 A C `long` is 64 bits on Linux and macOS and 32 bits on Windows, so its
 parameters and results are `long` or `int` to match. On Windows, a function
 with `long` parameters also accepts `long` values, so the same call builds on

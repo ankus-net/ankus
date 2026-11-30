@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 
 namespace Ankus.Build;
@@ -16,6 +17,51 @@ internal static class NativeBindingHeaderHelpers
     /// Gets native storage used by helpers whose public prototypes expose only an untyped page address.
     /// </summary>
     internal static IReadOnlyList<string> RequiredTypes { get; } = Array.AsReadOnly<string>(["PageHeaderData"]);
+
+    private static readonly ConcurrentDictionary<int, IReadOnlyList<NativeMacroWrapper>> s_macros = new();
+    private static readonly ConcurrentDictionary<string, NativeMacroWrapper> s_wrappers = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Adds the C functions typed for the selected headers' function-like macros to a major's helpers, as pgrx 0.20
+    /// generates its macros from the headers it builds against.
+    /// </summary>
+    /// <param name="major">The selected PostgreSQL major.</param>
+    /// <param name="macros">The wrappers, or null for none.</param>
+    internal static void Register(int major, IReadOnlyList<NativeMacroWrapper>? macros)
+    {
+        s_macros[major] = macros ?? [];
+        foreach (NativeMacroWrapper macro in macros ?? [])
+        {
+            s_wrappers[WrapperPrefix + macro.Name] = macro;
+        }
+    }
+
+    /// <summary>
+    /// Names the C# method that calls a native function: a macro's own name for each of its overloads.
+    /// </summary>
+    /// <param name="name">The function's symbol.</param>
+    /// <param name="nativeName">Its native name.</param>
+    /// <returns>The method name.</returns>
+    internal static string MethodName(string name, string nativeName)
+        => s_wrappers.TryGetValue(nativeName, out NativeMacroWrapper? macro) ? macro.Macro : name;
+
+    /// <summary>
+    /// Lists a wrapped macro's type operands, which C# passes as type arguments.
+    /// </summary>
+    /// <param name="nativeName">The function's native name.</param>
+    /// <returns>The type operands, or none.</returns>
+    internal static IReadOnlyList<NativeMacroTypeOperand> TypeOperands(string nativeName)
+        => s_wrappers.TryGetValue(nativeName, out NativeMacroWrapper? macro) ? macro.Types : [];
+
+    /// <summary>
+    /// Describes what a native function runs, naming a wrapped macro and its header.
+    /// </summary>
+    /// <param name="nativeName">The function's native name.</param>
+    /// <returns>The description.</returns>
+    internal static string Describe(string nativeName)
+        => s_wrappers.TryGetValue(nativeName, out NativeMacroWrapper? macro) ? $"PostgreSQL's {macro.Macro} macro from {macro.File}"
+            : nativeName.StartsWith(WrapperPrefix, StringComparison.Ordinal) ? $"PostgreSQL's {nativeName[WrapperPrefix.Length..]} helper"
+            : nativeName;
 
     /// <summary>
     /// Lists the supported major's native helpers without replacing existing foreign declarations.
@@ -142,6 +188,13 @@ internal static class NativeBindingHeaderHelpers
         ]);
         helpers.AddRange(NativeBindingHeaderTransitions.Read(major).Select(static transition =>
             Macro(transition.Name, transition.Result, transition.Parameters, NativeBindingHeaderTransitions.Body(transition))));
+        if (s_macros.TryGetValue(major, out IReadOnlyList<NativeMacroWrapper>? macros))
+        {
+            HashSet<string> names = [.. helpers.Select(static helper => helper.Name)];
+            helpers.AddRange(macros.Where(macro => !names.Contains(macro.Name))
+                .Select(static macro => Macro(macro.Name, macro.Result, macro.Parameters, macro.Body)));
+        }
+
         return helpers.AsReadOnly();
     }
 

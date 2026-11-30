@@ -67,7 +67,7 @@ internal sealed unsafe class NativeBindingHeaderReader(NativeClang library, Nati
                     break;
                 case MacroDefinition:
                     bool functionLike = Flag(cursor, "clang_Cursor_isMacroFunctionLike");
-                    _ast.Macros.Add(new AstMacro(library.Name(cursor), File(cursor), functionLike, functionLike ? [] : Tokens(cursor)));
+                    _ast.Macros.Add(new AstMacro(library.Name(cursor), File(cursor), functionLike, Tokens(cursor)));
                     break;
             }
         }

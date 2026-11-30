@@ -102,11 +102,57 @@ internal static partial class NativeBindingHeaderCatalogCommand
                 "-Xclang", "-emit-pch", "-Xclang", "-o", "-Xclang", ast, source],
             Path.Join(directory, "catalog.txt"), directory, cancellationToken);
         // pgrx 0.20, which supplies PostgreSQL 15 through 19, binds only what assert-enabled and release builds both declare.
-        IReadOnlyList<string> flavorSpecific = major < 15 ? []
-            : await NativeBindingFlavors.SpecificAsync(compiler, options, source, ast, library, directory, cancellationToken);
+        NativeFlavorNames flavors = major < 15 ? new NativeFlavorNames([], [])
+            : await NativeBindingFlavors.NamesAsync(compiler, options, source, ast, library, directory, cancellationToken);
+        IReadOnlyList<string> flavorSpecific = flavors.Specific;
+        // pgrx 0.20 generates a macro for each function-like PostgreSQL macro it can type, which its expansion shows how to.
+        string? expansions = null;
+        string? otherExpansions = null;
+        // A release build also types the macros as an assert-enabled build reads them, whose assertions show more of how
+        // a macro uses its operands, so both flavors have the same methods wherever that typing compiles in both.
+        string otherDirectory = Path.Join(directory, "flavor-macros");
+        if (major >= 15)
+        {
+            expansions = Path.GetFullPath(Path.Join(directory, "macro-expansions.json"));
+            await using (FileStream stream = File.Create(expansions))
+            {
+                await System.Text.Json.JsonSerializer.SerializeAsync(stream,
+                    await NativeBindingMacroExpansions.ExpandAsync(compiler, options, source, includeRoot, directory, cancellationToken),
+                    NativeBindingRecordWorker.JsonOptions, cancellationToken);
+            }
+
+            if (!flavors.AssertEnabled && flavors.OtherOptions.Count > 0)
+            {
+                Directory.CreateDirectory(otherDirectory);
+                otherExpansions = Path.GetFullPath(Path.Join(otherDirectory, "macro-expansions.json"));
+                await using FileStream stream = File.Create(otherExpansions);
+                await System.Text.Json.JsonSerializer.SerializeAsync(stream,
+                    await NativeBindingMacroExpansions.ExpandAsync(compiler, flavors.OtherOptions, source, includeRoot, otherDirectory,
+                        cancellationToken),
+                    NativeBindingRecordWorker.JsonOptions, cancellationToken);
+            }
+        }
+
         NativeHeaderCatalogs catalogs = await NativeBindingHeaderCatalogWorker.InspectAsync(
-            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific), directory,
+            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific, expansions, flavors.Calls,
+                otherExpansions), directory,
             cancellationToken);
+        // pgrx 0.20 types each function-like macro it can, and reports why it skips the others.
+        if (catalogs.MacroShapes is { Count: > 0 } shapes)
+        {
+            NativeMacroInference inference = await NativeBindingMacroFunctions.InferAsync(compiler, options, headers, shapes, directory,
+                cancellationToken);
+            if (catalogs.OtherMacroShapes is { Count: > 0 } otherShapes)
+            {
+                NativeMacroInference other = await NativeBindingMacroFunctions.InferAsync(compiler, flavors.OtherOptions, headers, otherShapes,
+                    otherDirectory, cancellationToken);
+                other = other with { Wrappers = [.. other.Wrappers, .. NativeBindingMacroFunctions.Calls(flavors.OtherCalls, inference)] };
+                inference = await NativeBindingMacroFunctions.AdoptAsync(compiler, options, headers, inference, other, directory, cancellationToken);
+            }
+
+            catalogs = catalogs with { MacroShapes = null, OtherMacroShapes = null, MacroWrappers = inference.Wrappers, MacroSkips = inference.Skips };
+        }
+
         // pgrx 0.20, which supplies PostgreSQL 15 through 19, has the compiler evaluate the integer macros bindgen can't.
         // PostgreSQL 13 and 14 keep pgrx 0.19.3's bindings, which have no such constants.
         if (major < 15 || catalogs.UnevaluatedMacros is not { Count: > 0 } unevaluated)
