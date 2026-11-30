@@ -28,12 +28,9 @@ internal static partial class NativeBindingRecordCSharp
             foreach ((int index, string enumeration) in _declarations.Where(pair => pair.Value == "BufferLockMode" &&
                 graph.Declarations[pair.Key].Kind == "enum"))
             {
-                foreach (NativeRecordConstant member in graph.Declarations[index].EnumValues)
+                foreach (NativeRecordConstant member in graph.Declarations[index].EnumValues.Where(member => !constants.ContainsKey(member.Name)))
                 {
-                    if (!constants.ContainsKey(member.Name))
-                    {
-                        members.Add((member.Name, "@" + enumeration, "@" + enumeration + ".@" + member.Name));
-                    }
+                    members.Add((member.Name, "@" + enumeration, "@" + enumeration + ".@" + member.Name));
                 }
             }
 

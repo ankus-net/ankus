@@ -39,8 +39,10 @@ public static class HeaderConstantFunctions
             NativeMethods.LockBuffer(buffer, (int)NativeConstants.BUFFER_LOCK_SHARE);
             held = "n/a";
             NativeMethods.LockBuffer(buffer, (int)NativeConstants.BUFFER_LOCK_UNLOCK);
-            bool agree = NativeConstants.BT_READ == NativeConstants.BUFFER_LOCK_SHARE &&
-                NativeConstants.BT_WRITE == NativeConstants.BUFFER_LOCK_EXCLUSIVE;
+            // The headers define BT_READ and BT_WRITE as the lock modes, so the values are compared as data.
+            static bool Same(long left, long right) => left == right;
+            bool agree = Same(NativeConstants.BT_READ, NativeConstants.BUFFER_LOCK_SHARE) &&
+                Same(NativeConstants.BT_WRITE, NativeConstants.BUFFER_LOCK_EXCLUSIVE);
 #endif
             return held + "|" + agree;
         }

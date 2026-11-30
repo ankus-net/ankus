@@ -69,12 +69,9 @@ internal static partial class NativeBindingFlavors
         bool Declares(string name) => otherMacros.ContainsKey(name) || other.Functions.ContainsKey(name) || otherNames.Contains(name);
 
         var specific = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (string name in ownMacros.Keys.Concat(own.Functions.Keys).Concat(own.Names))
+        foreach (string name in ownMacros.Keys.Concat(own.Functions.Keys).Concat(own.Names).Where(name => !Declares(name)))
         {
-            if (!Declares(name))
-            {
-                _ = specific.Add(name);
-            }
+            _ = specific.Add(name);
         }
 
         foreach ((string name, string prototype) in own.Functions)
@@ -108,12 +105,9 @@ internal static partial class NativeBindingFlavors
     {
         await NativeBindingHeaderCommand.CompileAsync(compiler, arguments, output, directory, cancellationToken, inspectBodies: true);
         var macros = new Dictionary<string, bool>(StringComparer.Ordinal);
-        foreach (string line in File.ReadLines(output))
+        foreach (Match match in File.ReadLines(output).Select(static line => MacroDefinition().Match(line)).Where(static match => match.Success))
         {
-            if (MacroDefinition().Match(line) is { Success: true } match)
-            {
-                macros[match.Groups["name"].Value] = match.Groups["parameters"].Success;
-            }
+            macros[match.Groups["name"].Value] = match.Groups["parameters"].Success;
         }
 
         return macros;
