@@ -29,6 +29,7 @@ internal sealed class NativeBindingMacroShapes
     private readonly Dictionary<string, List<AstRecord>> _recordsByField = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _recordNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _truth = new(StringComparer.Ordinal);
+    private readonly Dictionary<(bool IsUnion, string Name), AstRecord> _complete = [];
     private readonly List<(string Name, string Candidate)> _certain = [];
     private readonly HashSet<(string Macro, string Parameter)> _uncertain = [];
     private string _macro = string.Empty;
@@ -54,6 +55,15 @@ internal sealed class NativeBindingMacroShapes
             }
         }
 
+        var sameNamed = new HashSet<(bool IsUnion, string Name)>();
+        foreach (AstTypedef typedef in ast.Typedefs)
+        {
+            if (typedef.Type is NativeCTag { Kind: NativeCTagKind.Struct or NativeCTagKind.Union } named && named.Name == typedef.Name)
+            {
+                sameNamed.Add((named.Kind == NativeCTagKind.Union, named.Name));
+            }
+        }
+
         foreach (AstTypedef typedef in ast.Typedefs)
         {
             _known.Add(typedef.Name);
@@ -73,14 +83,29 @@ internal sealed class NativeBindingMacroShapes
         foreach (AstRecord record in ast.Records.Values)
         {
             // A typedef names the record wherever one does, since an anonymous record that a typedef names has no tag to spell.
+            // A typedef of the tag's own name, as in typedef struct Node Node, names it whichever declaration of the tag it
+            // refers to, which Clang versions relate to the definition differently.
             if (record.Name.Length != 0)
             {
-                _recordNames.TryAdd(record.Id, (record.IsUnion ? "union " : "struct ") + record.Name);
+                string tag = (record.IsUnion ? "union " : "struct ") + record.Name;
+                if (sameNamed.Contains((record.IsUnion, record.Name)))
+                {
+                    _recordNames[record.Id] = record.Name;
+                }
+                else
+                {
+                    _recordNames.TryAdd(record.Id, tag);
+                }
             }
 
             if (!record.IsComplete)
             {
                 continue;
+            }
+
+            if (record.Name.Length != 0)
+            {
+                _complete.TryAdd((record.IsUnion, record.Name), record);
             }
 
             foreach (AstField field in record.Fields)
@@ -563,8 +588,10 @@ internal sealed class NativeBindingMacroShapes
         {
             switch (type)
             {
+                // A forward declaration stands for the record its tag completes, whichever declaration Clang relates it to.
                 case NativeCTag tag when _ast.Records.TryGetValue(tag.Declaration, out AstRecord? record):
-                    return record;
+                    return !record.IsComplete && record.Name.Length != 0 &&
+                        _complete.TryGetValue((record.IsUnion, record.Name), out AstRecord? complete) ? complete : record;
                 case NativeCPointer pointer:
                     type = pointer.Element;
                     break;

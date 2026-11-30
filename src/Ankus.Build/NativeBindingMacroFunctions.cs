@@ -220,7 +220,9 @@ internal static partial class NativeBindingMacroFunctions
                     errors[state] = messages = [];
                 }
 
-                messages.Add(text[(error + ": error: ".Length)..].Trim());
+                // Clang 22 names the type of sizeof and of a pointer difference with built-in sugar; earlier versions, and the
+                // types C# maps, use the type it stands for, which the diagnostic gives after it.
+                messages.Add(SizeSugar().Replace(text[(error + ": error: ".Length)..].Trim(), "'${type}'"));
             }
         }
 
@@ -269,6 +271,9 @@ internal static partial class NativeBindingMacroFunctions
         Match array = ArrayType().Match(type);
         return array.Success ? array.Groups[1].Value.TrimEnd() + " *" : type;
     }
+
+    [GeneratedRegex(@"'(?:__size_t|__signed_size_t|__ptrdiff_t)' \(aka '(?<type>[^']+)'\)")]
+    private static partial Regex SizeSugar();
 
     [GeneratedRegex(@"^(.*?)\s*\[\d*\]$")]
     private static partial Regex ArrayType();
