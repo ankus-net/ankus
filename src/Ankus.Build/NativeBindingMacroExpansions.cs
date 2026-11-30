@@ -36,6 +36,11 @@ internal static partial class NativeBindingMacroExpansions
     /// </summary>
     internal const string Address = "ankus_address_";
 
+    // Each invocation sits on this line of this file, so __FILE__ and __LINE__ in a macro expand to these whatever the
+    // scratch directory is, and the expansion keeps the names in their place.
+    private const string Location = "ankus_expansion_location";
+    private const string LocationLine = "2147483000";
+
     private const string Begin = "ankus_expansion_begin_";
     private const string End = "ankus_expansion_end_";
 
@@ -89,6 +94,7 @@ internal static partial class NativeBindingMacroExpansions
 
             string index = names.Count.ToString(CultureInfo.InvariantCulture);
             names.Add(name);
+            invocations.Append("#line ").Append(LocationLine).Append(" \"").Append(Location).AppendLine("\"");
             invocations.Append(Begin).Append(index).Append(' ').Append(name);
             if (formals is not null)
             {
@@ -122,7 +128,14 @@ internal static partial class NativeBindingMacroExpansions
 
             searchFrom = stop;
             (string file, IReadOnlyList<string>? formals) = macros[names[index]];
-            result.Add(new NativeMacroExpansion(names[index], file, formals, Tokenize(text[(start + begin.Length)..stop])));
+            // A wrapper that runs the expansion reports its own location, as one that calls the macro does.
+            result.Add(new NativeMacroExpansion(names[index], file, formals, [.. Tokenize(text[(start + begin.Length)..stop])
+                .Select(static token => token.Text switch
+                {
+                    "\"" + Location + "\"" => new NativeMacroToken(NativeCTokenKind.Identifier, "__FILE__"),
+                    LocationLine => new NativeMacroToken(NativeCTokenKind.Identifier, "__LINE__"),
+                    _ => token,
+                })]));
         }
 
         return result;
