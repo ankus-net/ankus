@@ -431,6 +431,50 @@ internal static partial class NativeBindingMacroFunctions
     [GeneratedRegex(@"initializing 'struct ankus_result_type' with an expression of incompatible type '(?<type>[^']+)'|returning '(?<type>[^']+)'(?: \(aka '[^']+'\))? from a function with incompatible result type 'struct ankus_result_type'")]
     private static partial Regex ResultType();
 
+    // The result type a probe's marker diagnostic reports, unless a placeholder makes the report incomplete.
+    private static string? Reported(string message)
+        => ResultType().Match(message) is { Success: true } typed && !message.Contains(Hole, StringComparison.Ordinal) ? typed.Groups["type"].Value : null;
+
+    private static bool ReturnsNothing(string message) => VoidReturn().IsMatch(message);
+
+    private static bool ReturnsOther(string message) => DatumReturn().IsMatch(message) && !message.Contains(Hole, StringComparison.Ordinal);
+
+    // The type operand a result points to, which the wrapper returns as void *.
+    private static string? PointsToType(string result) => TypeResult().Match(result) is { Success: true } typed ? typed.Groups["name"].Value : null;
+
+    private static int Index(Group hole) => int.Parse(hole.Value, NumberStyles.None, CultureInfo.InvariantCulture);
+
+    // The type a parameter, an initialization or a return requires of a placeholder, with the pointers the placeholder has.
+    private static (int Hole, string Type, int Pointers)? Required(string message)
+    {
+        Regex[] patterns = [Passing(), Initializing(), Returning()];
+        return patterns.Select(pattern => pattern.Match(message)).FirstOrDefault(static match => match.Success) is Match match
+            ? (Index(match.Groups["hole"]), match.Groups["type"].Value, match.Groups["stars"].Length / 2) : null;
+    }
+
+    private static (int Hole, string Type)? Assigned(string message)
+        => AssignedFrom().Match(message) is { Success: true } assigned ? (Index(assigned.Groups["hole"]), assigned.Groups["type"].Value) : null;
+
+    // The operands of a binary operator, with each one's placeholder if it has one.
+    private static (int? LeftHole, string Left, int? RightHole, string Right)? Paired(string message)
+    {
+        if (Operands().Match(message) is not { Success: true } operands)
+        {
+            return null;
+        }
+
+        string left = operands.Groups["left"].Value;
+        string right = operands.Groups["right"].Value;
+        Match leftHole = AnyHole().Match("'" + left + "'");
+        Match rightHole = AnyHole().Match("'" + right + "'");
+        return (leftHole.Success ? Index(leftHole.Groups["hole"]) : null, left, rightHole.Success ? Index(rightHole.Groups["hole"]) : null, right);
+    }
+
+    private static int? Dereferenced(string message) => Indirection().Match(message) is { Success: true } indirection ? Index(indirection.Groups["hole"]) : null;
+
+    private static int? Arithmetic(string message)
+        => Scalar().Match(message) is { Success: true } scalar ? int.Parse(scalar.Groups["hole"].Captures[^1].Value, NumberStyles.None, CultureInfo.InvariantCulture) : null;
+
     [GeneratedRegex(@"^ankus_type_(?<name>\w+) \*")]
     private static partial Regex TypeResult();
 
@@ -530,9 +574,9 @@ internal static partial class NativeBindingMacroFunctions
             string? result = null;
             foreach (string message in messages)
             {
-                if (ResultType().Match(message) is { Success: true } typed && !message.Contains(Hole, StringComparison.Ordinal))
+                if (Reported(message) is string typed)
                 {
-                    result = typed.Groups["type"].Value;
+                    result = typed;
                 }
                 else
                 {
@@ -553,21 +597,20 @@ internal static partial class NativeBindingMacroFunctions
             _changed.Clear();
             foreach (string message in messages)
             {
-                if (ResultType().Match(message) is { Success: true } typed && !message.Contains(Hole, StringComparison.Ordinal))
+                if (Reported(message) is string typed)
                 {
-                    result = typed.Groups["type"].Value;
+                    result = typed;
                     continue;
                 }
 
-                if (Shape.Kind == NativeMacroKind.Return && VoidReturn().IsMatch(message) && _return != ReturnMode.Void)
+                if (Shape.Kind == NativeMacroKind.Return && ReturnsNothing(message) && _return != ReturnMode.Void)
                 {
                     _return = ReturnMode.Void;
                     learned = true;
                     continue;
                 }
 
-                if (Shape.Kind == NativeMacroKind.Return && _return == ReturnMode.Datum && DatumReturn().IsMatch(message) &&
-                    !message.Contains(Hole, StringComparison.Ordinal))
+                if (Shape.Kind == NativeMacroKind.Return && _return == ReturnMode.Datum && ReturnsOther(message))
                 {
                     _return = ReturnMode.Marker;
                     learned = true;
@@ -656,9 +699,9 @@ internal static partial class NativeBindingMacroFunctions
             {
                 Result = _return == ReturnMode.Void ? "void" : "Datum";
             }
-            else if (result is not null && TypeResult().Match(result) is { Success: true } typed)
+            else if (result is not null && PointsToType(result) is string typed)
             {
-                _resultType = typed.Groups["name"].Value;
+                _resultType = typed;
                 Result = "void *";
             }
             else if (result is not null && Usable(Unqualified(result)) is string usable)
@@ -682,9 +725,8 @@ internal static partial class NativeBindingMacroFunctions
 
         // Types an operand from the other operand of a binary operator: a builtin arithmetic type, or none, leaves it only
         // computed with; a pointer is tried before an integer offset; another type is the operand's own.
-        private bool Beside(string hole, string? other)
+        private bool Beside(int index, string? other)
         {
-            int index = int.Parse(hole, NumberStyles.None, CultureInfo.InvariantCulture);
             if (index >= _types.Length || _types[index] is not null)
             {
                 return false;
@@ -699,7 +741,7 @@ internal static partial class NativeBindingMacroFunctions
                 return true;
             }
 
-            return Set(hole, other is null || Builtin(other) ? "int64" : other, generic: other is null || Builtin(other));
+            return Set(index, other is null || Builtin(other) ? "int64" : other, generic: other is null || Builtin(other));
         }
 
         // Applies what a placeholder's diagnostic says about the type the macro needs.
@@ -707,67 +749,47 @@ internal static partial class NativeBindingMacroFunctions
         {
             if (strong)
             {
-                Regex[] patterns = [Passing(), Initializing(), Returning()];
-                foreach (Regex pattern in patterns)
-                {
-                    // A pointer to a placeholder, from a dereferenced operand or the address of one, matches the type the
-                    // diagnostic names with as many pointers removed.
-                    if (pattern.Match(message) is { Success: true } match &&
-                        Set(match.Groups["hole"].Value, match.Groups["type"].Value, generic: false, pointers: match.Groups["stars"].Length / 2))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
+                // A pointer to a placeholder, from a dereferenced operand or the address of one, matches the type the diagnostic
+                // names with as many pointers removed.
+                return Required(message) is (int hole, string type, int pointers) && Set(hole, type, generic: false, pointers);
             }
 
             // An operand assigned an arithmetic value of a builtin type, such as int, only has that type through the expression.
-            if (AssignedFrom().Match(message) is { Success: true } assigned &&
-                Set(assigned.Groups["hole"].Value, assigned.Groups["type"].Value, Builtin(assigned.Groups["type"].Value)))
+            if (Assigned(message) is (int assignedHole, string assignedType) && Set(assignedHole, assignedType, Builtin(assignedType)))
             {
                 return true;
             }
 
-            if (Operands().Match(message) is { Success: true } operands)
+            if (Paired(message) is var (leftHole, left, rightHole, right))
             {
-                string left = operands.Groups["left"].Value;
-                string right = operands.Groups["right"].Value;
-                Match leftHole = AnyHole().Match("'" + left + "'");
-                Match rightHole = AnyHole().Match("'" + right + "'");
-                bool changed = false;
-                // Two operands or an offset from a pointer are only arithmetic; one compared or combined with a typed value has its type.
                 // An operand beside a pointer is compared with or subtracted from it, or offsets it: the pointer's type comes
                 // first, and an integer next.
-                if (leftHole.Success)
+                bool changed = false;
+                if (leftHole is int leftIndex)
                 {
-                    changed |= Beside(leftHole.Groups["hole"].Value, rightHole.Success ? null : right);
+                    changed |= Beside(leftIndex, rightHole is null ? right : null);
                 }
 
-                if (rightHole.Success)
+                if (rightHole is int rightIndex)
                 {
-                    changed |= Beside(rightHole.Groups["hole"].Value, leftHole.Success ? null : left);
+                    changed |= Beside(rightIndex, leftHole is null ? left : null);
                 }
 
                 return changed;
             }
 
             // An operand the macro dereferences points to a placeholder, whose own diagnostics then name the pointee.
-            if (Indirection().Match(message) is { Success: true } indirection &&
-                int.Parse(indirection.Groups["hole"].Value, NumberStyles.None, CultureInfo.InvariantCulture) is int pointer &&
-                pointer < _types.Length && _types[pointer] is null && _depth[pointer] < 3 && _changed.Add(pointer))
+            if (Dereferenced(message) is int pointer && pointer < _types.Length && _types[pointer] is null && _depth[pointer] < 3 && _changed.Add(pointer))
             {
                 _depth[pointer]++;
                 return true;
             }
 
-            return Scalar().Match(message) is { Success: true } scalar &&
-                Set(scalar.Groups["hole"].Captures[^1].Value, "int64", generic: true);
+            return Arithmetic(message) is int scalar && Set(scalar, "int64", generic: true);
         }
 
-        private bool Set(string hole, string type, bool generic, int pointers = 0)
+        private bool Set(int index, string type, bool generic, int pointers = 0)
         {
-            int index = int.Parse(hole, NumberStyles.None, CultureInfo.InvariantCulture);
             if (index >= _types.Length || _types[index] is not null || Usable(type) is not string usable)
             {
                 return false;
