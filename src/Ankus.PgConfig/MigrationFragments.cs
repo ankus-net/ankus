@@ -59,9 +59,8 @@ internal static partial class MigrationFragments
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (Match match in DependsOn().Matches(content))
         {
-            foreach (string raw in match.Groups[1].Value.Split(','))
+            foreach (string item in match.Groups[1].Value.Split(',').Select(static raw => raw.Trim()))
             {
-                string item = raw.Trim();
                 if (item.Length == 0)
                 {
                     continue;
@@ -149,12 +148,9 @@ internal static partial class MigrationFragments
                 IEnumerable<int> targets = dependency.Id is MigrationFragmentId id
                     ? byId.GetValueOrDefault(id) ?? []
                     : byName.TryGetValue(dependency.FileName!, out int named) ? [named] : [];
-                foreach (int target in targets)
+                foreach (int target in targets.Where(target => target != index))
                 {
-                    if (target != index)
-                    {
-                        _ = prerequisites.Add(target);
-                    }
+                    _ = prerequisites.Add(target);
                 }
             }
 
@@ -172,38 +168,15 @@ internal static partial class MigrationFragments
     /// <exception cref="InvalidOperationException">The dependencies form a cycle.</exception>
     internal static List<MigrationFragment> Sort(IReadOnlyList<MigrationFragment> fragments)
     {
-        int count = fragments.Count;
-        int[] degrees = new int[count];
-        var dependents = new List<int>[count];
-        for (int index = 0; index < count; index++)
-        {
-            dependents[index] = [];
-        }
-
         List<SortedSet<int>> prerequisites = Prerequisites(fragments);
-        for (int index = 0; index < count; index++)
-        {
-            degrees[index] = prerequisites[index].Count;
-            foreach (int prerequisite in prerequisites[index])
-            {
-                dependents[prerequisite].Add(index);
-            }
-        }
-
-        var ready = new SortedSet<int>(Comparer<int>.Create((left, right) =>
+        int[] degrees = [.. prerequisites.Select(static set => set.Count)];
+        List<int>[] dependents = Dependents(prerequisites);
+        var ready = new SortedSet<int>(Enumerable.Range(0, fragments.Count).Where(index => degrees[index] == 0), Comparer<int>.Create((left, right) =>
         {
             int order = fragments[left].Id.CompareTo(fragments[right].Id);
             order = order != 0 ? order : string.CompareOrdinal(fragments[left].FileName, fragments[right].FileName);
             return order != 0 ? order : left.CompareTo(right);
         }));
-        for (int index = 0; index < count; index++)
-        {
-            if (degrees[index] == 0)
-            {
-                _ = ready.Add(index);
-            }
-        }
-
         List<MigrationFragment> sorted = [];
         while (ready.Count != 0)
         {
@@ -212,20 +185,36 @@ internal static partial class MigrationFragments
             sorted.Add(fragments[current]);
             foreach (int dependent in dependents[current])
             {
-                if (--degrees[dependent] == 0)
+                degrees[dependent]--;
+                if (degrees[dependent] == 0)
                 {
                     _ = ready.Add(dependent);
                 }
             }
         }
 
-        if (sorted.Count != count)
+        if (sorted.Count != fragments.Count)
         {
-            string names = string.Join(", ", Enumerable.Range(0, count).Where(index => degrees[index] > 0).Select(index => fragments[index].FileName));
+            string names = string.Join(", ", Enumerable.Range(0, fragments.Count).Where(index => degrees[index] > 0).Select(index => fragments[index].FileName));
             throw new InvalidOperationException("circular or unresolved dependency among migration fragments: " + names);
         }
 
         return sorted;
+    }
+
+    // The fragments that name each fragment as a prerequisite.
+    private static List<int>[] Dependents(List<SortedSet<int>> prerequisites)
+    {
+        List<int>[] dependents = [.. prerequisites.Select(static _ => new List<int>())];
+        for (int index = 0; index < prerequisites.Count; index++)
+        {
+            foreach (int prerequisite in prerequisites[index])
+            {
+                dependents[prerequisite].Add(index);
+            }
+        }
+
+        return dependents;
     }
 
     /// <summary>
@@ -344,14 +333,12 @@ internal sealed class MigrationShippedFragments
         var shipped = new MigrationShippedFragments();
         foreach (MigrationScript script in scripts)
         {
-            foreach (string line in File.ReadLines(script.Path))
+            foreach (string name in File.ReadLines(script.Path)
+                .Where(static line => line.StartsWith(MigrationFragments.MarkerPrefix, StringComparison.Ordinal))
+                .Select(static line => line[MigrationFragments.MarkerPrefix.Length..].Trim()).Where(static name => name.Length > 0))
             {
-                if (line.StartsWith(MigrationFragments.MarkerPrefix, StringComparison.Ordinal) &&
-                    line[MigrationFragments.MarkerPrefix.Length..].Trim() is { Length: > 0 } name)
-                {
-                    _ = shipped._ids.Add(MigrationFragmentId.Parse(name));
-                    _ = shipped._names.TryAdd(name, script.Path);
-                }
+                _ = shipped._ids.Add(MigrationFragmentId.Parse(name));
+                _ = shipped._names.TryAdd(name, script.Path);
             }
         }
 

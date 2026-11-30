@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using NuGet.Versioning;
 
 namespace Ankus.PgConfig;
@@ -178,12 +179,11 @@ internal sealed record MigrationScript(MigrationVersion Target, string Path)
         }
 
         List<MigrationScript> scripts = [];
-        foreach (string path in Directory.EnumerateFiles(directory))
+        foreach ((string path, MigrationVersion target) in Directory.EnumerateFiles(directory)
+            .Select(path => (path, TargetOf(System.IO.Path.GetFileName(path), extension)))
+            .Where(static pair => pair.Item2 is not null).Select(static pair => (pair.path, pair.Item2!)))
         {
-            if (TargetOf(System.IO.Path.GetFileName(path), extension) is MigrationVersion target)
-            {
-                scripts.Add(new MigrationScript(target, path));
-            }
+            scripts.Add(new MigrationScript(target, path));
         }
 
         scripts.Sort(static (left, right) => left.Target.CompareTo(right.Target));

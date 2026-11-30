@@ -157,10 +157,10 @@ public sealed class MigrationFragmentTests
     public void OrderingProblemsAreReported()
     {
         (string, string) table = ("102.add_greeting_log.sql", "CREATE TABLE greeting_log (x int);");
-        foreach (string header in new[] { "", "-- depends-on: 120\n" })
+        string[] headers = ["", "-- depends-on: 120\n"];
+        foreach (ExtensionMigrationIssue issue in headers.Select(header => Assert.ContainsSingle(Lint(
+            [("98.index.sql", header + "CREATE INDEX i ON greeting_log (x);"), table], "-- Fragment: 120.shipped.sql\n"))))
         {
-            ExtensionMigrationIssue issue = Assert.ContainsSingle(Lint([("98.index.sql", header + "CREATE INDEX i ON greeting_log (x);"), table],
-                "-- Fragment: 120.shipped.sql\n"));
             Assert.AreEqual(ExtensionMigrationRule.UndeclaredDependency, issue.Rule);
         }
 

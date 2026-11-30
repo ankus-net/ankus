@@ -352,8 +352,11 @@ internal static class MigrationSql
             return [];
         }
 
-        while (s_modifiers.Any(cursor.EatWord))
+        // Each modifier, such as UNIQUE or CONCURRENTLY, is eaten in turn.
+        bool modifier = true;
+        while (modifier)
         {
+            modifier = s_modifiers.Any(cursor.EatWord);
         }
 
         string? kind = null;
