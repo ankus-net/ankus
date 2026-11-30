@@ -258,7 +258,7 @@ internal static class PgFunctionEmitter
             else if (parameter.CustomType is not null)
             {
                 string reader = parameter.IsVarlena ? "ankus_read_varlena" : "ankus_read_custom";
-                source.AppendLine($"{inputIndent}        {reader}(PG_GETARG_DATUM({argument}), ankus_declared_argument_type(fcinfo, {argument}), &arguments[{argument}], &owned[{argument}]);");
+                source.AppendLine($"{inputIndent}        {reader}(PG_GETARG_DATUM({argument}), {NativeCustomTypeBridge.ArgumentTypeFunction}(fcinfo, {argument}), &arguments[{argument}], &owned[{argument}]);");
             }
             else if (parameter.Element is not null)
             {
