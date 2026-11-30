@@ -285,9 +285,7 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   `DatumGetHeapTupleHeaderCopy` and, before 18, `HeapTupleHeaderGetTypMod` from
   macros into functions; the helper transitions now record the releases that
   did, so a build wraps the macro only where its headers lack the function, and
-  the wrappers compile against 13.23, 14.24 and 18.6. Extension builds still
-  derive bindings under 0.19.3's bindgen configuration, which the 0.20.1 delta
-  lists as open.
+  the wrappers compile against 13.23, 14.24 and 18.6.
 - PostgreSQL 19.0 shipped on 2026-11-19, and 14.25, 15.20, 16.16, 17.12 and
   18.7 on 2026-11-12 with the fix for CVE-2026-6460. pgrx 0.20.0 and 0.20.1
   followed; their 100 commits are triaged in the
