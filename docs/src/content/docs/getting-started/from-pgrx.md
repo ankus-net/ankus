@@ -66,6 +66,7 @@ passed through. A nullable result can return SQL NULL.
 | SQL arrays | `T[]` for vectors, `PgArray<T>` for explicit shape, `PgArrayView<T>` for checked borrowing, `CreateFlatArray<T>` for `FlatArray` |
 | `Json`, `JsonB` | `PgJson`, `PgJsonb` |
 | `AnyNumeric` | `PgNumeric` |
+| `TsVector`, `TsQuery`, `TsConfig` | `PgTsVector`, `PgTsQuery`, `PgTsConfig` |
 | PostgreSQL date/time values | `PgDate`, `PgTime`, `PgTimestamp`, `PgTimestampTz`, `PgTimeTz`, `PgInterval` |
 | `AnyElement`, `AnyArray` | `PgAnyElement`, `PgAnyArray` |
 | Native `Datum` | `PgDatum` with explicit `[PgSqlType]` where required |

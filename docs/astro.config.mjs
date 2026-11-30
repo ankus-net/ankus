@@ -100,6 +100,7 @@ export default defineConfig({
             { label: 'Numeric values', slug: 'numeric' },
             { label: 'Date and time values', slug: 'date-and-time' },
             { label: 'Network values', slug: 'network' },
+            { label: 'Text search values', slug: 'text-search' },
             { label: 'Geometric values', slug: 'geometry' },
             { label: 'Ranges', slug: 'ranges' },
             { label: 'Enumerated types', slug: 'enums' },

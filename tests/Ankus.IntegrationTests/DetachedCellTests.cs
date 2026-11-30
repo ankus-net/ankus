@@ -10,7 +10,7 @@ namespace Ankus.IntegrationTests;
 public sealed class DetachedCellTests(TestContext context)
 {
     private const string Input = """
-        ROW('5', '3.5,-7.25', 'y:2 x:1', '01:02:03:04:05:06', '7.5', ARRAY['p:1'::tsvector, NULL], '16/B374D848', 'before')
+        ROW('5', '3.5,-7.25', 'y:2 x:1', '01:02:03:04:05:06', '7.5', ARRAY['10:20:10,14,15'::pg_snapshot, NULL], '16/B374D848', 'before')
             ::detached_cells.unconverted
         """;
 

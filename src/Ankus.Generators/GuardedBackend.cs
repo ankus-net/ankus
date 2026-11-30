@@ -172,6 +172,7 @@ internal static class GuardedBackend
             bool reporting = request->operation == ANKUS_SPI_REPORT;
             bool temporal = request->operation == ANKUS_SPI_TEMPORAL;
             bool numeric = request->operation == ANKUS_SPI_NUMERIC;
+            bool text_search = request->operation == ANKUS_SPI_TEXT_SEARCH;
             bool network = request->operation == ANKUS_SPI_NETWORK;
             bool geometry = request->operation == ANKUS_SPI_GEOMETRY;
             bool range = request->operation == ANKUS_SPI_RANGE;
@@ -192,20 +193,21 @@ internal static class GuardedBackend
             /* Successful built-in operations avoid a per-call subtransaction. Catalog
              * lookup and value conversion can still acquire transaction resources;
              * a caught ERROR requires real rollback before further backend work. */
+            /* Parsing a built-in type, or a text search value through its own functions. */
+            bool builtin_input = numeric || temporal || network || geometry || (range && ankus_uses_builtin_range(request));
+            bool parsed_input = text_search || (request->scalar_operation == 0 && builtin_input);
         #if PG_VERSION_NUM >= 160000
             /* PostgreSQL 16 input functions report invalid text without raising, so TryParse of a
              * built-in type needs no subtransaction, and also works where none may start, such as
              * in transaction callbacks and parallel workers. */
-            bool soft_input = request->recover_input && request->scalar_operation == 0 &&
-                (numeric || temporal || network || geometry || (range && ankus_uses_builtin_range(request)));
+            bool soft_input = request->recover_input && request->scalar_operation == 0 && builtin_input;
         #else
             bool soft_input = false;
         #endif
             /* Before PostgreSQL 16, TryParse recovers through its own subtransaction. An explicit
              * scope already runs inside one, so it may nest another there, even in an atomic scope;
              * transaction callbacks and parallel workers cannot start one. */
-            bool input_recovery = !soft_input && request->recover_input && request->scalar_operation == 0 &&
-                (numeric || temporal || network || geometry || (range && ankus_uses_builtin_range(request))) &&
+            bool input_recovery = !soft_input && request->recover_input && parsed_input &&
                 !ankus_parallel_without_subtransactions() && (transaction_frame == NULL || transaction_frame->scope);
             /* Without a log hook, a report below ERROR runs only PostgreSQL's own formatting and
              * client-encoding conversion. Neither holds a resource when it fails, so the report
@@ -215,9 +217,9 @@ internal static class GuardedBackend
             /* A function reads its arguments, operation 17, as PG_GETARG_DATUM does, with no subtransaction:
              * one per call makes a transaction that calls a function many times after creating many
              * relations slow down quadratically. A failure, such as a damaged TOAST value, fails the call. */
-            bool lightweight = !input_recovery && (numeric || temporal || network || geometry || light_report ||
+            bool lightweight = !input_recovery && (numeric || text_search || temporal || network || geometry || light_report ||
                 (range && ankus_uses_builtin_range(request)) || (datum && (request->scalar_operation == 6 || request->scalar_operation == 17)));
-            bool direct = quote || reporting || temporal || numeric || network || geometry || range || enumeration || tuple ||
+            bool direct = quote || reporting || temporal || numeric || text_search || network || geometry || range || enumeration || tuple ||
                 transaction_callbacks || transaction_id || datum || function_context || function_call || custom_type || datum_type || array || lookup || relation || subtransaction ||
                 settings;
             /* An explicit scope always owns a subtransaction, even inside an atomic scope whose
@@ -499,6 +501,11 @@ internal static class GuardedBackend
                             else if (numeric)
                             {
                                 ankus_numeric_operation(request, result);
+                                code = 0;
+                            }
+                            else if (text_search)
+                            {
+                                ankus_text_search_operation(request, result);
                                 code = 0;
                             }
                             else if (network)

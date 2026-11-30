@@ -467,6 +467,17 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   then skips admission entirely: `MAXALIGN` works from a worker thread, while
   `MemoryContextSwitchTo`, which writes `CurrentMemoryContext`, is still
   refused there. A 18.7 test extension build marks 487 such helpers.
+- `PgTsVector`, `PgTsQuery` and `PgTsConfig` port pgrx 0.20's text search
+  types (`29e24d37`). Both values carry the bytes PostgreSQL stores, through
+  the path generated base types use, so arguments, results, arrays and SPI
+  cells pass them unchanged, and a native table calls PostgreSQL's own
+  functions for parsing, formatting, `@@`, `||`, `&&`, `||`, `!!`, phrases,
+  `ts_rank`, `ts_rank_cd`, ordering and configuration lookup. Lexemes and query
+  items come from helpers compiled against the selected headers, as pgrx reads
+  them through its bindings. Equality and hashing follow pgrx: a tsvector by
+  its canonical bytes, a tsquery by PostgreSQL's comparison, which ignores
+  labels and prefix flags. Backend tests compare every operation with SQL over
+  sample matrices.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
