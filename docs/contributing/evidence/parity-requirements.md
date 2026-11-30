@@ -36,12 +36,7 @@ PostgreSQL releases (#2420, #2501, #2523, #2498, #2499):
 | SQLSTATE 22P07, `3ce5366a` | `PgSqlStates` is generated from `REL_13_23`, `REL_14_25`, `REL_15_20`, `REL_16_16`, `REL_17_12`, `REL_18_7` and `REL_19_0` and includes `DatumVersionMismatch`. Done. |
 | Binding pin, `e0995ebd`, `357d7580` | Done: 15–19 read `357d7580` and 13–14 stay on `fc91c63e`; catalogs, OIDs and attribution are regenerated, and the manifests for 15–19 follow 0.20.1's rules, with `utils/timeout.h` (`d8e43231`), `utils/errcodes.h`, `datatype/timestamp.h` and `common/scram-common.h`, and match its bytes. `TimeoutTests` checks `get_timeout_active` under a set and an unset `statement_timeout` on 15–19. The helper transitions record `DatumGetHeapTupleHeader`, `DatumGetHeapTupleHeaderCopy` and `HeapTupleHeaderGetTypMod`, which minor releases turned into functions. |
 
-Open ports, smallest first:
-
-| Upstream change | Required Ankus behavior |
-| --- | --- |
-
-Ported:
+Every code change in the delta is ported:
 
 | Upstream change | Ankus behavior and evidence |
 | --- | --- |
