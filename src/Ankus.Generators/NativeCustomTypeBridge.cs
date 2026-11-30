@@ -66,9 +66,15 @@ internal static class NativeCustomTypeBridge
         """;
 
     /// <summary>
-    /// Gets text I/O helpers emitted only for extensions declaring custom base types.
+    /// Names the function that reads a custom-type argument's declared SQL type.
     /// </summary>
-    internal const string TextSource = """
+    internal const string ArgumentTypeFunction = "ankus_declared_argument_type";
+
+    /// <summary>
+    /// Gets the declared argument type reader, emitted with the text helpers for an extension declaring custom base types,
+    /// or before the first function that takes one, such as PostgreSQL's text search types.
+    /// </summary>
+    internal const string ArgumentTypeSource = """
         static Oid
         ankus_declared_argument_type(FunctionCallInfo call, int index)
         {
@@ -82,6 +88,12 @@ internal static class NativeCustomTypeBridge
             return getBaseType(type);
         }
 
+        """;
+
+    /// <summary>
+    /// Gets text I/O helpers emitted only for extensions declaring custom base types.
+    /// </summary>
+    internal const string TextSource = """
         static void
         ankus_read_cstring(Datum datum, AnkusValue *value, AnkusInputBuffer *owned)
         {

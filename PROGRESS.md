@@ -564,6 +564,14 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   another suite on the same machine, and the second regress run in
   `NewSolutionScaffoldsRunnableRegressionSetup` failed with "timeout expired"
   after 15 seconds; the system log shows no TCP port exhaustion in that hour.
+- An extension whose only custom-type arguments were PostgreSQL's text search
+  types failed its native build with an undeclared
+  `ankus_declared_argument_type`, which came only with the extension's own base
+  types. The bridge now defines it before the first function that calls it. A
+  consumer check found it in a fresh `ankus new` solution with the text search
+  guide's `Score` function. Repository extensions declare base types, so their
+  bridges always had it. Generator tests cover such a function, an aggregate,
+  which reads its arguments another way, and an extension with both.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four

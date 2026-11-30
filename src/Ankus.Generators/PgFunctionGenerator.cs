@@ -380,6 +380,19 @@ public sealed class PgFunctionGenerator : IIncrementalGenerator
         }
 
         GeneratorSourceBuilder native = new GeneratorSourceBuilder(NativeBridge.Source).Append(magic).Append(NativeSignalRoutingBridge.Source);
+        bool hasArgumentType = false;
+
+        // A function that takes a custom type, including PostgreSQL's text search types, which an extension never declares,
+        // reads the type its SQL declaration names.
+        void AppendArgumentType(NativeFunctionEmission emission)
+        {
+            if (!hasArgumentType && emission.Body.Contains(NativeCustomTypeBridge.ArgumentTypeFunction + "(", StringComparison.Ordinal))
+            {
+                native.AppendLine(NativeCustomTypeBridge.ArgumentTypeSource);
+                hasArgumentType = true;
+            }
+        }
+
         foreach (GeneratorProblem problem in prefixOutput.Analysis.Problems)
         {
             problem.Report(compilation, context);
@@ -428,6 +441,8 @@ public sealed class PgFunctionGenerator : IIncrementalGenerator
             native.AppendLine(NativeCustomTypeBridge.Source);
             if (!customTypes.IsEmpty)
             {
+                native.AppendLine(NativeCustomTypeBridge.ArgumentTypeSource);
+                hasArgumentType = true;
                 native.AppendLine(NativeCustomTypeBridge.TextSource);
                 if (customTypes.Any(static type => type.Analysis.Model?.BinaryProtocol == true))
                 {
@@ -924,12 +939,14 @@ public sealed class PgFunctionGenerator : IIncrementalGenerator
                 }
 
                 FunctionEmission emission = functionEmission!;
+                AppendArgumentType(emission.Native);
                 emission.AppendTo(managed, native, exports, ensureManagedReady);
                 sql = new(declaration, functionSql!.Compose(typeProviders), emission.IsPlannerSupport);
             }
             else
             {
                 FunctionEmission emission = functionEmission!;
+                AppendArgumentType(emission.Native);
                 emission.AppendTo(managed, native, exports, ensureManagedReady);
                 sql = new(declaration, functionSql!.Compose(typeProviders), false);
             }
@@ -1107,6 +1124,7 @@ public sealed class PgFunctionGenerator : IIncrementalGenerator
 
                 string callback = helperAnalysis.Callback;
                 managed.Append(helperOutput.Boundary.Managed);
+                AppendArgumentType(helperOutput.Boundary.Native);
                 helperOutput.Boundary.Native.AppendTo(native, ensureManagedReady);
                 exports.Append(helperOutput.Boundary.Exports);
                 var helperSql = new SqlFunction(helper.Declaration, helperOutput.Sql.Compose(typeProviders), helperOutput.SqlModel.IsPlannerSupport, requiresAggregateContext: true);
