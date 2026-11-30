@@ -68,13 +68,19 @@ public sealed partial class NativeBindingNativeTests
                             throw new InvalidOperationException("Node allocations used reference discriminator values: " + NativeBinding.NodeLayouts);
                         }
 
-                        return [sizeof(Node), sizeof(Parent), sizeof(Leaf), (uint)value.parent.type, value.parent.data, value.value, (uint)NodeTag.T_Added];
+                        return [sizeof(Node), sizeof(Parent), sizeof(Leaf), (uint)value.parent.type, value.parent.data, value.value, (uint)NodeTag.T_Added,
+                            Tag<Parent>(), Tag<Leaf>()];
                     }
 
                     private static bool Accepts<T>(uint tag) where T : unmanaged, IPgNativeNode => T.AcceptsTag(tag);
+
+                    private static uint Tag<T>() where T : unmanaged, IPgNativeTaggedNode => T.Tag;
                 }
                 """;
-            Assert.AreSequenceEqual<long>([4, 8, 12, 99, -31, 81, 123], GeneratedBindingCompilation.Run(binding, Harness, context.CancellationToken));
+            // Each node type carries the selected headers' tag of its own name; Node has no T_Node, so it carries none.
+            Assert.AreSequenceEqual<long>([4, 8, 12, 99, -31, 81, 123, 41, 99], GeneratedBindingCompilation.Run(binding, Harness, context.CancellationToken));
+            Assert.Contains("struct @Node : global::Ankus.IPgNativeNode\n", binding.Source);
+            Assert.Contains("struct @Leaf : global::Ankus.IPgNativeTaggedNode\n", binding.Source);
         }
         finally
         {

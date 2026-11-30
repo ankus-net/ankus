@@ -28,6 +28,14 @@ public sealed partial class NodeTests(TestContext context)
         => CheckAsync("SELECT datatype.node_raw_pointer_casts()", "True|True|True|True");
 
     /// <summary>
+    /// Nodes allocate and test by type with the selected headers' tag of the type's name, as pgrx 0.20's
+    /// <c>makeNode!</c> and <c>IsA!</c> do, and the server reads the allocated node by that tag.
+    /// </summary>
+    [TestMethod]
+    public Task NodesAllocateAndTestByType()
+        => CheckAsync("SELECT datatype.node_typed_tags()", "True|True|{RANGETBLREF :rtindex 5}|True");
+
+    /// <summary>
     /// Native AlternativeSubPlan casts through Expr and Node retain identity while rejecting an unrelated Var.
     /// </summary>
     [TestMethod]

@@ -35,6 +35,9 @@ public sealed unsafe partial class NodeReferenceTests
         Assert.AreEqual(7U, roundtrip.Tag);
         Assert.IsTrue(root.IsA(7));
         Assert.IsFalse(root.IsA(8));
+        Assert.IsTrue(root.IsA<SampleNode>());
+        Assert.IsTrue(PgNodes.DangerousIsA<SampleNode>(&value));
+        Assert.IsFalse(PgNodes.DangerousIsA<SampleNode>(null));
         Assert.AreEqual(9, roundtrip.Value._number);
         Assert.AreEqual((nint)(&value), (nint)root.DangerousGetPointer());
         roundtrip.Value = new SampleNode { _tag = 7, _number = -51 };
@@ -61,6 +64,8 @@ public sealed unsafe partial class NodeReferenceTests
         };
         PgNodeReference<NodeHeader> root = PgNodes.Borrow(PgMemoryContext.Current.DangerousBorrow<NodeHeader>(&value)!);
         Assert.AreEqual(uint.MaxValue, root.Tag);
+        Assert.IsFalse(root.IsA<SampleNode>());
+        Assert.IsFalse(PgNodes.DangerousIsA<SampleNode>(&value));
         Assert.IsNull(root.TryCast<SampleNode>());
         root.Value = new NodeHeader { _tag = 7 };
         Assert.ThrowsExactly<InvalidCastException>(root.TryCast<SampleNode>);
@@ -414,7 +419,7 @@ public sealed unsafe partial class NodeReferenceTests
     /// <summary>
     /// Supplies a concrete two-field node independent of the generated declaration implementation.
     /// </summary>
-    private struct SampleNode : IPgNativeNode
+    private struct SampleNode : IPgNativeTaggedNode
     {
         /// <summary>
         /// Carries the actual tag prefix.
@@ -432,6 +437,7 @@ public sealed unsafe partial class NodeReferenceTests
         static int IPgNativeType.NativeSize => Contract.Current.Size;
         static int IPgNativeType.NativeAlignment => Contract.Current.Alignment;
         static bool IPgNativeNode.AcceptsTag(uint tag) => tag == 7;
+        static uint IPgNativeTaggedNode.Tag => 7;
     }
 
     /// <summary>

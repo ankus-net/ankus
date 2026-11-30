@@ -15,6 +15,24 @@ public sealed unsafe partial class NodeReferenceTests
     private static void ResetOutputReleases() => s_outputReleases = 0;
 
     /// <summary>
+    /// Allocating by type writes the type's own tag, as C's <c>makeNode</c> does.
+    /// </summary>
+    [TestMethod]
+    public void NodeAllocationByTypeWritesItsOwnTag()
+    {
+        using var contract = new Contract();
+        using var fixture = new MemoryContextTestFixture();
+        using MemoryContextTestFixture.Scope scope = MemoryContextTestFixture.Enter();
+        byte[] storage = new byte[8];
+        fixture.Handler = request => request._operation == NativeMemoryOperation.NativeBinding
+            ? Respond(fixture, request) : fixture.RespondWithStorage(request, storage);
+        using PgNativeBox<SampleNode> box = PgNodes.DangerousAllocate<SampleNode>(PgMemoryContext.Current);
+        Assert.AreEqual(7U, box.Value._tag);
+        Assert.AreEqual(0, box.Value._number);
+        Assert.AreEqual(PgAllocationOptions.Zeroed, box.Options);
+    }
+
+    /// <summary>
     /// Allocation uses measured alignment, zero initialization and only the exact four-byte caller tag.
     /// </summary>
     /// <param name="tag">The exact tag, including values outside the sample cast predicate.</param>

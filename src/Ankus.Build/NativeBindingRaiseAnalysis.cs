@@ -13,8 +13,10 @@ namespace Ankus.Build;
 /// compiler builtins or <c>ExceptionalCondition</c>, which aborts the process instead of raising an ERROR. A call
 /// through a function pointer, inline assembly or integer division or remainder by anything but a constant other than
 /// zero and minus one disqualifies it, since PostgreSQL turns a division fault into an ERROR from its signal handler. A
-/// helper that calls itself, directly or through others, is treated as able to raise. The bodies are read with libclang
-/// from a serialized AST, since a JSON dump of them can exceed half a gigabyte with the Windows SDK headers.
+/// helper that calls itself, directly or through others, is treated as able to raise. Such a helper that also reads or
+/// writes no variable with static or thread storage, directly or through the helpers it calls, runs on any thread, as
+/// pgrx 0.20 runs a translated body that touches no C global. The bodies are read with libclang from a serialized AST,
+/// since a JSON dump of them can exceed half a gigabyte with the Windows SDK headers.
 /// </remarks>
 internal sealed class NativeBindingRaiseAnalysis
 {
@@ -26,6 +28,8 @@ internal sealed class NativeBindingRaiseAnalysis
     private readonly Dictionary<string, NativeClangCursor> _definitions;
     private readonly Dictionary<string, bool> _results = new(StringComparer.Ordinal);
     private readonly HashSet<string> _visiting = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _globalFree = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _visitingGlobals = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Indexes the translation unit's helper definitions.
@@ -75,12 +79,12 @@ internal sealed class NativeBindingRaiseAnalysis
         string file = Path.Join(directory, "native-bodies.c");
         string ast = Path.Join(directory, "native-bodies.ast");
         await File.WriteAllTextAsync(file, "#include <native-bodies.h>\n", cancellationToken);
-        IReadOnlySet<string> safe;
+        NativeRaiseFindings findings;
         try
         {
             await NativeBindingHeaderCommand.InspectAsync(installation, frontend, file, Path.Join(directory, "native-bodies.txt"), directory,
                 cancellationToken, dumpAst: false, serializedAst: ast, inspectBodies: true, systemIncludes: [include]);
-            safe = await InspectAsync(ast, library, functions, directory, cancellationToken);
+            findings = await InspectAsync(ast, library, functions, directory, cancellationToken);
         }
         catch (InvalidOperationException error)
         {
@@ -96,7 +100,9 @@ internal sealed class NativeBindingRaiseAnalysis
         var marked = new SortedDictionary<string, NativeHeaderSymbol>(StringComparer.Ordinal);
         foreach ((string name, NativeHeaderSymbol symbol) in symbols)
         {
-            marked.Add(name, symbol.IsFunction && safe.Contains(symbol.NativeName) ? symbol with { CannotRaise = true } : symbol);
+            marked.Add(name, symbol.IsFunction && findings.CannotRaise.Contains(symbol.NativeName)
+                ? symbol with { CannotRaise = true, AnyThread = findings.AnyThread.Contains(symbol.NativeName) }
+                : symbol);
         }
 
         return new ReadOnlyDictionary<string, NativeHeaderSymbol>(marked);
@@ -110,8 +116,8 @@ internal sealed class NativeBindingRaiseAnalysis
     /// <param name="functions">The C names of the functions to check.</param>
     /// <param name="directory">A scratch directory for the worker's request and output.</param>
     /// <param name="cancellationToken">Stops the worker.</param>
-    /// <returns>The functions whose calls cannot raise.</returns>
-    internal static async Task<IReadOnlySet<string>> InspectAsync(string ast, string library, IReadOnlyList<string> functions, string directory,
+    /// <returns>The functions whose calls cannot raise, and those of them that reach no C global.</returns>
+    internal static async Task<NativeRaiseFindings> InspectAsync(string ast, string library, IReadOnlyList<string> functions, string directory,
         CancellationToken cancellationToken)
     {
         string input = Path.Join(directory, "native-raise-request.json");
@@ -120,13 +126,13 @@ internal sealed class NativeBindingRaiseAnalysis
             cancellationToken);
         await NativeBindingRecordWorker.RunProcessAsync("binding-raise-worker", "Native raise analysis worker", input, output, directory, cancellationToken);
         await using FileStream result = File.OpenRead(output);
-        string[] found = await JsonSerializer.DeserializeAsync<string[]>(result, NativeBindingRecordWorker.JsonOptions, cancellationToken)
-            ?? throw new FormatException("Missing native raise analysis result.");
-        return found.ToHashSet(StringComparer.Ordinal);
+        NativeRaiseObservations found = await JsonSerializer.DeserializeAsync<NativeRaiseObservations>(result, NativeBindingRecordWorker.JsonOptions,
+            cancellationToken) ?? throw new FormatException("Missing native raise analysis result.");
+        return new NativeRaiseFindings(found.CannotRaise.ToHashSet(StringComparer.Ordinal), found.AnyThread.ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>
-    /// Runs once in a dedicated process and writes the functions that cannot raise as a JSON array.
+    /// Runs once in a dedicated process and writes the functions that cannot raise, and those that reach no C global.
     /// </summary>
     /// <param name="arguments">The request file.</param>
     internal static async Task RunWorkerAsync(string[] arguments)
@@ -164,8 +170,9 @@ internal sealed class NativeBindingRaiseAnalysis
         using NativeClangUnit unit = library.Load(request.Ast);
         var analysis = new NativeBindingRaiseAnalysis(library, unit);
         string[] found = [.. request.Functions.Where(analysis.CannotRaise).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        string[] anyThread = [.. found.Where(analysis.GlobalFree)];
         await using Stream output = Console.OpenStandardOutput();
-        await JsonSerializer.SerializeAsync(output, found, NativeBindingRecordWorker.JsonOptions);
+        await JsonSerializer.SerializeAsync(output, new NativeRaiseObservations(found, anyThread), NativeBindingRecordWorker.JsonOptions);
     }
 
     /// <summary>
@@ -226,6 +233,52 @@ internal sealed class NativeBindingRaiseAnalysis
         return true;
     }
 
+    /// <summary>
+    /// Determines whether a helper's body reads or writes no variable with static or thread storage, directly or through
+    /// the helpers it calls. Only the C library's memory and string functions, compiler builtins and
+    /// <c>ExceptionalCondition</c>, which ends the process, may be called outside the helpers.
+    /// </summary>
+    /// <param name="name">The function's C name.</param>
+    /// <returns>Whether the headers prove that the call reaches no C global.</returns>
+    private bool GlobalFree(string name)
+    {
+        if (_globalFree.TryGetValue(name, out bool known))
+        {
+            return known;
+        }
+
+        if (!_definitions.TryGetValue(name, out NativeClangCursor definition) || !_visitingGlobals.Add(name))
+        {
+            return false;
+        }
+
+        bool result = true;
+        foreach (NativeClangCursor cursor in _clang.Children(definition, recursive: true))
+        {
+            // CXCursor_DeclRefExpr naming a CXCursor_VarDecl with static or thread storage.
+            if (cursor.Kind == 101 && _clang.Referenced(cursor) is { Kind: 9 } variable && HasGlobalStorage(variable))
+            {
+                result = false;
+                break;
+            }
+
+            // CXCursor_CallExpr naming a CXCursor_FunctionDecl.
+            if (cursor.Kind == 103 && _clang.Referenced(cursor) is { Kind: 8 } callee && _clang.Name(callee) is string function &&
+                !(s_library.Contains(function) || function.StartsWith("__builtin_", StringComparison.Ordinal)) && !GlobalFree(function))
+            {
+                result = false;
+                break;
+            }
+        }
+
+        _visitingGlobals.Remove(name);
+        _globalFree[name] = result;
+        return result;
+    }
+
+    private unsafe bool HasGlobalStorage(NativeClangCursor variable)
+        => ((delegate* unmanaged[Cdecl]<NativeClangCursor, int>)_clang.Export("clang_Cursor_hasVarDeclGlobalStorage"))(variable) != 0;
+
     private bool Floating(NativeClangCursor operation)
         => _clang.Transform(_clang.Type(operation), "clang_getCanonicalType").Kind is 21 or 22 or 23 or 30 or 31 or 32 or 39 or 40;
 
@@ -241,3 +294,17 @@ internal sealed class NativeBindingRaiseAnalysis
 /// <param name="Library">The libclang module matching its compiler.</param>
 /// <param name="Functions">The C names of the functions to check.</param>
 internal sealed record NativeRaiseRequest(string Ast, string Library, IReadOnlyList<string> Functions);
+
+/// <summary>
+/// Carries the raise analysis worker's result.
+/// </summary>
+/// <param name="CannotRaise">The functions whose calls cannot raise.</param>
+/// <param name="AnyThread">Those of them that reach no C global.</param>
+internal sealed record NativeRaiseObservations(IReadOnlyList<string> CannotRaise, IReadOnlyList<string> AnyThread);
+
+/// <summary>
+/// Holds the raise analysis's findings.
+/// </summary>
+/// <param name="CannotRaise">The functions whose calls cannot raise.</param>
+/// <param name="AnyThread">Those of them that reach no C global, which run on any thread.</param>
+internal sealed record NativeRaiseFindings(IReadOnlySet<string> CannotRaise, IReadOnlySet<string> AnyThread);

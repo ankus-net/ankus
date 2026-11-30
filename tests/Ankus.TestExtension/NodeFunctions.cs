@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Ankus.Postgres;
 
 namespace Ankus.TestExtension;
@@ -46,6 +47,28 @@ public static unsafe partial class NodeFunctions
         bool rejected = PgNodes.DangerousTryCast<Var>(node) == null;
         bool nulls = !PgNodes.DangerousIsA(null, (uint)NodeTag.T_RangeTblRef) && PgNodes.DangerousTryCast<Node>(null) == null;
         return $"{tags}|{accepted}|{rejected}|{nulls}";
+    }
+
+    /// <summary>
+    /// Allocates and tests nodes by type, as pgrx 0.20's <c>makeNode!</c> and <c>IsA!</c> do. The server reads the
+    /// allocated node by its tag, and an <c>OpExpr</c> tagged <c>T_DistinctExpr</c> is a DistinctExpr only by its tag.
+    /// </summary>
+    /// <returns>The written tag, the type tests, the server's text for the node and the shared structure's tests.</returns>
+    [PgFunction]
+    public static string NodeTypedTags()
+    {
+        using PgMemoryContext owner = PgMemoryContext.Create("typed node tags");
+        using PgNativeBox<RangeTblRef> value = PgNodes.DangerousAllocate<RangeTblRef>(owner);
+        value.Value = value.Value with { rtindex = 5 };
+        void* node = value.DangerousGetPointer();
+        bool tag = *(uint*)node == (uint)NodeTag.T_RangeTblRef;
+        bool tests = PgNodes.DangerousIsA<RangeTblRef>(node) && !PgNodes.DangerousIsA<Var>(node) &&
+            !PgNodes.DangerousIsA<RangeTblRef>(null) && PgNodes.Borrow(value.Borrow()).TryCast<Node>()!.IsA<RangeTblRef>();
+        string text = Marshal.PtrToStringUTF8((nint)NativeMethods.nodeToString(node)) ?? string.Empty;
+        using PgNativeBox<OpExpr> distinct = owner.CreateBox(new OpExpr { xpr = new Expr { type = NodeTag.T_DistinctExpr } });
+        bool shared = !PgNodes.DangerousIsA<OpExpr>(distinct.DangerousGetPointer()) &&
+            PgNodes.DangerousIsA(distinct.DangerousGetPointer(), (uint)NodeTag.T_DistinctExpr);
+        return $"{tag}|{tests}|{text}|{shared}";
     }
 
     /// <summary>

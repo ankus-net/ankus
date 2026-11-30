@@ -68,6 +68,26 @@ Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 Whether the stored tag is exactly equal.
 
+<a id="member-28224657472f91af"></a>
+
+### IsA&lt;TTarget&gt;()
+
+Tests whether the stored tag is exactly a node type's own, as C's <code>IsA</code> does.
+
+```csharp
+public bool IsA<TTarget>() where TTarget : unmanaged, IPgNativeTaggedNode
+```
+
+Type parameters:
+
+`TTarget`
+
+The generated node type whose tag to compare, such as <code>Query</code> for <code>T_Query</code>.
+
+Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+Whether the stored tag is the type's. A node of a type C derives from it has another tag.
+
 <a id="member-c335b2621f727a46"></a>
 
 ### TryCast&lt;TTarget&gt;()

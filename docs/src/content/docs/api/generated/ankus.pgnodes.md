@@ -49,6 +49,39 @@ The representation's complete size, alignment and selected-header ABI are checke
 remains responsible for the validity and lifetime of native pointer members. A tag does not
 prove that those members refer to valid objects.
 
+<a id="member-43441fa6c853a1cc"></a>
+
+### DangerousAllocate&lt;T&gt;(PgMemoryContext?)
+
+Allocates a zeroed native node with its type's own tag, as C's <code>makeNode(Query)</code> and pgrx's <code>makeNode!</code> do.
+
+```csharp
+public static PgNativeBox<T> DangerousAllocate<T>(PgMemoryContext? context = null) where T : unmanaged, IPgNativeTaggedNode
+```
+
+Type parameters:
+
+`T`
+
+The generated node type, whose tag the node gets.
+
+Parameters:
+
+`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
+
+The allocation owner, or null for the current context.
+
+Returns: <code>PgNativeBox&lt;T&gt;</code>
+
+An individually owned box, which can transfer ownership to its context.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No backend callback is active, or the type's ABI doesn't match the server.
+
+The caller must initialize all fields required by subsequent native operations. Pointer fields retain native
+lifetime obligations. Native allocator restrictions apply to individual disposal and ownership transfer.
+
 <a id="member-4529cc66e6d643f5"></a>
 
 ### DangerousAllocate&lt;T&gt;(uint, PgMemoryContext?)
@@ -109,6 +142,37 @@ Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 Whether the pointer is non-NULL and its tag is exactly equal.
 
 The caller must guarantee that a non-NULL pointer addresses a live node, whose first field is its tag.
+
+<a id="member-c6eee4890be00be6"></a>
+
+### DangerousIsA&lt;T&gt;(void*)
+
+Tests a raw node pointer for the tag of a node type, treating NULL as no match, as C's <code>IsA(node, Query)</code> and
+pgrx's <code>IsA!</code> do.
+
+```csharp
+public static bool DangerousIsA<T>(void* node) where T : unmanaged, IPgNativeTaggedNode
+```
+
+Type parameters:
+
+`T`
+
+The generated node type whose own tag to compare, such as <code>Query</code> for <code>T_Query</code>.
+
+Parameters:
+
+`node` — [void*](https://learn.microsoft.com/dotnet/api/system.void)
+
+A node pointer such as a list element or plan field, or NULL.
+
+Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+Whether the pointer is non-NULL and its tag is exactly the type's.
+
+The caller must guarantee that a non-NULL pointer addresses a live node, whose first field is its tag. A node of a
+type C derives from <code class="typeparamref">T</code> has another tag, so it doesn't match; use
+[DangerousTryCast&lt;TTarget&gt;(void*)](/api/ankus.pgnodes/#member-2dee1214b62b7aaa) to accept those too.
 
 <a id="member-2dee1214b62b7aaa"></a>
 

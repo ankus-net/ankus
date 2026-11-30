@@ -507,9 +507,13 @@ internal sealed record NativeHeaderRequest(string Name, string NativeName, bool 
 /// <param name="Attributes">The declaration's compiler attribute kinds.</param>
 /// <param name="Linkage">How the extension reaches a global defined in the server executable.</param>
 /// <param name="CannotRaise">Whether the headers prove that calling the function cannot raise a PostgreSQL error.</param>
+/// <param name="AnyThread">
+/// Whether the headers also prove that the call reaches no C global, so it runs on any thread without a backend callback,
+/// as pgrx 0.20 runs such translated bodies.
+/// </param>
 internal sealed record NativeHeaderSymbol(string NativeName, string LinkageName, bool IsFunction, NativeHeaderType Type,
     IReadOnlyList<string> ParameterNames, bool DoesNotReturn, bool IsThreadLocal, string StorageClass, IReadOnlyList<string> Attributes,
-    NativeHeaderLinkage Linkage = NativeHeaderLinkage.Direct, bool CannotRaise = false);
+    NativeHeaderLinkage Linkage = NativeHeaderLinkage.Direct, bool CannotRaise = false, bool AnyThread = false);
 
 /// <summary>
 /// Describes how an extension refers to a global that the server executable defines.

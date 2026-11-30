@@ -98,13 +98,14 @@ internal static partial class NativeBindingRecordCSharp
             => Method(call.Symbol.NativeName,
                 [.. call.Parameters.Select((parameter, index) =>
                     (index < call.Symbol.ParameterNames.Count ? call.Symbol.ParameterNames[index] : "", parameter.StorageType))],
-                call.Result?.StorageType, method, accessor, visibility, direct: call.Symbol.CannotRaise);
+                call.Result?.StorageType, method, accessor, visibility, direct: call.Symbol.CannotRaise,
+                anyThread: call.Symbol.CannotRaise && call.Symbol.AnyThread);
 
         /// <summary>
         /// Shares managed frame transport independently of the native target's declaration or lookup mechanism.
         /// </summary>
         private void Method(string nativeName, (string Name, int Type)[] nativeParameters, int? nativeResult,
-            string method, string accessor, string visibility = "public", bool indirect = false, bool direct = false)
+            string method, string accessor, string visibility = "public", bool indirect = false, bool direct = false, bool anyThread = false)
         {
             NativeBindingCallFrame frame = NativeBindingCallFrameLayout.Create(graph,
                 [.. nativeParameters.Select(static parameter => parameter.Type)], nativeResult);
@@ -122,7 +123,10 @@ internal static partial class NativeBindingRecordCSharp
             bool separate = indirect || heap;
             // A body the headers show cannot raise an error runs as a C caller would run it, without the guard.
             direct &= !separate;
-            Summary("Invokes " + nativeName + (direct ? ", which cannot raise a PostgreSQL error, without the error guard."
+            // A body that also reaches no C global runs on any thread, as pgrx 0.20 runs such translated bodies.
+            anyThread &= direct;
+            Summary("Invokes " + nativeName + (anyThread ? ", which cannot raise a PostgreSQL error or reach a C global, on any thread."
+                : direct ? ", which cannot raise a PostgreSQL error, without the error guard."
                 : " beneath the active PostgreSQL error guard."), "    ");
             foreach ((string name, _) in parameters.Skip(indirect ? 1 : 0))
             {
@@ -134,7 +138,9 @@ internal static partial class NativeBindingRecordCSharp
                 Line("    /// <returns>The exact native result. Referenced storage retains its native ownership and lifetime.</returns>");
             }
 
-            Line("    /// <remarks>Requires the matching native binding and an active backend callback. Raw pointers and callback addresses remain the caller's responsibility.</remarks>");
+            Line(anyThread
+                ? "    /// <remarks>Needs no backend callback or thread. Raw pointers remain the caller's responsibility.</remarks>"
+                : "    /// <remarks>Requires the matching native binding and an active backend callback. Raw pointers and callback addresses remain the caller's responsibility.</remarks>");
             if (visibility == "public")
             {
                 Line("    [global::Ankus.CompilerServices.NativeUnsafeAccess]");
@@ -144,9 +150,10 @@ internal static partial class NativeBindingRecordCSharp
             // A call with a stack frame validates its binding in the call that runs it, which looks the body up only once
             // the binding is accepted. An indirect call first rejects a null target, and a heap frame is allocated only
             // after validation, so both validate first.
-            string entry = direct ? "InvokeDirect" : "Invoke";
+            string entry = anyThread ? "InvokeAnyThread" : direct ? "InvokeDirect" : "Invoke";
             string major = Number(graph.Target.PostgresVersion / 10000);
-            string body = separate ? $"@{accessor}()" : $"\"__ANKUS_RECORD_IDENTITY__\"u8, {major}, {AcceptedReference}, &@{accessor}";
+            string body = separate ? $"@{accessor}()" : anyThread ? $"&@{accessor}"
+                : $"\"__ANKUS_RECORD_IDENTITY__\"u8, {major}, {AcceptedReference}, &@{accessor}";
             string unsafeModifier = frame.AllocationSize == 0 && separate ? "" : "unsafe ";
             string hide = parameters.Count == 0 && method != "Equals" ? Hide(method) : "";
             string staticModifier = indirect ? "" : "static ";

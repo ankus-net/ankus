@@ -612,13 +612,17 @@ public sealed partial class ToolCommandTests
 
         File.Delete(unsafeProbe);
         string published = Path.Join(root, "published");
-        // The headers show which helpers cannot raise an error, and only those run without the guard (#115).
+        // The headers show which helpers cannot raise an error, and only those run without the guard (#115). Those that also
+        // reach no C global run on any thread, as pgrx 0.20 runs such translated bodies; MemoryContextSwitchTo writes
+        // CurrentMemoryContext, so it still needs the backend thread.
         string companion = await File.ReadAllTextAsync(Directory.GetFiles(Path.Join(consumer, "obj"), "native-binding.g.cs",
             SearchOption.AllDirectories).First(), token);
-        foreach (string helper in new[] { "GETSTRUCT", "MemoryContextSwitchTo", "BufferIsLocal", "TupleDescAttr" })
+        foreach (string helper in new[] { "GETSTRUCT", "BufferIsLocal", "TupleDescAttr" })
         {
-            Assert.AreEqual("InvokeDirect", RawCallEntry(companion, helper), helper);
+            Assert.AreEqual("InvokeAnyThread", RawCallEntry(companion, helper), helper);
         }
+
+        Assert.AreEqual("InvokeDirect", RawCallEntry(companion, "MemoryContextSwitchTo"));
 
         foreach (string function in new[] { "pq_sendint32", "type_is_array", "PageInit" })
         {

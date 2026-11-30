@@ -40,8 +40,6 @@ Open ports, smallest first:
 
 | Upstream change | Required Ankus behavior |
 | --- | --- |
-| Typed node tags, `fa05ec25`, `a3624710` | `Allocate<T>`, `IsA<T>` and typed list access from each node type's tag. |
-| Global-free inline bodies, `a2ee5ec4` | Decide whether bodies that touch no backend state may run without an admitted callback. |
 | Windows Clang 22, `f4baa1c0` | Verify header inspection with Clang 22 on Windows. |
 | Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | Wrappers for the function-like macros pgrx translates, with a skip report. |
 | Text search, `29e24d37` | `tsvector` and `tsquery` types, operators, ranking and configuration lookups. |
@@ -70,6 +68,8 @@ Ported:
 | Interrupt check off-thread, `f6a1dacc` | `PgInterrupts.Check` rejects another thread before reading backend state (`OtherThreadsCannotReachTheBackend`). |
 | Typed constants, `d979b04e` | `PgTransactionId.Max` and `PgMultiXactId` with `Invalid`, `First` and `Max`; `PgOid.Invalid` is `InvalidRelFileNumber`. Each matches the headers of 15 through 19 (`TypedConstantsMatchTheHeaders`). |
 | Raw node casts, `4c8a5e0d` | `PgNodes.DangerousIsA` and `DangerousTryCast<T>` for raw node pointers, with NULL as no match and the original address kept (`RawNodePointersCastByTag`). |
+| Typed node tags, `fa05ec25`, `a3624710` | Each generated node type whose name has a `T_` tag implements `IPgNativeTaggedNode`; `PgNodes.DangerousIsA<T>`, `DangerousAllocate<T>` and `PgNodeReference.IsA<T>` use it, and `DistinctExpr` and `NullIfExpr`, which C# sees as `OpExpr`, use their tags (`NodesAllocateAndTestByType`, `SelectedNodeTagsFollowNativeDeclarations`). Lists of nodes hold pointers, which these test and `DangerousTryCast<T>` casts. |
+| Global-free inline bodies, `a2ee5ec4` | A helper whose body cannot raise and reaches no variable with static or thread storage, directly or through the helpers it calls, runs on any thread without a backend callback; one that writes a global still requires the backend thread (`HelpersThatCannotRaiseAreFound`, `CallsThatReachNoGlobalNeedNoCallback`, `HelpersReachingNoGlobalRunOnAnyThread`). |
 | Extension version, `edf43ae0` | Generated `Ankus.Generated.PgExtensionInfo.Version` and `PackageVersion`; the version equals `pg_extension.extversion` (`GeneratedExtensionVersionMatchesTheInstalledOne`). |
 | Shared tests schema, `35add593` | The fixture creates `tests` outside extension membership before `CREATE EXTENSION ... CASCADE`, and test builds don't create `[PgSchema("tests")]` (`TestModeLeavesTheSharedTestsSchemaToTheHarness`, `FixtureInstallsRequiredExtensionsWithCascade`). |
 | Reporting below ERROR, `435d2c16`, `9ee9e685`, `3ad2902c` | A context callback's ERROR during a NOTICE reaches managed code as a catchable `PgException` (`ErrorsRaisedWhileReportingANoticeAreCaught`); a reported ERROR's domain is freed with it (`ReportedDomainsAreFreedWithTheirErrors`); no generated context is a child of `ErrorContext` (`NoGeneratedContextLivesUnderErrorContext`). The logging guide says a report below ERROR can throw. |

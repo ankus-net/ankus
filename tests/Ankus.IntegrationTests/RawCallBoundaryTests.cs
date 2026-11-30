@@ -28,6 +28,14 @@ public sealed class RawCallBoundaryTests(TestContext context)
         => ScalarAsync("SELECT raw_call_boundary.worker_threads_are_rejected()", $"{Rejected}|{Rejected}|{Rejected}|{Rejected}|True");
 
     /// <summary>
+    /// A helper whose body cannot raise or reach a C global, such as <c>MAXALIGN</c>, runs on a worker thread, as pgrx 0.20
+    /// runs such translated bodies, while one that writes a global still requires the backend callback.
+    /// </summary>
+    [TestMethod]
+    public Task HelpersReachingNoGlobalRunOnAnyThread()
+        => ScalarAsync("SELECT raw_call_boundary.helpers_reaching_no_global_run_on_any_thread()", $"16|{Rejected}|True");
+
+    /// <summary>
     /// An ERROR from a generated call reaches managed code with its SQLSTATE and message, and after the subtransaction
     /// rolls it back the same callback keeps calling and reading globals.
     /// </summary>
