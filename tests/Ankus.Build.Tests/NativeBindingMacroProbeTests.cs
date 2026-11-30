@@ -15,7 +15,8 @@ public sealed class NativeBindingMacroProbeTests
     {
         const string Headers = "#include \"postgres.h\"\n#include \"storage/bufmgr.h\"";
         string source = NativeBindingMacroProbe.Source(Headers, ["BT_READ", "ALL_CONNECTION_FAILURE_ERRNOS"], out Dictionary<int, string> lines);
-        string[] text = source.Split('\n');
+        // StringBuilder ends lines with the platform's newline.
+        string[] text = source.ReplaceLineEndings("\n").Split('\n');
         Assert.StartsWith(Headers, source);
         Assert.HasCount(2, lines);
         foreach ((int line, string name) in lines)
