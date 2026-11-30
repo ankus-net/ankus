@@ -75,6 +75,40 @@ public sealed partial class ToolCommandTests
     }
 
     /// <summary>
+    /// A postmaster that is starting or exiting can leave postmaster.pid empty, which pg_ctl status reports as an error;
+    /// the status waits for the file to be written or removed, as pg_ctl's own start wait does.
+    /// </summary>
+    [TestMethod]
+    public async Task DevelopmentClusterStatusWaitsForAnUnwrittenPidFile()
+    {
+        CancellationToken token = context.CancellationToken;
+        var cluster = new PostgresDevelopmentCluster(s_installation, CreateDirectory());
+        using PortReservation reservation = PortReservation.Create();
+        int port = reservation.Port;
+        reservation.Dispose();
+        try
+        {
+            Assert.IsTrue(await cluster.StartAsync(new PostgresDevelopmentOptions
+            {
+                Port = port,
+                TimeoutSeconds = (int)IntegrationEnvironment.StartupTimeout.TotalSeconds,
+            }, token));
+            await cluster.StopAsync(token);
+            string pidFile = Path.Join(cluster.DataDirectory, "postmaster.pid");
+            await File.WriteAllBytesAsync(pidFile, [], token);
+            Task<bool> status = cluster.IsRunningAsync(token);
+            await Task.Delay(TimeSpan.FromSeconds(1), token);
+            Assert.IsFalse(status.IsCompleted);
+            File.Delete(pidFile);
+            Assert.IsFalse(await status);
+        }
+        finally
+        {
+            await cluster.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
     /// A real occupied TCP port fails without touching the listener or discarding initialized data; retry succeeds.
     /// </summary>
     [TestMethod]

@@ -22,6 +22,16 @@ public sealed partial class PostgresDevelopmentCluster
     private static readonly Lock s_environmentLock = new();
 
     /// <summary>
+    /// Bounds the status queries that wait for a starting or exiting postmaster to settle its PID file.
+    /// </summary>
+    private const int StatusAttempts = 40;
+
+    /// <summary>
+    /// Separates those status queries.
+    /// </summary>
+    private static readonly TimeSpan s_statusRetryDelay = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
     /// Lists the libpq variables pg_regress removes from its temporary instance's environment.
     /// </summary>
     private static readonly string[] s_clearedClientVariables = ["PGCHANNELBINDING", "PGCLIENTENCODING", "PGCONNECT_TIMEOUT",
@@ -492,13 +502,24 @@ public sealed partial class PostgresDevelopmentCluster
 
     private async Task<bool> QueryRunningAsync(CancellationToken cancellationToken)
     {
-        (int code, string output) = await RunAsync(_installation.PgCtlPath, ["status", "-D", DataDirectory], cancellationToken).ConfigureAwait(false);
-        return code switch
+        for (int attempt = 1; ; attempt++)
         {
-            0 => true,
-            3 => false,
-            _ => throw new InvalidOperationException($"PostgreSQL status failed ({code}): {output}"),
-        };
+            (int code, string output) = await RunAsync(_installation.PgCtlPath, ["status", "-D", DataDirectory], cancellationToken).ConfigureAwait(false);
+            if (code is 0 or 3)
+            {
+                return code == 0;
+            }
+
+            // A postmaster that is starting or exiting can leave postmaster.pid empty or partly written, which pg_ctl status
+            // reports as an error, on Windows only in the event log. pg_ctl's own start wait reads such a file as not yet
+            // started, so the query waits for the postmaster to finish writing or removing it.
+            if (attempt == StatusAttempts || !File.Exists(Path.Join(DataDirectory, "postmaster.pid")))
+            {
+                throw new InvalidOperationException($"PostgreSQL status failed ({code}): {output}");
+            }
+
+            await Task.Delay(s_statusRetryDelay, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

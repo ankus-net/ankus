@@ -573,6 +573,17 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   another suite on the same machine, and the second regress run in
   `NewSolutionScaffoldsRunnableRegressionSetup` failed with "timeout expired"
   after 15 seconds; the system log shows no TCP port exhaustion in that hour.
+- A development cluster's status waits while `postmaster.pid` exists but
+  `pg_ctl status` can't read it, as pg_ctl's own start wait does. In the
+  PostgreSQL platform versions run at `21d4c70a` (46498756374), Windows x64
+  with 13 failed `DevelopmentClusterRecoversAfterStartupFailure`: under load,
+  the postmaster meant to fail on an occupied port was still starting when the
+  5-second start gave up, and the cleanup's status found its PID file empty.
+  pg_ctl reported that only in the Windows event log, which recorded "server
+  did not start in time" and "the PID file ... is empty" at 20:51:44 UTC, so
+  Ankus saw exit code 1 with no output. The status now retries for up to 10
+  seconds while the file exists; a test that leaves an empty PID file for a
+  second fails with pg_ctl's message without the change.
 - An extension whose only custom-type arguments were PostgreSQL's text search
   types failed its native build with an undeclared
   `ankus_declared_argument_type`, which came only with the extension's own base
