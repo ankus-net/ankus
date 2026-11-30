@@ -29,6 +29,7 @@
     <ProjectReference Include="../../samples/Ankus.Examples.Errors/Ankus.Examples.Errors.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.CustomTypes/Ankus.Examples.CustomTypes.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.CustomScans/Ankus.Examples.CustomScans.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../samples/Ankus.Examples.ParallelScanLwLock/Ankus.Examples.ParallelScanLwLock.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.Composites/Ankus.Examples.Composites.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.Hello/Ankus.Examples.Hello.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.Operators/Ankus.Examples.Operators.csproj" ReferenceOutputAssembly="false" />

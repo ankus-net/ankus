@@ -183,6 +183,37 @@ that cannot rescan in place gets a new state for each restart, and Ankus gives
 it the same shared memory. PostgreSQL can also run a parallel plan without
 workers or shared memory; the scan then reads every row itself.
 
+For a value that a plain atomic can't update, lay out a `PgDsmLwLock<T>` field,
+a lightweight lock with the value it protects, as pgrx's `ParallelScanLwLock`
+does. Register a `PgDsmLwLockTranche` with `PgSharedMemory.Initialize` during
+shared preload, initialize the lock in place in `InitializeShared`, and take it
+through the handle:
+
+```csharp
+private static readonly PgDsmLwLockTranche Tranche = new("my_extension.scan");
+
+public struct Counter
+{
+    private PgDsmLwLock<long> _next;
+
+    [UnscopedRef]
+    public ref PgDsmLwLock<long> Next => ref _next;
+}
+
+public static void InitializeShared(State state, ref Counter memory) => memory.Next.Initialize(Tranche, 0);
+
+// In Read:
+using PgLwLockExclusiveGuard<long> next = memory.Exclusive(static (ref Counter counter) => ref counter.Next);
+next.Value++;
+```
+
+The guards are the ones `PgLwLock<T>` returns, so a callback releases a lock it
+didn't dispose, and recursive acquisition fails. The lock lives in the scan's
+memory, so take it only during a read; PostgreSQL frees the memory when the
+parallel scan ends. The
+[parallel scan lock sample](https://github.com/ankus-net/ankus/tree/main/samples/Ankus.Examples.ParallelScanLwLock)
+claims rows this way.
+
 Implementing the interface also declares that the provider's ordinary paths are
 safe to run inside a worker, for example on the inner side of a parallel join.
 Without it, managed paths are parallel-unsafe. Sort keys on a parallel path

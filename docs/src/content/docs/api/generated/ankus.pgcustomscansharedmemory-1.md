@@ -25,6 +25,73 @@ PostgreSQL owns the memory and frees it when the parallel scan ends; the handle 
 
 Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
+## Methods
+
+<a id="member-9aef32cbbbf98e13"></a>
+
+### Exclusive&lt;T&gt;(PgDsmLwLockSelector&lt;TShared, T&gt;)
+
+Acquires exclusive read/write access to a lock in the shared memory, waiting for all other holders to release it.
+
+```csharp
+public PgLwLockExclusiveGuard<T> Exclusive<T>(PgDsmLwLockSelector<TShared, T> select) where T : unmanaged
+```
+
+Type parameters:
+
+`T`
+
+The value the lock protects.
+
+Parameters:
+
+`select` — <code>PgDsmLwLockSelector&lt;TShared, T&gt;</code>
+
+Selects the lock's field, such as <code>static (ref Shared shared) =&gt; ref shared.Counter</code>.
+
+Returns: <code>PgLwLockExclusiveGuard&lt;T&gt;</code>
+
+A callback-scoped exclusive guard.
+
+Exceptions:
+
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The parallel scan has ended.
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The selected lock isn't in this shared memory.
+- [PgException](/api/ankus.pgexception/): The lock wasn't initialized, or this process already holds it.
+
+<a id="member-0df9aa529af40059"></a>
+
+### Share&lt;T&gt;(PgDsmLwLockSelector&lt;TShared, T&gt;)
+
+Acquires shared read access to a lock in the shared memory, waiting for an exclusive writer to release it.
+
+```csharp
+public PgLwLockShareGuard<T> Share<T>(PgDsmLwLockSelector<TShared, T> select) where T : unmanaged
+```
+
+Type parameters:
+
+`T`
+
+The value the lock protects.
+
+Parameters:
+
+`select` — <code>PgDsmLwLockSelector&lt;TShared, T&gt;</code>
+
+Selects the lock's field, such as <code>static (ref Shared shared) =&gt; ref shared.Counter</code>.
+
+Returns: <code>PgLwLockShareGuard&lt;T&gt;</code>
+
+A callback-scoped shared guard.
+
+Exceptions:
+
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The parallel scan has ended.
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The selected lock isn't in this shared memory.
+- [PgException](/api/ankus.pgexception/): The lock wasn't initialized, or this process already holds it.
+
+
 ## Properties
 
 <a id="member-81b2c540c62ab306"></a>

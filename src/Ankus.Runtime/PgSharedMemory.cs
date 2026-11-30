@@ -74,6 +74,20 @@ public static class PgSharedMemory
     }
 
     /// <summary>
+    /// Registers a lock tranche for <see cref="PgDsmLwLock{T}"/> values in dynamic shared memory.
+    /// </summary>
+    /// <param name="tranche">The static named tranche.</param>
+    /// <remarks>
+    /// PostgreSQL creates the named tranche at shared-memory startup, with one lock of its own, and gives it one ID for
+    /// the whole server, as pgrx's <c>DsmLwLockTranche</c> obtains through <c>pg_shmem_init!</c>.
+    /// </remarks>
+    public static void Initialize(PgDsmLwLockTranche tranche)
+    {
+        ArgumentNullException.ThrowIfNull(tranche);
+        tranche.Register();
+    }
+
+    /// <summary>
     /// Registers a reader/writer lock with a zero-initialized value.
     /// </summary>
     /// <typeparam name="T">The unmanaged value shared by PostgreSQL processes.</typeparam>

@@ -23,6 +23,25 @@ Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 ## Methods
 
+<a id="member-b6323471c6f1ed5b"></a>
+
+### Initialize(PgDsmLwLockTranche)
+
+Registers a lock tranche for [PgDsmLwLock&lt;T&gt;](/api/ankus.pgdsmlwlock-1/) values in dynamic shared memory.
+
+```csharp
+public static void Initialize(PgDsmLwLockTranche tranche)
+```
+
+Parameters:
+
+`tranche` — [PgDsmLwLockTranche](/api/ankus.pgdsmlwlocktranche/)
+
+The static named tranche.
+
+PostgreSQL creates the named tranche at shared-memory startup, with one lock of its own, and gives it one ID for
+the whole server, as pgrx's <code>DsmLwLockTranche</code> obtains through <code>pg_shmem_init!</code>.
+
 <a id="member-554c0da59336a05c"></a>
 
 ### Initialize&lt;T&gt;(PgAtomic&lt;T&gt;)

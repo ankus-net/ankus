@@ -10,6 +10,7 @@
     <Project Path="samples/Ankus.Examples.Configuration/Ankus.Examples.Configuration.csproj" />
     <Project Path="samples/Ankus.Examples.CustomLibraryName/Ankus.Examples.CustomLibraryName.csproj" />
     <Project Path="samples/Ankus.Examples.CustomScans/Ankus.Examples.CustomScans.csproj" />
+    <Project Path="samples/Ankus.Examples.ParallelScanLwLock/Ankus.Examples.ParallelScanLwLock.csproj" />
     <Project Path="samples/Ankus.Examples.CustomSql/Ankus.Examples.CustomSql.csproj" />
     <Project Path="samples/Ankus.Examples.CustomTypes/Ankus.Examples.CustomTypes.csproj" />
     <Project Path="samples/Ankus.Examples.DateTime/Ankus.Examples.DateTime.csproj" />

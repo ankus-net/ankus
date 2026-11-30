@@ -264,6 +264,7 @@ internal static class IntegrationEnvironment
             ("samples", "Ankus.Examples.Errors"),
             ("samples", "Ankus.Examples.CustomTypes"),
             ("samples", "Ankus.Examples.CustomScans"),
+            ("samples", "Ankus.Examples.ParallelScanLwLock"),
             ("samples", "Ankus.Examples.Composites"),
             ("samples", "Ankus.Examples.Operators"),
             ("samples", "Ankus.Examples.Sets"),

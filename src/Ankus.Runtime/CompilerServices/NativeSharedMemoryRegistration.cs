@@ -139,6 +139,28 @@ internal sealed unsafe class NativeSharedMemoryRegistration(string name, string 
     }
 
     /// <summary>
+    /// Reads the tranche of the registered lock, which dynamic shared-memory locks share.
+    /// </summary>
+    /// <returns>The named tranche's ID.</returns>
+    internal int GetTranche()
+    {
+        if (_handle == 0)
+        {
+            throw new InvalidOperationException("Register the PostgreSQL lock tranche during shared preload before using it.");
+        }
+
+        NativeMemoryContext.CheckProvider(Provider);
+        NativeMemoryRequest request = new()
+        {
+            _operation = NativeMemoryOperation.SharedMemory,
+            _flags = 19,
+            _context = _handle,
+        };
+        NativeMemoryContext.Invoke(ref request, out NativeMemoryResult result);
+        return checked((int)result._value);
+    }
+
+    /// <summary>
     /// Acquires one checked native lock lease in the current callback.
     /// </summary>
     /// <param name="exclusive">Whether the lease permits writes.</param>
