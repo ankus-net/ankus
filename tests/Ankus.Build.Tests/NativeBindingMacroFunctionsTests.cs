@@ -29,6 +29,7 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         typedef struct Proc { int id; Link link; } Proc;
         extern int Ready;
         extern void Touch(TransactionId xid);
+        extern void Note(const char *file, int line);
         extern void PushOffset(int procno, size_t offset);
 
         #define FirstNormal ((TransactionId) 3)
@@ -46,6 +47,7 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         #define ReadMember(p, member) ((p)->member)
         #define FirstIsBang(x) (*(x) == '!')
         #define CopyInto(dst, src) memcpy(&(dst), (src), sizeof(dst))
+        #define CopyNoted(dst, src) do { Note(__FILE__, __LINE__); memcpy(&(dst), (src), sizeof(dst)); } while (0)
         #define IsAlignedTo(p, type) (((uintptr_t) (p) % sizeof(type)) == 0)
         #define CountOf(a) (sizeof(a) / sizeof((a)[0]))
         #define FirstAs(type, p) (*(type *) (p) + (type) 0)
@@ -146,7 +148,7 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             AssertWrapper(wrappers, "TouchIt", "void", "TransactionId x");
             AssertWrapper(wrappers, "IsReady", "bool", "void");
             // Only a member offset, a type operand or a measured value runs the expansion in place of the macro.
-            string[] expanded = ["PushLink", "IsNode", "NewObject", "CopyInto", "IsAlignedTo"];
+            string[] expanded = ["PushLink", "IsNode", "NewObject", "CopyInto", "CopyNoted", "IsAlignedTo"];
             Assert.AreSequenceEqual(expanded.Order(StringComparer.Ordinal),
                 wrappers.Values.Where(static wrapper => !wrapper.Body.Contains(wrapper.Macro, StringComparison.Ordinal)).Select(static wrapper => wrapper.Macro)
                     .Order(StringComparer.Ordinal));
@@ -184,6 +186,8 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             Assert.AreEqual(new NativeMacroTypeOperand("dst", IsNode: false, IsResult: false) { IsValue = true }, copy.Types.Single());
             // macOS's memcpy is itself a macro, so only the operands are the same everywhere.
             Assert.Contains("( ((ankus_type_dst *)dst) , ( src ) , (ankus_size_dst)", copy.Body);
+            // An expansion keeps __FILE__ and __LINE__, which would otherwise name the build's scratch file and change with it.
+            Assert.Contains("Note ( __FILE__ , __LINE__ )", wrappers["CopyNoted"].Body);
             NativeMacroWrapper aligned = AssertWrapper(wrappers, "IsAlignedTo", "bool", "uintptr_t p, size_t ankus_size_type");
             Assert.IsFalse(aligned.Types.Single().IsValue);
             Assert.AreEqual("measures the elements of its operand a, which needs the caller's array type", skips["CountOf"]);

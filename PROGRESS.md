@@ -538,6 +538,15 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   stacked beneath it, the complete suite passes on Linux x64 with PGDG's 17.12
   and 18.7: 15,566 tests on each, 15,506 passed, 60 platform skips, no
   failures.
+- A wrapper that runs a macro's expansion keeps `__FILE__` and `__LINE__`.
+  The preprocessor had replaced them with the scratch expansion file's path and
+  line, so `VARATT_EXTERNAL_GET_POINTER`'s assertion in an assert-enabled
+  build named a deleted file, and two derivations of the same headers differed.
+  The PostgreSQL platform versions run at `42c1ba49` (46450317222) failed
+  `NativeSourceCacheSurvivesHelperRelocationAndProducerCleanup` on macOS ARM64
+  with 17 and 19 that way. Each invocation now sits behind a `#line` directive
+  with a fixed name and line, which the tokens map back; repeated derivations
+  against assert-enabled 17.12 and 19.0 now give identical records.
 - Clang 22 on Windows reads PostgreSQL's headers as Clang 21 does (`f4baa1c0`).
   pgrx keeps the MSVC atomics pointer mismatch a warning; Ankus's Clang steps
   already pass the server headers with `/imsvc`, where it stays quiet, and only
