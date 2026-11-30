@@ -173,6 +173,7 @@ internal sealed class NativeBindingMacroShapes
         // A formal pasted into T_, as IsA and castNode paste a node type into its tag, or cast to as a pointer, as palloc_object
         // casts to its type, names a type. Any other paste needs the caller's spelling.
         var operands = new NativeMacroOperand[formals.Count];
+        var offsets = new List<(int Start, int End, int Formal)>();
         for (int position = 0; position < body.Length; position++)
         {
             string token = body[position];
@@ -192,6 +193,20 @@ internal sealed class NativeBindingMacroShapes
             if (formal < 0)
             {
                 return Skipped(name, file, "pastes an operand into a name");
+            }
+
+            // A member named in offsetof, as proclist_push_head names its link member, is passed as that member's offset.
+            if (position >= 4 && body[position - 1] == "," && position + 1 < body.Length && body[position + 1] == ")" &&
+                body[position - 3] == "(" && body[position - 4] is "__builtin_offsetof" or "offsetof")
+            {
+                operands[formal] = NativeMacroOperand.Offset;
+                offsets.Add((position - 4, position + 1, formal));
+                continue;
+            }
+
+            if (position > 0 && body[position - 1] is "->" or ".")
+            {
+                return Skipped(name, file, $"reads the member its operand {formals[formal]} names, which needs the caller's spelling");
             }
 
             int open = position > 0 && body[position - 1] == "const" ? position - 2 : position - 1;
@@ -264,13 +279,33 @@ internal sealed class NativeBindingMacroShapes
                 : new NativeMacroParameter(formals[index], false, false, [], false, operands[index]));
         }
 
+        // A macro that takes a member's offset runs as its expansion, with the offset in place of offsetof.
+        string? expansionText = null;
+        if (offsets.Count > 0)
+        {
+            var text = new List<string>();
+            for (int position = 0; position < body.Length; position++)
+            {
+                if (offsets.FirstOrDefault(offset => offset.Start == position) is { End: > 0 } offset)
+                {
+                    text.Add(NativeBindingMacroExpansions.Offset + offset.Formal.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    position = offset.End;
+                    continue;
+                }
+
+                text.Add(body[position]);
+            }
+
+            expansionText = string.Join(' ', text);
+        }
+
         foreach (string capture in captures)
         {
             parameters.Add(Parameter(capture, capture, body, capture: true, file));
         }
 
         bool truth = kind == NativeMacroKind.Expression && _macros.TryGetValue(name, out AstMacro? macro) && Truth(Original(macro), [name]);
-        return new NativeMacroShape(name, file, parameters, kind, truth, null, expansion.Formals is not null);
+        return new NativeMacroShape(name, file, parameters, kind, truth, null, expansion.Formals is not null) { Expansion = expansionText };
     }
 
     // The tokens of a macro's own definition, after its name and formals.
@@ -793,6 +828,11 @@ internal enum NativeMacroOperand
     /// A node type, whose name the macro also pastes into its node tag.
     /// </summary>
     NodeType,
+
+    /// <summary>
+    /// A member's name, which the macro passes to offsetof; the caller passes the member's byte offset.
+    /// </summary>
+    Offset,
 }
 
 /// <summary>
@@ -806,4 +846,10 @@ internal enum NativeMacroOperand
 /// <param name="Skip">Why it can't be wrapped, or null.</param>
 /// <param name="IsFunctionLike">Whether the macro takes arguments; an object-like one is wrapped as a call with none.</param>
 internal sealed record NativeMacroShape(string Name, string File, IReadOnlyList<NativeMacroParameter> Parameters, NativeMacroKind Kind,
-    bool IsTruth, string? Skip, bool IsFunctionLike);
+    bool IsTruth, string? Skip, bool IsFunctionLike)
+{
+    /// <summary>
+    /// Gets the expansion a wrapper runs in place of the macro, for one that takes a member's offset, or null.
+    /// </summary>
+    public string? Expansion { get; init; }
+}

@@ -45,7 +45,7 @@ internal static class NativeBindingHeaderCatalogWorker
         }
 
         NativeHeaderCatalogs catalogs = NativeBindingHeaderCatalog.Build(ast, request.Major, request.IncludeRoot, request.FlavorSpecific ?? [],
-            expansions);
+            expansions, request.FlavorCalls);
         await using Stream output = Console.OpenStandardOutput();
         await JsonSerializer.SerializeAsync(output, catalogs);
     }
@@ -94,5 +94,7 @@ internal static class NativeBindingHeaderCatalogWorker
 /// <param name="IncludeRoot">The server include directory, whose declarations are allowlisted.</param>
 /// <param name="FlavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
 /// <param name="MacroExpansions">A file holding the expansions of the macros under the include root.</param>
+/// <param name="FlavorCalls">The functions this flavor declares where the other flavor defines a function-like macro.</param>
 internal sealed record NativeCatalogRequest(string Ast, string Library, int Major, string IncludeRoot,
-    IReadOnlyList<string>? FlavorSpecific = null, string? MacroExpansions = null);
+    IReadOnlyList<string>? FlavorSpecific = null, string? MacroExpansions = null,
+    IReadOnlyList<string>? FlavorCalls = null);

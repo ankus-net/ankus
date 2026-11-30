@@ -16,6 +16,11 @@ internal static partial class NativeBindingMacroExpansions
     /// </summary>
     internal const string Formal = "ankus_formal_";
 
+    /// <summary>
+    /// Begins the placeholder of each member offset in an expansion that a wrapper runs.
+    /// </summary>
+    internal const string Offset = "ankus_offset_";
+
     private const string Begin = "ankus_expansion_begin_";
     private const string End = "ankus_expansion_end_";
 

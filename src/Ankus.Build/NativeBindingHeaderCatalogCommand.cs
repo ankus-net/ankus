@@ -102,8 +102,9 @@ internal static partial class NativeBindingHeaderCatalogCommand
                 "-Xclang", "-emit-pch", "-Xclang", "-o", "-Xclang", ast, source],
             Path.Join(directory, "catalog.txt"), directory, cancellationToken);
         // pgrx 0.20, which supplies PostgreSQL 15 through 19, binds only what assert-enabled and release builds both declare.
-        IReadOnlyList<string> flavorSpecific = major < 15 ? []
-            : await NativeBindingFlavors.SpecificAsync(compiler, options, source, ast, library, directory, cancellationToken);
+        NativeFlavorNames flavors = major < 15 ? new NativeFlavorNames([], [])
+            : await NativeBindingFlavors.NamesAsync(compiler, options, source, ast, library, directory, cancellationToken);
+        IReadOnlyList<string> flavorSpecific = flavors.Specific;
         // pgrx 0.20 generates a macro for each function-like PostgreSQL macro it can type, which its expansion shows how to.
         string? expansions = null;
         if (major >= 15)
@@ -116,7 +117,7 @@ internal static partial class NativeBindingHeaderCatalogCommand
         }
 
         NativeHeaderCatalogs catalogs = await NativeBindingHeaderCatalogWorker.InspectAsync(
-            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific, expansions), directory,
+            new NativeCatalogRequest(ast, Path.GetFullPath(library), major, Path.GetFullPath(includeRoot), flavorSpecific, expansions, flavors.Calls), directory,
             cancellationToken);
         // pgrx 0.20 types each function-like macro it can, and reports why it skips the others.
         if (catalogs.MacroShapes is { Count: > 0 } shapes)

@@ -113,8 +113,9 @@ internal sealed class NativeBindingHeaderCatalog
     /// <param name="flavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
     /// <returns>The type catalog and the raw inventory.</returns>
     /// <param name="expansions">The expansions of the macros under the include root, whose function-like ones pgrx 0.20 wraps.</param>
+    /// <param name="flavorCalls">The functions this flavor declares where the other defines a function-like macro.</param>
     internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot, IEnumerable<string>? flavorSpecific = null,
-        IReadOnlyList<NativeMacroExpansion>? expansions = null)
+        IReadOnlyList<NativeMacroExpansion>? expansions = null, IReadOnlyList<string>? flavorCalls = null)
     {
         ArgumentNullException.ThrowIfNull(ast);
         var builder = new NativeBindingHeaderCatalog(ast, includeRoot, major, flavorSpecific ?? []);
@@ -127,7 +128,35 @@ internal sealed class NativeBindingHeaderCatalog
         {
             HashSet<string> bound = [.. raw.Functions.Keys, .. raw.Globals.Keys, .. raw.ReferenceConstants.Keys, .. builder._flavorSpecific,
                 .. NativeBindingHeaderHelpers.Read(major).Select(static helper => helper.Name)];
-            shapes = NativeBindingMacroShapes.Read(ast, expansions, bound);
+            // A function the other flavor defines as a macro, such as an assertion helper, is called the same way in both, so
+            // its generated function serves both flavors, as pgrx's macro for it does.
+            HashSet<string> calls = [.. flavorCalls ?? []];
+            bound.ExceptWith(calls);
+            string root = builder._includeRoot;
+            List<NativeMacroExpansion> all = [.. expansions];
+            foreach (AstFunction function in ast.Functions.Where(function => calls.Contains(function.Name)).DistinctBy(static function => function.Name))
+            {
+                string[] formals = [.. Enumerable.Range(0, function.Type.Parameters.Count).Select(index =>
+                    index < function.Type.ParameterNames.Count && function.Type.ParameterNames[index] is { Length: > 0 } named ? named
+                        : "arg" + index.ToString(CultureInfo.InvariantCulture))];
+                List<NativeMacroToken> tokens = [new(NativeCTokenKind.Identifier, function.Name), new(NativeCTokenKind.Punctuation, "(")];
+                for (int index = 0; index < formals.Length; index++)
+                {
+                    if (index > 0)
+                    {
+                        tokens.Add(new(NativeCTokenKind.Punctuation, ","));
+                    }
+
+                    tokens.Add(new(NativeCTokenKind.Identifier, NativeBindingMacroExpansions.Formal + index.ToString(CultureInfo.InvariantCulture)));
+                }
+
+                tokens.Add(new(NativeCTokenKind.Punctuation, ")"));
+                string file = (function.File ?? string.Empty).Replace('\\', '/');
+                all.Add(new NativeMacroExpansion(function.Name, file.StartsWith(root, StringComparison.Ordinal) ? file[root.Length..] : file,
+                    formals, tokens));
+            }
+
+            shapes = NativeBindingMacroShapes.Read(ast, all, bound);
         }
 
         return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated, shapes);

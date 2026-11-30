@@ -22,7 +22,11 @@ internal static partial class NativeBindingMacroFunctions
     private const string Unused = "#define ANKUS_PROBE __attribute__((unused))";
 
     // The overload families of an operand the macro only computes with, which C# picks by the caller's value.
-    private static readonly string[] s_families = ["int64", "uint64", "double"];
+    private static readonly (string Suffix, string Type)[] s_families = [("int64", "int64"), ("uint64", "uint64"), ("double", "double")];
+
+    // A dereferenced operand's pointee is read through the pointer, so its families are the ones C# callers hold pointers to.
+    private static readonly (string Suffix, string Type)[] s_pointees =
+        [("char", "char"), ("uchar", "unsigned char"), ("int64", "int64"), ("uint64", "uint64")];
 
     // Conversions C allows with a warning are errors for a wrapper, so that an operand's type is the one the macro needs.
     private static readonly string[] s_strict =
@@ -105,7 +109,8 @@ internal static partial class NativeBindingMacroFunctions
         List<State> generic = [.. states.Where(static state => state.Result is not null && state.IsGeneric)];
         if (generic.Count > 0)
         {
-            List<State> variants = [.. generic.SelectMany(static state => s_families.Select(state.Variant))];
+            List<State> variants = [.. generic.SelectMany(static state => (state.Dereferences ? s_pointees : s_families)
+                .Select(family => state.Variant(family.Suffix, family.Type)))];
             StringBuilder variantSource = new StringBuilder(headers).AppendLine().AppendLine(Unused);
             for (int index = 0; index < width; index++)
             {
@@ -268,16 +273,16 @@ internal static partial class NativeBindingMacroFunctions
     [GeneratedRegex(@"^(.*?)\s*\[\d*\]$")]
     private static partial Regex ArrayType();
 
-    [GeneratedRegex(@"passing 'struct ankus_hole_(?<hole>\d+)' to parameter of incompatible type '(?<type>[^']+)'")]
+    [GeneratedRegex(@"passing 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)' to parameter of incompatible type '(?<type>[^']+)'")]
     private static partial Regex Passing();
 
-    [GeneratedRegex(@"(?:initializing|assigning to) '(?<type>[^']+)'(?: \(aka '[^']+'\))? (?:with an expression of|from) incompatible type 'struct ankus_hole_(?<hole>\d+)'")]
+    [GeneratedRegex(@"(?:initializing|assigning to) '(?<type>[^']+)'(?: \(aka '[^']+'\))? (?:with an expression of|from) incompatible type 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)'")]
     private static partial Regex Initializing();
 
     [GeneratedRegex(@"assigning to 'struct ankus_hole_(?<hole>\d+)' from incompatible type '(?<type>[^']+)'")]
     private static partial Regex AssignedFrom();
 
-    [GeneratedRegex(@"returning 'struct ankus_hole_(?<hole>\d+)' from a function with incompatible result type '(?<type>[^']+)'")]
+    [GeneratedRegex(@"returning 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)' from a function with incompatible result type '(?<type>[^']+)'")]
     private static partial Regex Returning();
 
     [GeneratedRegex(@"invalid operands to binary expression \('(?<left>[^']+)'(?: \(aka '[^']+'\))? and '(?<right>[^']+)'")]
@@ -315,7 +320,10 @@ internal static partial class NativeBindingMacroFunctions
         private string? _resultType;
         private readonly int[] _tried = new int[shape.Parameters.Count];
         private readonly List<(int Index, int Guess)> _guesses = [];
-        private static readonly string[] s_guesses = ["int", "void *", "char *", "long", "double"];
+        private static readonly string[] s_guesses = ["int64", "void *", "char *", "double"];
+        private readonly Dictionary<int, string[]> _alternatives = [];
+        private readonly HashSet<int> _typed = [];
+        private readonly HashSet<int> _changed = [];
         private readonly int[] _depth = new int[shape.Parameters.Count];
         private readonly bool[] _generic = new bool[shape.Parameters.Count];
         private ReturnMode _return = ReturnMode.Datum;
@@ -338,9 +346,11 @@ internal static partial class NativeBindingMacroFunctions
         /// Types every operand the macro only uses arithmetically as one family, so C# can overload the macro as pgrx's
         /// generic operands accept any integer or floating-point type.
         /// </summary>
-        internal State Variant(string family)
+        internal bool Dereferences => Enumerable.Range(0, _types.Length).Any(index => _generic[index] && _depth[index] > 0);
+
+        internal State Variant(string suffix, string family)
         {
-            var variant = new State(Shape) { Family = family };
+            var variant = new State(Shape) { Family = suffix };
             for (int index = 0; index < _types.Length; index++)
             {
                 variant._types[index] = _generic[index] ? family + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal) : _types[index];
@@ -388,11 +398,11 @@ internal static partial class NativeBindingMacroFunctions
             .Select(static parameter => $"#define T_ankus_type_{parameter.Name} ankus_tag_{parameter.Name}\n"));
 
         internal IReadOnlyList<NativeMacroTypeOperand> TypeOperands() => [.. Shape.Parameters
-            .Where(static parameter => parameter.Operand != NativeMacroOperand.Value)
+            .Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType)
             .Select(parameter => new NativeMacroTypeOperand(parameter.Name, parameter.Operand == NativeMacroOperand.NodeType, parameter.Name == _resultType))];
 
         // Each type operand is an array type of the size the caller passes, which sizeof measures and a cast points to.
-        private string Typedefs() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand != NativeMacroOperand.Value)
+        private string Typedefs() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType)
             .Select(static parameter => $"typedef char ankus_type_{parameter.Name}[ankus_size_{parameter.Name}]; (void)sizeof(ankus_type_{parameter.Name}); "));
 
         internal string Wrapper()
@@ -432,6 +442,8 @@ internal static partial class NativeBindingMacroFunctions
             var other = new List<string>();
             string? result = null;
             bool learned = false;
+            // Each operand changes once a round, however many of its uses the compiler reports.
+            _changed.Clear();
             foreach (string message in messages)
             {
                 if (ResultType().Match(message) is { Success: true } typed && !message.Contains(Hole, StringComparison.Ordinal))
@@ -455,8 +467,21 @@ internal static partial class NativeBindingMacroFunctions
                     continue;
                 }
 
-                learned |= Learn(message);
                 other.Add(message);
+            }
+
+            // What a parameter, an initialization or a return requires decides an operand before what an operator suggests.
+            foreach (bool strong in (bool[])[true, false])
+            {
+                foreach (string message in other)
+                {
+                    learned |= Learn(message, strong);
+                }
+
+                if (learned)
+                {
+                    break;
+                }
             }
 
             if (learned)
@@ -478,7 +503,7 @@ internal static partial class NativeBindingMacroFunctions
                 for (int last = _guesses.Count - 1; last >= 0; last--)
                 {
                     (int index, int guess) = _guesses[last];
-                    if (guess + 1 < s_guesses.Length)
+                    if (guess + 1 < Guesses(index))
                     {
                         _guesses[last] = (index, guess + 1);
                         Guess(index, guess + 1);
@@ -540,20 +565,51 @@ internal static partial class NativeBindingMacroFunctions
 
         private void Guess(int index, int guess)
         {
-            string type = s_guesses[guess];
+            string type = _alternatives.TryGetValue(index, out string[]? alternatives) ? alternatives[guess] : s_guesses[guess];
             _types[index] = type + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal);
-            _generic[index] = !type.Contains('*', StringComparison.Ordinal);
+            _generic[index] = !type.Contains('*', StringComparison.Ordinal) && !_typed.Contains(index);
+        }
+
+        private int Guesses(int index) => _alternatives.TryGetValue(index, out string[]? alternatives) ? alternatives.Length : s_guesses.Length;
+
+        // Types an operand from the other operand of a binary operator: a builtin arithmetic type, or none, leaves it only
+        // computed with; a pointer is tried before an integer offset; another type is the operand's own.
+        private bool Beside(string hole, string? other)
+        {
+            int index = int.Parse(hole, NumberStyles.None, CultureInfo.InvariantCulture);
+            if (index >= _types.Length || _types[index] is not null)
+            {
+                return false;
+            }
+
+            if (other is not null && other.Contains('*', StringComparison.Ordinal) && Usable(other) is string pointer)
+            {
+                _alternatives[index] = [pointer, "int64"];
+                _typed.Add(index);
+                _guesses.Add((index, 0));
+                Guess(index, 0);
+                return true;
+            }
+
+            return Set(hole, other is null || Builtin(other) ? "int64" : other, generic: other is null || Builtin(other));
         }
 
         // Applies what a placeholder's diagnostic says about the type the macro needs.
-        private bool Learn(string message)
+        private bool Learn(string message, bool strong)
         {
-            foreach (Regex pattern in (Regex[])[Passing(), Initializing(), Returning()])
+            if (strong)
             {
-                if (pattern.Match(message) is { Success: true } match && Set(match.Groups["hole"].Value, match.Groups["type"].Value, generic: false))
+                foreach (Regex pattern in (Regex[])[Passing(), Initializing(), Returning()])
                 {
-                    return true;
+                    // A pointer to a placeholder, from a dereference, takes the whole type the diagnostic names.
+                    if (pattern.Match(message) is { Success: true } match &&
+                        Set(match.Groups["hole"].Value, match.Groups["type"].Value, generic: false, whole: match.Groups["stars"].Length > 0))
+                    {
+                        return true;
+                    }
                 }
+
+                return false;
             }
 
             // An operand assigned an arithmetic value of a builtin type, such as int, only has that type through the expression.
@@ -571,16 +627,16 @@ internal static partial class NativeBindingMacroFunctions
                 Match rightHole = AnyHole().Match("'" + right + "'");
                 bool changed = false;
                 // Two operands or an offset from a pointer are only arithmetic; one compared or combined with a typed value has its type.
+                // An operand beside a pointer is compared with or subtracted from it, or offsets it: the pointer's type comes
+                // first, and an integer next.
                 if (leftHole.Success)
                 {
-                    bool arithmetic = rightHole.Success || right.Contains('*', StringComparison.Ordinal);
-                    changed |= Set(leftHole.Groups["hole"].Value, arithmetic ? "int" : right, arithmetic || Builtin(right));
+                    changed |= Beside(leftHole.Groups["hole"].Value, rightHole.Success ? null : right);
                 }
 
                 if (rightHole.Success)
                 {
-                    bool arithmetic = leftHole.Success || left.Contains('*', StringComparison.Ordinal);
-                    changed |= Set(rightHole.Groups["hole"].Value, arithmetic ? "int" : left, arithmetic || Builtin(left));
+                    changed |= Beside(rightHole.Groups["hole"].Value, leftHole.Success ? null : left);
                 }
 
                 return changed;
@@ -589,17 +645,17 @@ internal static partial class NativeBindingMacroFunctions
             // An operand the macro dereferences points to a placeholder, whose own diagnostics then name the pointee.
             if (Indirection().Match(message) is { Success: true } indirection &&
                 int.Parse(indirection.Groups["hole"].Value, NumberStyles.None, CultureInfo.InvariantCulture) is int pointer &&
-                pointer < _types.Length && _types[pointer] is null && _depth[pointer] < 3)
+                pointer < _types.Length && _types[pointer] is null && _depth[pointer] < 3 && _changed.Add(pointer))
             {
                 _depth[pointer]++;
                 return true;
             }
 
             return Scalar().Match(message) is { Success: true } scalar &&
-                Set(scalar.Groups["hole"].Captures[^1].Value, "int", generic: true);
+                Set(scalar.Groups["hole"].Captures[^1].Value, "int64", generic: true);
         }
 
-        private bool Set(string hole, string type, bool generic)
+        private bool Set(string hole, string type, bool generic, bool whole = false)
         {
             int index = int.Parse(hole, NumberStyles.None, CultureInfo.InvariantCulture);
             if (index >= _types.Length || _types[index] is not null || Usable(type) is not string usable)
@@ -607,7 +663,7 @@ internal static partial class NativeBindingMacroFunctions
                 return false;
             }
 
-            _types[index] = usable + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal);
+            _types[index] = whole ? usable : usable + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal);
             _generic[index] = generic;
             return true;
         }
@@ -623,6 +679,12 @@ internal static partial class NativeBindingMacroFunctions
             for (int index = 0; index < _types.Length; index++)
             {
                 NativeMacroParameter parameter = Shape.Parameters[index];
+                if (parameter.Operand == NativeMacroOperand.Offset)
+                {
+                    parameters.Add("size_t " + Name(index));
+                    continue;
+                }
+
                 if (parameter.Operand != NativeMacroOperand.Value)
                 {
                     if (parameter.Operand == NativeMacroOperand.NodeType)
@@ -645,19 +707,36 @@ internal static partial class NativeBindingMacroFunctions
         // An operand the macro ignores, as a release build ignores an assertion's, is still used.
         private string Uses() => string.Concat(Enumerable.Range(0, _types.Length).Select(index => Shape.Parameters[index].Operand switch
         {
-            NativeMacroOperand.Value => "(void)" + Name(index) + "; ",
+            NativeMacroOperand.Value or NativeMacroOperand.Offset => "(void)" + Name(index) + "; ",
             NativeMacroOperand.Type => $"(void)ankus_size_{Shape.Parameters[index].Name}; ",
             _ => $"(void)ankus_tag_{Shape.Parameters[index].Name}; (void)ankus_size_{Shape.Parameters[index].Name}; ",
         }));
 
         private string Invocation()
         {
+            if (Shape.Expansion is string expansion)
+            {
+                // The expansion names each formal by its placeholder, and each member offset by its own.
+                var text = new StringBuilder();
+                foreach (string token in expansion.Split(' '))
+                {
+                    int index = token.StartsWith(NativeBindingMacroExpansions.Formal, StringComparison.Ordinal)
+                        ? int.Parse(token[NativeBindingMacroExpansions.Formal.Length..], NumberStyles.None, CultureInfo.InvariantCulture)
+                        : token.StartsWith(NativeBindingMacroExpansions.Offset, StringComparison.Ordinal)
+                            ? int.Parse(token[NativeBindingMacroExpansions.Offset.Length..], NumberStyles.None, CultureInfo.InvariantCulture)
+                            : -1;
+                    text.Append(index < 0 ? token : Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index)).Append(' ');
+                }
+
+                return Shape.Kind == NativeMacroKind.Expression ? "(" + text.ToString().TrimEnd() + ")" : text.ToString().TrimEnd();
+            }
+
             var arguments = new List<string>();
             for (int index = 0; index < Shape.Parameters.Count; index++)
             {
                 if (!Shape.Parameters[index].IsCapture)
                 {
-                    arguments.Add(Shape.Parameters[index].Operand != NativeMacroOperand.Value ? "ankus_type_" + Shape.Parameters[index].Name
+                    arguments.Add(Shape.Parameters[index].Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType ? "ankus_type_" + Shape.Parameters[index].Name
                         : Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index));
                 }
             }

@@ -31,6 +31,22 @@ internal static partial class NativeBindingFlavors
     /// <returns>The flavor-specific names, in ordinal order.</returns>
     internal static async Task<IReadOnlyList<string>> SpecificAsync(string compiler, IReadOnlyList<string> options, string source,
         string ast, string library, string directory, CancellationToken cancellationToken)
+        => (await NamesAsync(compiler, options, source, ast, library, directory, cancellationToken)).Specific;
+
+    /// <summary>
+    /// Compares both flavors, as <see cref="SpecificAsync"/> does, and also names the functions that this flavor declares
+    /// where the other defines a function-like macro, such as an assertion helper only an assert-enabled build declares.
+    /// </summary>
+    /// <param name="compiler">The Clang frontend.</param>
+    /// <param name="options">The frontend's options.</param>
+    /// <param name="source">The header manifest's source file.</param>
+    /// <param name="ast">The inspected flavor's serialized AST.</param>
+    /// <param name="library">The libclang module.</param>
+    /// <param name="directory">A scratch directory.</param>
+    /// <param name="cancellationToken">Cancels the frontend and workers.</param>
+    /// <returns>The flavor-specific names, and the functions the other flavor defines as macros.</returns>
+    internal static async Task<NativeFlavorNames> NamesAsync(string compiler, IReadOnlyList<string> options, string source,
+        string ast, string library, string directory, CancellationToken cancellationToken)
     {
         string[] preprocess = OperatingSystem.IsWindows() ? ["/clang:-E", "/clang:-dM"] : ["-E", "-dM"];
         List<string> preprocessing = [.. options.Where(static option => option is not ("-fsyntax-only" or "/Zs")), .. preprocess];
@@ -50,8 +66,21 @@ internal static partial class NativeBindingFlavors
         Dictionary<string, bool> otherMacros = await MacrosAsync(compiler, [.. otherPreprocessing, .. other, source],
             Path.Join(directory, "flavor-other.h"), directory, cancellationToken);
         NativeFlavorDeclarations counterpart = await DeclarationsAsync(otherAst, library, "other", directory, cancellationToken);
-        return Specific(ownMacros, own, otherMacros, counterpart, assertEnabled);
+        return new NativeFlavorNames(Specific(ownMacros, own, otherMacros, counterpart, assertEnabled), Calls(ownMacros, own, otherMacros));
     }
+
+    /// <summary>
+    /// Names the functions this flavor declares where the other flavor defines a function-like macro, which a generated
+    /// macro function calls so both flavors have it.
+    /// </summary>
+    /// <param name="ownMacros">The inspected flavor's macros.</param>
+    /// <param name="own">The inspected flavor's declarations.</param>
+    /// <param name="otherMacros">The other flavor's macros.</param>
+    /// <returns>The functions, in ordinal order.</returns>
+    internal static IReadOnlyList<string> Calls(IReadOnlyDictionary<string, bool> ownMacros, NativeFlavorDeclarations own,
+        IReadOnlyDictionary<string, bool> otherMacros)
+        => [.. own.Functions.Keys.Where(name => !ownMacros.ContainsKey(name) && otherMacros.TryGetValue(name, out bool functionLike) && functionLike)
+            .Order(StringComparer.Ordinal)];
 
     /// <summary>
     /// Decides the flavor-specific names from both flavors' active macros and declarations.
@@ -335,3 +364,10 @@ internal sealed record NativeFlavorDeclarations(IReadOnlyDictionary<string, stri
 /// <param name="File">The file.</param>
 /// <param name="Line">The one-based line.</param>
 internal sealed record NativeFlavorLocation(string File, int Line);
+
+/// <summary>
+/// The names that differ between an assert-enabled and a release build.
+/// </summary>
+/// <param name="Specific">The names only this flavor declares, which neither flavor binds.</param>
+/// <param name="Calls">The functions this flavor declares where the other defines a function-like macro.</param>
+internal sealed record NativeFlavorNames(IReadOnlyList<string> Specific, IReadOnlyList<string> Calls);

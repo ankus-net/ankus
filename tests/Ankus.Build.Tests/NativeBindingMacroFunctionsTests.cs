@@ -9,6 +9,7 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
 {
     private const string Header = """
         #include <stdbool.h>
+        #include <stddef.h>
         #include <stdint.h>
         #include <stdlib.h>
 
@@ -23,8 +24,11 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         typedef struct Holder { NodeTag type; int count; Inner inner; } Holder;
         typedef struct NullableArg { Datum value; int isnull; } NullableArg;
         typedef struct CallInfo { short nargs; NullableArg args[8]; } CallInfo;
+        typedef struct Link { int next; } Link;
+        typedef struct Proc { int id; Link link; } Proc;
         extern int Ready;
         extern void Touch(TransactionId xid);
+        extern void PushOffset(int procno, size_t offset);
 
         #define FirstNormal ((TransactionId) 3)
         #define IsNormal(xid) ((xid) >= FirstNormal)
@@ -37,6 +41,9 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         #define IsReady (Ready != 0)
         #define IsNode(ptr, _type_) (((const Node *) (ptr))->type == T_##_type_)
         #define NewObject(type) ((type *) malloc(sizeof(type)))
+        #define PushLink(procno, member) PushOffset((procno), offsetof(Proc, member))
+        #define ReadMember(p, member) ((p)->member)
+        #define FirstIsBang(x) (*(x) == '!')
         #define Pasted(x) x##_suffix
         #define Loop(i) for ((i) = 0; (i) < 3; (i)++)
         #define OpenBlock() {
@@ -128,6 +135,9 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             Assert.IsFalse(wrappers.ContainsKey("ArgValue__double"));
             AssertWrapper(wrappers, "TouchIt", "void", "TransactionId x");
             AssertWrapper(wrappers, "IsReady", "bool", "void");
+            Assert.IsTrue(wrappers.Values.All(static wrapper => wrapper.Body.Contains(wrapper.Macro, StringComparison.Ordinal) ||
+                wrapper.Macro == "PushLink"), "Only a member offset runs the expansion in place of the macro.");
+            Assert.Contains("PushOffset", wrappers["PushLink"].Body);
             AssertWrapper(wrappers, "ReturnValue", "Datum", "Datum v");
             AssertWrapper(wrappers, "Bigger__int64", "int64", "int64 a, int64 b");
             AssertWrapper(wrappers, "Bigger__uint64", "uint64", "uint64 a, uint64 b");
@@ -143,6 +153,12 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             NativeMacroWrapper newObject = AssertWrapper(wrappers, "NewObject", "void *", "size_t ankus_size_type");
             Assert.AreEqual(new NativeMacroTypeOperand("type", IsNode: false, IsResult: true), newObject.Types.Single());
 
+            // A member named in offsetof is the member's byte offset, and a dereferenced operand's pointee is any byte or integer.
+            AssertWrapper(wrappers, "PushLink", "void", "int procno, size_t member");
+            AssertWrapper(wrappers, "FirstIsBang__char", "bool", "char *x");
+            AssertWrapper(wrappers, "FirstIsBang__uchar", "bool", "unsigned char *x");
+            AssertWrapper(wrappers, "FirstIsBang__int64", "bool", "int64 *x");
+            Assert.AreEqual("reads the member its operand member names, which needs the caller's spelling", skips["ReadMember"]);
             Assert.AreEqual("pastes an operand into a name", skips["Pasted"]);
             Assert.AreEqual("begins a statement whose body follows the macro", skips["Loop"]);
             Assert.AreEqual("opens or closes a block that another macro pairs with", skips["OpenBlock"]);
