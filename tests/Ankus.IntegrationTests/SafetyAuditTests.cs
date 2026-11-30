@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Npgsql;
 
 namespace Ankus.IntegrationTests;
@@ -43,9 +44,12 @@ public sealed class SafetyAuditTests(TestContext context)
     {
         await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(context.CancellationToken);
         await using var command = new NpgsqlCommand("SELECT datatype.array_elements_widen_like_values()", connection);
-        // fetch_att reads a 1-, 2- or 4-byte value as a signed integer of that width, so each widens with its sign.
+        // fetch_att reads a 1-, 2- or 4-byte value as a C integer of that width, so each widens as its C type does. Plain
+        // char is unsigned on Linux ARM64, so "char" widens to 0xFF there, in the server's own Datum too.
         const string AllOnes = "ffffffffffffffff/ffffffffffffffff";
-        Assert.AreEqual($"{AllOnes},{AllOnes},{AllOnes},{AllOnes},{AllOnes},ffffffffbfc00000/ffffffffbfc00000",
+        string character = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? "00000000000000ff/00000000000000ff" : AllOnes;
+        Assert.AreEqual($"{AllOnes},{AllOnes},{character},{AllOnes},{AllOnes},ffffffffbfc00000/ffffffffbfc00000",
             await command.ExecuteScalarAsync(context.CancellationToken));
     }
 
