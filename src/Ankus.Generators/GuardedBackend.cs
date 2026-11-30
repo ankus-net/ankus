@@ -205,8 +205,8 @@ internal static class GuardedBackend
             /* Before PostgreSQL 16, TryParse recovers through its own subtransaction. An explicit
              * scope already runs inside one, so it may nest another there, even in an atomic scope;
              * transaction callbacks and parallel workers cannot start one. */
-            bool input_recovery = !soft_input && request->recover_input && (text_search || request->scalar_operation == 0 &&
-                (numeric || temporal || network || geometry || (range && ankus_uses_builtin_range(request)))) &&
+            bool input_recovery = !soft_input && request->recover_input && (text_search || (request->scalar_operation == 0 &&
+                (numeric || temporal || network || geometry || (range && ankus_uses_builtin_range(request))))) &&
                 !ankus_parallel_without_subtransactions() && (transaction_frame == NULL || transaction_frame->scope);
             /* Without a log hook, a report below ERROR runs only PostgreSQL's own formatting and
              * client-encoding conversion. Neither holds a resource when it fails, so the report
