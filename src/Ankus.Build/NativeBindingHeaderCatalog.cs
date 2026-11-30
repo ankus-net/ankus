@@ -114,8 +114,10 @@ internal sealed class NativeBindingHeaderCatalog
     /// <returns>The type catalog and the raw inventory.</returns>
     /// <param name="expansions">The expansions of the macros under the include root, whose function-like ones pgrx 0.20 wraps.</param>
     /// <param name="flavorCalls">The functions this flavor declares where the other defines a function-like macro.</param>
+    /// <param name="otherExpansions">The macros' expansions in the other build flavor, typed to keep one API for both.</param>
     internal static NativeHeaderCatalogs Build(NativeBindingHeaderAst ast, int major, string includeRoot, IEnumerable<string>? flavorSpecific = null,
-        IReadOnlyList<NativeMacroExpansion>? expansions = null, IReadOnlyList<string>? flavorCalls = null)
+        IReadOnlyList<NativeMacroExpansion>? expansions = null, IReadOnlyList<string>? flavorCalls = null,
+        IReadOnlyList<NativeMacroExpansion>? otherExpansions = null)
     {
         ArgumentNullException.ThrowIfNull(ast);
         var builder = new NativeBindingHeaderCatalog(ast, includeRoot, major, flavorSpecific ?? []);
@@ -124,6 +126,7 @@ internal sealed class NativeBindingHeaderCatalog
         NativeBindingRawCatalog raw = builder.EmitRaw(major);
         // pgrx 0.20, which supplies PostgreSQL 15 through 19, generates a macro for each function-like macro it can type.
         IReadOnlyList<NativeMacroShape>? shapes = null;
+        IReadOnlyList<NativeMacroShape>? otherShapes = null;
         if (major >= 15 && expansions is not null)
         {
             HashSet<string> bound = [.. raw.Functions.Keys, .. raw.Globals.Keys, .. raw.ReferenceConstants.Keys, .. builder._flavorSpecific,
@@ -157,9 +160,12 @@ internal sealed class NativeBindingHeaderCatalog
             }
 
             shapes = NativeBindingMacroShapes.Read(ast, all, bound);
+            // The other flavor can call functions only it declares, as an assert-enabled build's castNode calls castNodeImpl; its
+            // own probes check them.
+            otherShapes = otherExpansions is null ? null : NativeBindingMacroShapes.Read(ast, otherExpansions, bound, unknownCalls: true);
         }
 
-        return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated, shapes);
+        return new NativeHeaderCatalogs(builder.Emit(major), raw, builder._unevaluated, shapes) { OtherMacroShapes = otherShapes };
     }
 
     /// <summary>
@@ -1161,4 +1167,10 @@ internal sealed class NativeBindingHeaderCatalog
 /// <param name="MacroSkips">Why each other macro has no function.</param>
 internal sealed record NativeHeaderCatalogs(NativeBindingCatalog Types, NativeBindingRawCatalog Raw, IReadOnlyList<string>? UnevaluatedMacros = null,
     IReadOnlyList<NativeMacroShape>? MacroShapes = null, IReadOnlyList<NativeMacroWrapper>? MacroWrappers = null,
-    IReadOnlyDictionary<string, string>? MacroSkips = null);
+    IReadOnlyDictionary<string, string>? MacroSkips = null)
+{
+    /// <summary>
+    /// Gets the macros' shapes in the other build flavor, when this one is a release build.
+    /// </summary>
+    public IReadOnlyList<NativeMacroShape>? OtherMacroShapes { get; init; }
+}

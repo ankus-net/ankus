@@ -123,6 +123,13 @@ internal static partial class NativeBindingRecordCSharp
                 {
                     arguments.Add($"unchecked(({value.Code}){Argument(tagged)}.Tag)");
                 }
+                else if (types.FirstOrDefault(type => type.IsValue && observed == type.Name) is NativeMacroTypeOperand valued)
+                {
+                    // A value sizeof measures is the caller's own, passed by address with its type's size.
+                    string name = Unique(names, observed);
+                    parameters.Add((name, Argument(valued) + "*"));
+                    arguments.Add("@" + name);
+                }
                 else
                 {
                     string name = Unique(names, observed.Length == 0 ? "argument" + Number(index) : observed);
@@ -137,7 +144,7 @@ internal static partial class NativeBindingRecordCSharp
             Summary($"Invokes PostgreSQL's {macro} macro with {(types.Count == 1 ? "the type argument" : "each type argument")} in place of its type operand.", "    ");
             foreach (NativeMacroTypeOperand type in types)
             {
-                Line($"    /// <typeparam name=\"{Argument(type)}\">The type the macro's {type.Name} operand names{(type.IsNode ? ", a node type with its node tag" : "")}.</typeparam>");
+                Line($"    /// <typeparam name=\"{Argument(type)}\">The type {(type.IsValue ? $"of the value the macro's {type.Name} operand measures" : $"the macro's {type.Name} operand names")}{(type.IsNode ? ", a node type with its node tag" : "")}.</typeparam>");
             }
 
             foreach ((string name, _) in parameters)

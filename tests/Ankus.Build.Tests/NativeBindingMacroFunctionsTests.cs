@@ -12,6 +12,7 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         #include <stddef.h>
         #include <stdint.h>
         #include <stdlib.h>
+        #include <string.h>
 
         /* PostgreSQL's c.h supplies these to every header. */
         typedef int64_t int64;
@@ -44,6 +45,14 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         #define PushLink(procno, member) PushOffset((procno), offsetof(Proc, member))
         #define ReadMember(p, member) ((p)->member)
         #define FirstIsBang(x) (*(x) == '!')
+        #define CopyInto(dst, src) memcpy(&(dst), (src), sizeof(dst))
+        #define IsAlignedTo(p, type) (((uintptr_t) (p) % sizeof(type)) == 0)
+        #define CountOf(a) (sizeof(a) / sizeof((a)[0]))
+        #ifdef USE_ASSERT_CHECKING
+        #define CheckXid(x) Touch(x)
+        #else
+        #define CheckXid(x) ((void) 0)
+        #endif
         #define Pasted(x) x##_suffix
         #define Loop(i) for ((i) = 0; (i) < 3; (i)++)
         #define OpenBlock() {
@@ -159,6 +168,17 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             AssertWrapper(wrappers, "FirstIsBang__uchar", "bool", "unsigned char *x");
             AssertWrapper(wrappers, "FirstIsBang__int64", "bool", "int64 *x");
             Assert.AreEqual("reads the member its operand member names, which needs the caller's spelling", skips["ReadMember"]);
+            // A value sizeof measures is the caller's own, of a type the caller names; one only measured is a type, and one whose
+            // element is measured has no function.
+            NativeMacroWrapper copy = AssertWrapper(wrappers, "CopyInto", "void *", "void *dst, size_t ankus_size_dst, const void *src");
+            Assert.AreEqual(new NativeMacroTypeOperand("dst", IsNode: false, IsResult: false) { IsValue = true }, copy.Types.Single());
+            NativeMacroWrapper aligned = AssertWrapper(wrappers, "IsAlignedTo", "bool", "uintptr_t p, size_t ankus_size_type");
+            Assert.IsFalse(aligned.Types.Single().IsValue);
+            Assert.AreEqual("measures the elements of its operand a, which needs the caller's array type", skips["CountOf"]);
+
+            // This release header ignores CheckXid's operand, which the assert-enabled flavor passes to Touch, so both flavors
+            // type it as a TransactionId.
+            AssertWrapper(wrappers, "CheckXid", "void", "TransactionId x");
             Assert.AreEqual("pastes an operand into a name", skips["Pasted"]);
             Assert.AreEqual("begins a statement whose body follows the macro", skips["Loop"]);
             Assert.AreEqual("opens or closes a block that another macro pairs with", skips["OpenBlock"]);

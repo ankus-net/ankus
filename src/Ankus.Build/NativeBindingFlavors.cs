@@ -66,7 +66,13 @@ internal static partial class NativeBindingFlavors
         Dictionary<string, bool> otherMacros = await MacrosAsync(compiler, [.. otherPreprocessing, .. other, source],
             Path.Join(directory, "flavor-other.h"), directory, cancellationToken);
         NativeFlavorDeclarations counterpart = await DeclarationsAsync(otherAst, library, "other", directory, cancellationToken);
-        return new NativeFlavorNames(Specific(ownMacros, own, otherMacros, counterpart, assertEnabled), Calls(ownMacros, own, otherMacros));
+        return new NativeFlavorNames(Specific(ownMacros, own, otherMacros, counterpart, assertEnabled), Calls(ownMacros, own, otherMacros))
+        {
+            AssertEnabled = assertEnabled,
+            OtherOptions = [.. otherOptions, .. other],
+            OtherCalls = counterpart.Functions.Where(pair => !own.Functions.ContainsKey(pair.Key) &&
+                ownMacros.TryGetValue(pair.Key, out bool functionLike) && functionLike).ToDictionary(StringComparer.Ordinal),
+        };
     }
 
     /// <summary>
@@ -370,4 +376,20 @@ internal sealed record NativeFlavorLocation(string File, int Line);
 /// </summary>
 /// <param name="Specific">The names only this flavor declares, which neither flavor binds.</param>
 /// <param name="Calls">The functions this flavor declares where the other defines a function-like macro.</param>
-internal sealed record NativeFlavorNames(IReadOnlyList<string> Specific, IReadOnlyList<string> Calls);
+internal sealed record NativeFlavorNames(IReadOnlyList<string> Specific, IReadOnlyList<string> Calls)
+{
+    /// <summary>
+    /// Gets whether the inspected build enables assertions.
+    /// </summary>
+    public bool AssertEnabled { get; init; }
+
+    /// <summary>
+    /// Gets the frontend options that read the headers as the other flavor, or none.
+    /// </summary>
+    public IReadOnlyList<string> OtherOptions { get; init; } = [];
+
+    /// <summary>
+    /// Gets the prototype of each function the other flavor declares where this one defines a function-like macro.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> OtherCalls { get; init; } = new Dictionary<string, string>();
+}

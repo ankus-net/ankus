@@ -44,8 +44,16 @@ internal static class NativeBindingHeaderCatalogWorker
                 ?? throw new FormatException("Empty native macro expansions.");
         }
 
+        IReadOnlyList<NativeMacroExpansion>? otherExpansions = null;
+        if (request.OtherMacroExpansions is string otherPath)
+        {
+            await using FileStream stream = File.OpenRead(otherPath);
+            otherExpansions = await JsonSerializer.DeserializeAsync<List<NativeMacroExpansion>>(stream, NativeBindingRecordWorker.JsonOptions)
+                ?? throw new FormatException("Empty native macro expansions.");
+        }
+
         NativeHeaderCatalogs catalogs = NativeBindingHeaderCatalog.Build(ast, request.Major, request.IncludeRoot, request.FlavorSpecific ?? [],
-            expansions, request.FlavorCalls);
+            expansions, request.FlavorCalls, otherExpansions);
         await using Stream output = Console.OpenStandardOutput();
         await JsonSerializer.SerializeAsync(output, catalogs);
     }
@@ -78,7 +86,8 @@ internal static class NativeBindingHeaderCatalogWorker
         if (request.Major is < 13 or > 19 || string.IsNullOrEmpty(request.Ast) || string.IsNullOrEmpty(request.Library) ||
             string.IsNullOrEmpty(request.IncludeRoot) || !Path.IsPathFullyQualified(request.Ast) ||
             !Path.IsPathFullyQualified(request.Library) || !Path.IsPathFullyQualified(request.IncludeRoot) ||
-            request.MacroExpansions is string expansions && !Path.IsPathFullyQualified(expansions))
+            request.MacroExpansions is string expansions && !Path.IsPathFullyQualified(expansions) ||
+            request.OtherMacroExpansions is string otherExpansions && !Path.IsPathFullyQualified(otherExpansions))
         {
             throw new FormatException("Invalid native catalog worker request.");
         }
@@ -95,6 +104,7 @@ internal static class NativeBindingHeaderCatalogWorker
 /// <param name="FlavorSpecific">The names only this build flavor declares, which neither flavor binds.</param>
 /// <param name="MacroExpansions">A file holding the expansions of the macros under the include root.</param>
 /// <param name="FlavorCalls">The functions this flavor declares where the other flavor defines a function-like macro.</param>
+/// <param name="OtherMacroExpansions">A file holding the macros' expansions in the other flavor, or null.</param>
 internal sealed record NativeCatalogRequest(string Ast, string Library, int Major, string IncludeRoot,
     IReadOnlyList<string>? FlavorSpecific = null, string? MacroExpansions = null,
-    IReadOnlyList<string>? FlavorCalls = null);
+    IReadOnlyList<string>? FlavorCalls = null, string? OtherMacroExpansions = null);

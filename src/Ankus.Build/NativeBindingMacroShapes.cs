@@ -33,6 +33,8 @@ internal sealed class NativeBindingMacroShapes
     private readonly List<(string Name, string Candidate)> _certain = [];
     private readonly HashSet<(string Macro, string Parameter)> _uncertain = [];
     private string _macro = string.Empty;
+    private readonly HashSet<string> _typePlaceholders = new(StringComparer.Ordinal);
+    private bool _unknownCalls;
 
     private NativeBindingMacroShapes(NativeBindingHeaderAst ast)
     {
@@ -128,12 +130,13 @@ internal sealed class NativeBindingMacroShapes
     /// <param name="expansions">The expansions of the macros under the include root.</param>
     /// <param name="excluded">Names that a function, a global, a constant or a helper already binds.</param>
     /// <returns>Each macro's shape, in name order.</returns>
+    /// <param name="unknownCalls">Whether a call to a function these declarations lack is left to the probes.</param>
     internal static IReadOnlyList<NativeMacroShape> Read(NativeBindingHeaderAst ast, IReadOnlyList<NativeMacroExpansion> expansions,
-        IReadOnlySet<string> excluded)
+        IReadOnlySet<string> excluded, bool unknownCalls = false)
     {
         ArgumentNullException.ThrowIfNull(ast);
         ArgumentNullException.ThrowIfNull(expansions);
-        var shapes = new NativeBindingMacroShapes(ast);
+        var shapes = new NativeBindingMacroShapes(ast) { _unknownCalls = unknownCalls };
         HashSet<string> variables = [.. ast.Variables.Select(static variable => variable.Name)];
         var result = new List<NativeMacroShape>();
         foreach (NativeMacroExpansion expansion in expansions)
@@ -198,6 +201,10 @@ internal sealed class NativeBindingMacroShapes
         // A formal pasted into T_, as IsA and castNode paste a node type into its tag, or cast to as a pointer, as palloc_object
         // casts to its type, names a type. Any other paste needs the caller's spelling.
         var operands = new NativeMacroOperand[formals.Count];
+        bool[] measured = new bool[formals.Count];
+        int[] uses = new int[formals.Count];
+        int[] measures = new int[formals.Count];
+        bool[] subscripted = new bool[formals.Count];
         var offsets = new List<(int Start, int End, int Formal)>();
         for (int position = 0; position < body.Length; position++)
         {
@@ -233,6 +240,24 @@ internal sealed class NativeBindingMacroShapes
             {
                 return Skipped(name, file, $"reads the member its operand {formals[formal]} names, which needs the caller's spelling");
             }
+
+            // An operand that sizeof measures, as memcpy's length in VARATT_EXTERNAL_GET_POINTER, needs its caller's own type.
+            int before = position - 1;
+            int after = position + 1;
+            while (before >= 0 && after < body.Length && body[before] == "(" && body[after] == ")")
+            {
+                before--;
+                after++;
+            }
+
+            uses[formal]++;
+            if (before >= 0 && body[before] == "sizeof")
+            {
+                measured[formal] = true;
+                measures[formal]++;
+            }
+
+            subscripted[formal] |= after < body.Length && body[after] == "[";
 
             int open = position > 0 && body[position - 1] == "const" ? position - 2 : position - 1;
             if (open >= 0 && body[open] == "(" && position + 2 < body.Length && body[position + 1] == "*" && body[position + 2] == ")" &&
@@ -270,7 +295,8 @@ internal sealed class NativeBindingMacroShapes
             string identifier = body[position];
             string previous = position > 0 ? body[position - 1] : string.Empty;
             if (identifier.Contains(NativeBindingMacroExpansions.Formal, StringComparison.Ordinal) || previous is "->" or "." or "struct" or "union" or "enum" || _known.Contains(identifier) ||
-                identifier.StartsWith("__", StringComparison.Ordinal) || locals.Contains(identifier) || captures.Contains(identifier))
+                identifier.StartsWith("__", StringComparison.Ordinal) || locals.Contains(identifier) || captures.Contains(identifier) ||
+                Designator(body, position))
             {
                 continue;
             }
@@ -285,6 +311,11 @@ internal sealed class NativeBindingMacroShapes
 
             if (position + 1 < body.Length && body[position + 1] == "(")
             {
+                if (_unknownCalls)
+                {
+                    continue;
+                }
+
                 return Skipped(name, file, $"calls {identifier}, which the headers don't declare");
             }
 
@@ -297,11 +328,39 @@ internal sealed class NativeBindingMacroShapes
             captures.Add(identifier);
         }
 
+        _typePlaceholders.Clear();
+        for (int index = 0; index < formals.Count; index++)
+        {
+            if (operands[index] is NativeMacroOperand.Type or NativeMacroOperand.NodeType)
+            {
+                _typePlaceholders.Add(placeholders[index]);
+            }
+        }
+
         var parameters = new List<NativeMacroParameter>();
         for (int index = 0; index < formals.Count; index++)
         {
-            parameters.Add(operands[index] == NativeMacroOperand.Value ? Parameter(formals[index], placeholders[index], body, capture: false, file)
-                : new NativeMacroParameter(formals[index], false, false, [], false, operands[index]));
+            NativeMacroParameter parameter = operands[index] == NativeMacroOperand.Value
+                ? Parameter(formals[index], placeholders[index], body, capture: false, file)
+                : new NativeMacroParameter(formals[index], false, false, [], false, operands[index]);
+            // An operand the macro only measures, as PointerIsAligned measures its type, is a type; one it also uses, as
+            // VARATT_EXTERNAL_GET_POINTER copies into its operand, is the caller's value of a type the caller names. A
+            // subscripted one, as lengthof divides by its first element, needs its element type too.
+            if (measured[index] && parameter.Operand == NativeMacroOperand.Value && parameter.Candidates.Count == 0)
+            {
+                if (subscripted[index])
+                {
+                    return Skipped(name, file, $"measures the elements of its operand {formals[index]}, which needs the caller's array type");
+                }
+
+                parameter = parameter with
+                {
+                    Operand = measures[index] == uses[index] ? NativeMacroOperand.Type : NativeMacroOperand.Sized,
+                    IsPlace = false,
+                };
+            }
+
+            parameters.Add(parameter);
         }
 
         // A macro that takes a member's offset runs as its expansion, with the offset in place of offsetof.
@@ -346,6 +405,52 @@ internal sealed class NativeBindingMacroShapes
 
         int close = Array.IndexOf(spelled, ")");
         return close > 0 ? spelled[(close + 1)..] : [];
+    }
+
+    // Whether a name is the member designator of an offsetof, as va_data is in offsetof(varattrib_1b_e, va_data).
+    private static bool Designator(string[] body, int position)
+    {
+        int depth = 0;
+        for (int index = position - 1; index >= 0; index--)
+        {
+            string token = body[index];
+            if (token is ")" or "]")
+            {
+                depth++;
+            }
+            else if (token is "(" or "[")
+            {
+                if (depth == 0)
+                {
+                    return token == "(" && index > 0 && body[index - 1] is "__builtin_offsetof" or "offsetof" && Comma(body, index, position);
+                }
+
+                depth--;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether a top-level comma of the parenthesized list opening at open comes before position.
+    private static bool Comma(string[] body, int open, int position)
+    {
+        int depth = 0;
+        for (int index = open + 1; index < position; index++)
+        {
+            depth += body[index] switch
+            {
+                "(" or "[" => 1,
+                ")" or "]" => -1,
+                _ => 0,
+            };
+            if (depth == 0 && body[index] == ",")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool Balanced(string[] body)
@@ -619,7 +724,8 @@ internal sealed class NativeBindingMacroShapes
         while (open >= 0 && body[open] != "(")
         {
             string token = body[open];
-            if (!(token == "*" || s_typeKeywords.Contains(token) || _types.Contains(token) ||
+            // A type operand's placeholder names a type, as castNode's _type_ does in (_type_ *) (nodeptr).
+            if (!(token == "*" || s_typeKeywords.Contains(token) || _types.Contains(token) || _typePlaceholders.Contains(token) ||
                 open > 0 && body[open - 1] is "struct" or "union" or "enum"))
             {
                 return null;
@@ -882,6 +988,11 @@ internal enum NativeMacroOperand
     /// A member's name, which the macro passes to offsetof; the caller passes the member's byte offset.
     /// </summary>
     Offset,
+
+    /// <summary>
+    /// A value that sizeof measures, which the caller passes by address with its type's size.
+    /// </summary>
+    Sized,
 }
 
 /// <summary>

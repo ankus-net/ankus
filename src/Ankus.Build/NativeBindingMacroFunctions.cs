@@ -191,6 +191,149 @@ internal static partial class NativeBindingMacroFunctions
         return new NativeMacroInference(result, skips);
     }
 
+    /// <summary>
+    /// Types each macro whose other flavor is a function, as an assert-enabled build declares the assertion helpers a release
+    /// build defines as macros, from that function's prototype and the macro's own operand names.
+    /// </summary>
+    /// <param name="prototypes">Each function's prototype, as Clang spells its type.</param>
+    /// <param name="own">This flavor's typing.</param>
+    /// <returns>A function for each macro whose operands the prototype matches.</returns>
+    internal static IEnumerable<NativeMacroWrapper> Calls(IReadOnlyDictionary<string, string> prototypes, NativeMacroInference own)
+    {
+        foreach ((string name, string prototype) in prototypes)
+        {
+            List<NativeMacroWrapper> wrappers = [.. own.Wrappers.Where(wrapper => wrapper.Macro == name)];
+            int open = prototype.IndexOf('(', StringComparison.Ordinal);
+            if (wrappers.Count != 1 || open < 0 || !prototype.EndsWith(')') || wrappers[0].Types.Count != 0)
+            {
+                continue;
+            }
+
+            string result = prototype[..open].Trim();
+            string[] types = [.. Split(prototype[(open + 1)..^1]).Where(static type => type != "void")];
+            string[] names = [.. Split(wrappers[0].Parameters).Where(static parameter => parameter != "void")
+                .Select(static parameter => IdentifierEnd().Match(parameter).Value)];
+            if (types.Length != names.Length || names.Any(static parameter => parameter.Length == 0))
+            {
+                continue;
+            }
+
+            string uses = string.Concat(names.Select(static parameter => "(void)" + parameter + "; "));
+            string invocation = name + "(" + string.Join(", ", names) + ")";
+            yield return wrappers[0] with
+            {
+                Result = result,
+                Parameters = types.Length == 0 ? "void" : string.Join(", ", types.Zip(names, Declare)),
+                Body = uses + (result == "void" ? invocation + ";" : "return " + invocation + ";"),
+            };
+        }
+    }
+
+    // Splits a parameter list at its top-level commas.
+    private static IEnumerable<string> Split(string list)
+    {
+        int depth = 0;
+        int start = 0;
+        for (int index = 0; index < list.Length; index++)
+        {
+            depth += list[index] switch
+            {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            if (depth == 0 && list[index] == ',')
+            {
+                yield return list[start..index].Trim();
+                start = index + 1;
+            }
+        }
+
+        if (list.Trim().Length != 0)
+        {
+            yield return list[start..].Trim();
+        }
+    }
+
+    [GeneratedRegex(@"[A-Za-z_]\w*$")]
+    private static partial Regex IdentifierEnd();
+
+    /// <summary>
+    /// Takes the other build flavor's functions for each macro they type differently, where every one of them compiles in
+    /// this flavor too, so an assert-enabled and a release build of the same headers have the same methods.
+    /// </summary>
+    /// <param name="compiler">The Clang frontend.</param>
+    /// <param name="options">This flavor's frontend options.</param>
+    /// <param name="headers">The header manifest's source.</param>
+    /// <param name="own">This flavor's typing.</param>
+    /// <param name="other">The other flavor's typing.</param>
+    /// <param name="directory">A scratch directory.</param>
+    /// <param name="cancellationToken">Cancels the frontend.</param>
+    /// <returns>The typing with the other flavor's functions where they apply.</returns>
+    internal static async Task<NativeMacroInference> AdoptAsync(string compiler, IReadOnlyList<string> options, string headers,
+        NativeMacroInference own, NativeMacroInference other, string directory, CancellationToken cancellationToken)
+    {
+        static string Key(IEnumerable<NativeMacroWrapper> wrappers)
+            => string.Join('\n', wrappers.Select(static wrapper => wrapper.Name + " " + wrapper.Result + " " + wrapper.Parameters).Order(StringComparer.Ordinal));
+
+        ILookup<string, NativeMacroWrapper> ownByMacro = own.Wrappers.ToLookup(static wrapper => wrapper.Macro, StringComparer.Ordinal);
+        List<IGrouping<string, NativeMacroWrapper>> candidates = [.. other.Wrappers.GroupBy(static wrapper => wrapper.Macro, StringComparer.Ordinal)
+            .Where(group => (ownByMacro.Contains(group.Key) || own.Skips.ContainsKey(group.Key)) && Key(group) != Key(ownByMacro[group.Key]))];
+        if (candidates.Count == 0)
+        {
+            return own;
+        }
+
+        StringBuilder source = new StringBuilder(headers).AppendLine().AppendLine(Unused);
+        foreach (string prelude in candidates.SelectMany(static group => group).Select(static wrapper => wrapper.Prelude).Distinct(StringComparer.Ordinal))
+        {
+            source.Append(prelude);
+        }
+
+        int line = source.ToString().Count(static character => character == '\n') + 1;
+        var lines = new Dictionary<int, string>();
+        foreach (NativeMacroWrapper wrapper in candidates.SelectMany(static group => group))
+        {
+            lines[line++] = wrapper.Macro;
+            source.Append("static ANKUS_PROBE ").Append(wrapper.Result).Append(' ').Append(NativeBindingHeaderHelpers.WrapperPrefix).Append(wrapper.Name)
+                .Append('(').Append(wrapper.Parameters).Append(") { ").Append(wrapper.Body.Replace('\n', ' ')).AppendLine(" }");
+        }
+
+        string path = Path.Join(directory, "macro-adopted.c");
+        await File.WriteAllTextAsync(path, source.ToString(), cancellationToken);
+        string output = await NativeBindingHeaderCommand.CompileAsync(compiler,
+            [.. options, .. s_strict, "-Xclang", "-ferror-limit", "-Xclang", "0", path],
+            Path.Join(directory, "macro-adopted.txt"), directory, cancellationToken, inspectBodies: true, allowErrors: true);
+        var failed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string text in output.Split('\n'))
+        {
+            int at = text.IndexOf("macro-adopted.c", StringComparison.OrdinalIgnoreCase);
+            if (at < 0 || !text.Contains(": error: ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string[] parts = text[(at + "macro-adopted.c".Length)..].Split([':', '(', ','], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length > 0 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int number) &&
+                lines.TryGetValue(number, out string? macro))
+            {
+                failed.Add(macro);
+            }
+        }
+
+        HashSet<string> adopted = [.. candidates.Select(static group => group.Key).Where(macro => !failed.Contains(macro))];
+        var skips = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string name, string reason) in own.Skips.Where(skip => !adopted.Contains(skip.Key)))
+        {
+            skips[name] = reason;
+        }
+
+        return new NativeMacroInference(
+            [.. own.Wrappers.Where(wrapper => !adopted.Contains(wrapper.Macro)),
+                .. other.Wrappers.Where(wrapper => adopted.Contains(wrapper.Macro))],
+            skips);
+    }
+
     private static async Task<Dictionary<State, List<string>>> CompileAsync(string compiler, IReadOnlyList<string> options, string source,
         Dictionary<int, State> lines, string directory, string name, CancellationToken cancellationToken)
     {
@@ -403,11 +546,14 @@ internal static partial class NativeBindingMacroFunctions
             .Select(static parameter => $"#define T_ankus_type_{parameter.Name} ankus_tag_{parameter.Name}\n"));
 
         internal IReadOnlyList<NativeMacroTypeOperand> TypeOperands() => [.. Shape.Parameters
-            .Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType)
-            .Select(parameter => new NativeMacroTypeOperand(parameter.Name, parameter.Operand == NativeMacroOperand.NodeType, parameter.Name == _resultType))];
+            .Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType or NativeMacroOperand.Sized)
+            .Select(parameter => new NativeMacroTypeOperand(parameter.Name, parameter.Operand == NativeMacroOperand.NodeType, parameter.Name == _resultType)
+            {
+                IsValue = parameter.Operand == NativeMacroOperand.Sized,
+            })];
 
         // Each type operand is an array type of the size the caller passes, which sizeof measures and a cast points to.
-        private string Typedefs() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType)
+        private string Typedefs() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType or NativeMacroOperand.Sized)
             .Select(static parameter => $"typedef char ankus_type_{parameter.Name}[ankus_size_{parameter.Name}]; (void)sizeof(ankus_type_{parameter.Name}); "));
 
         internal string Wrapper()
@@ -707,6 +853,13 @@ internal static partial class NativeBindingMacroFunctions
                     continue;
                 }
 
+                if (parameter.Operand == NativeMacroOperand.Sized)
+                {
+                    parameters.Add("void *" + Name(index));
+                    parameters.Add($"size_t ankus_size_{parameter.Name}");
+                    continue;
+                }
+
                 if (parameter.Operand != NativeMacroOperand.Value)
                 {
                     if (parameter.Operand == NativeMacroOperand.NodeType)
@@ -730,6 +883,7 @@ internal static partial class NativeBindingMacroFunctions
         private string Uses() => string.Concat(Enumerable.Range(0, _types.Length).Select(index => Shape.Parameters[index].Operand switch
         {
             NativeMacroOperand.Value or NativeMacroOperand.Offset => "(void)" + Name(index) + "; ",
+            NativeMacroOperand.Sized => $"(void){Name(index)}; (void)ankus_size_{Shape.Parameters[index].Name}; ",
             NativeMacroOperand.Type => $"(void)ankus_size_{Shape.Parameters[index].Name}; ",
             _ => $"(void)ankus_tag_{Shape.Parameters[index].Name}; (void)ankus_size_{Shape.Parameters[index].Name}; ",
         }));
@@ -758,8 +912,12 @@ internal static partial class NativeBindingMacroFunctions
             {
                 if (!Shape.Parameters[index].IsCapture)
                 {
-                    arguments.Add(Shape.Parameters[index].Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType ? "ankus_type_" + Shape.Parameters[index].Name
-                        : Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index));
+                    arguments.Add(Shape.Parameters[index].Operand switch
+                    {
+                        NativeMacroOperand.Type or NativeMacroOperand.NodeType => "ankus_type_" + Shape.Parameters[index].Name,
+                        NativeMacroOperand.Sized => $"(*(ankus_type_{Shape.Parameters[index].Name} *){Name(index)})",
+                        _ => Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index),
+                    });
                 }
             }
 
@@ -823,7 +981,13 @@ internal sealed record NativeMacroWrapper(string Name, string Result, string Par
 /// <param name="Name">The formal.</param>
 /// <param name="IsNode">Whether the macro pastes it into a node tag, so its type must be a tagged node.</param>
 /// <param name="IsResult">Whether the macro returns a pointer to it.</param>
-internal sealed record NativeMacroTypeOperand(string Name, bool IsNode, bool IsResult);
+internal sealed record NativeMacroTypeOperand(string Name, bool IsNode, bool IsResult)
+{
+    /// <summary>
+    /// Gets whether the operand is a value of the type, which the caller passes by address, rather than the type itself.
+    /// </summary>
+    public bool IsValue { get; init; }
+}
 
 /// <summary>
 /// The macros that became functions, and why the others didn't.
