@@ -20,9 +20,10 @@ internal static class ExtensionSudoInstaller
     /// <param name="installation">The target PostgreSQL installation.</param>
     /// <param name="destinationRoot">An optional root, analogous to DESTDIR, beneath which PostgreSQL's paths are preserved.</param>
     /// <param name="token">Cancels installation between commands.</param>
+    /// <param name="ephemeral">Temporary files for unreleased migration fragments, which also replace an earlier installation's.</param>
     /// <returns>Zero after every file is installed, otherwise the exit code of the failed <c>sudo</c> command.</returns>
     internal static async Task<int> InstallAsync(string source, PostgresInstallation installation, string? destinationRoot,
-        CancellationToken token)
+        CancellationToken token, ExtensionUnreleasedFiles? ephemeral = null)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -33,8 +34,26 @@ internal static class ExtensionSudoInstaller
         string staging = Directory.CreateTempSubdirectory("ankus-install-").FullName;
         try
         {
-            IReadOnlyList<string> staged = ExtensionInstaller.Install(source, installation, staging, token);
+            IReadOnlyList<string> staged = ExtensionInstaller.Install(source, installation, staging, token, ephemeral: ephemeral);
             Console.Error.WriteLine($"Using sudo to copy extension files from {staging}");
+            if (ephemeral is not null)
+            {
+                // An earlier installation's temporary fragment scripts would stay on the update path.
+                foreach (string directory in staged.Where(static file => file.EndsWith(".sql", StringComparison.Ordinal))
+                    .Select(file => Path.GetDirectoryName(Path.Join(root, Path.GetRelativePath(staging, file)))!).Distinct(StringComparer.Ordinal))
+                {
+                    foreach (string earlier in ephemeral.FindEarlier(directory))
+                    {
+                        int removed = await RunAsync(["rm", "-f", "--", earlier], token);
+                        if (removed != 0)
+                        {
+                            Console.Error.WriteLine($"Ankus: sudo command failed with exit code {removed}.");
+                            return removed;
+                        }
+                    }
+                }
+            }
+
             foreach (string file in staged)
             {
                 string destination = Path.Join(root, Path.GetRelativePath(staging, file));

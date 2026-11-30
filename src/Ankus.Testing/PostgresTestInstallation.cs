@@ -93,10 +93,17 @@ public sealed class PostgresTestInstallation : IAsyncDisposable
     /// Custom SQL directories are remapped inside this installation without changing the publication.
     /// </summary>
     /// <param name="publishDirectory">The Ankus publish directory.</param>
-    public void InstallExtensionFiles(string publishDirectory)
+    public void InstallExtensionFiles(string publishDirectory) => InstallExtensionFiles(publishDirectory, null);
+
+    /// <summary>
+    /// Copies a publication and the temporary files for its unreleased migration fragments into the staged installation.
+    /// </summary>
+    /// <param name="publishDirectory">The Ankus publication with its manifest.</param>
+    /// <param name="unreleased">Temporary files for unreleased migration fragments, or null.</param>
+    internal void InstallExtensionFiles(string publishDirectory, ExtensionUnreleasedFiles? unreleased)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        PostgresExtensionFiles.Stage(publishDirectory, Installation.SharedDirectory);
+        PostgresExtensionFiles.Stage(publishDirectory, Installation.SharedDirectory, unreleased);
     }
 
     /// <summary>

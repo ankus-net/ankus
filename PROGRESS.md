@@ -400,6 +400,18 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   `TypeAlignDown` and the `SHORTALIGN` through `BUFFERALIGN` forms, with the
   `ALIGNOF_*` constants. A native fixture compares them with the server's own
   constants and macros, so each CI platform checks its values.
+- SQL migration fragments port pgrx 0.20's `cargo pgrx migrate` (`b30f8eb5`,
+  `5f982131`, `9bb4efa8`, `f84b57ac`). A project opts in with
+  `AnkusUnreleasedSqlDirectory`; `ankus migrate assemble`, `info` and `check`
+  order fragments by declared dependency and ID, assemble them with `-- Fragment:`
+  markers, and check dependencies, undeclared uses of another fragment's
+  objects, mixed released and unreleased objects, upstream copies and released
+  scripts. Installing commands and `Ankus.Testing` fixtures add a temporary
+  upgrade, its version's base schema and control file, and remove an earlier
+  installation's, and `package` refuses fragments unless told otherwise. The
+  code lives in `Ankus.PgConfig` behind `ExtensionMigrationProject`,
+  `ExtensionMigrationPlan`, `ExtensionMigrationChecks` and
+  `ExtensionUnreleasedFiles`, which the tool and the test library share.
 - The tree walkers and mutators have one signature on every major, as in pgrx
   0.20.1 (`a44517ac`). Through 15 the walkers were blocklisted and the mutators
   took an unprototyped callback, which `[PgNativeCallback]` can't implement; from

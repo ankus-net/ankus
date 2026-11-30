@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>An extension whose upgrade SQL waits as one fragment per change until a release assembles it.</Description>
+    <AnkusExtensionName>ankus_migration_fragments</AnkusExtensionName>
+    <AnkusExtensionVersion>1.1.0</AnkusExtensionVersion>
+    <AnkusUnreleasedSqlDirectory>sql/unreleased</AnkusUnreleasedSqlDirectory>
+  </PropertyGroup>
+
+  <Import Project="../../src/Ankus.Sdk/Ankus.Sdk.targets" />
+
+</Project>

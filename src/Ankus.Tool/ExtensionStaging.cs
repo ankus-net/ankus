@@ -30,8 +30,10 @@ internal static class ExtensionStaging
     /// <param name="directory">The staging directory's name beneath the publication.</param>
     /// <param name="token">Cancels staging before the new copy replaces the old one.</param>
     /// <param name="installed">The staged files.</param>
+    /// <param name="ephemeral">Temporary files for unreleased migration fragments.</param>
     /// <returns>The directory to add to <c>extension_control_path</c>.</returns>
-    internal static string Stage(string output, string directory, CancellationToken token, out IReadOnlyList<string> installed)
+    internal static string Stage(string output, string directory, CancellationToken token, out IReadOnlyList<string> installed,
+        ExtensionUnreleasedFiles? ephemeral = null)
     {
         PublishedExtension manifest = PublishedExtension.Read(output);
         string source = Path.Join(output, "extension");
@@ -43,8 +45,9 @@ internal static class ExtensionStaging
         string[] sourceFiles =
         [
             Path.Join(output, manifest.Library),
-            Path.Join(source, manifest.Control),
+            ephemeral?.Control ?? Path.Join(source, manifest.Control),
             .. scriptNames.Select(name => Path.Join(source, name)),
+            .. ephemeral?.Scripts ?? [],
         ];
         foreach (string path in sourceFiles)
         {
@@ -76,6 +79,13 @@ internal static class ExtensionStaging
                 token.ThrowIfCancellationRequested();
                 string destination = Path.Join(scripts, name);
                 File.Copy(Path.Join(source, name), destination);
+                destinations.Add(destination);
+            }
+
+            foreach (string script in ephemeral?.Scripts ?? [])
+            {
+                string destination = Path.Join(scripts, Path.GetFileName(script));
+                File.Copy(script, destination);
                 destinations.Add(destination);
             }
 

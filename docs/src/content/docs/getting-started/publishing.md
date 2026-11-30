@@ -391,3 +391,48 @@ When an upgrade changes dependencies or installation permissions, add
 installation and updates. Publishing, installing and packaging include these
 files. See [version-specific control files](/reference/build-settings/#version-specific-control-files)
 for inheritance, item selection and native-library settings.
+
+## Keep upgrade SQL as fragments
+
+An extension that changes often can keep its upgrade SQL as one small file per
+change until a release, as pgrx's SQL migration fragments do. Opt in by naming
+the directory in the project:
+
+```xml
+<PropertyGroup>
+  <AnkusUnreleasedSqlDirectory>sql/unreleased</AnkusUnreleasedSqlDirectory>
+</PropertyGroup>
+```
+
+A fragment is named `<number>.<slug>.sql`, usually after the pull request that
+adds it, or `<slug>.sql`. Its ID is the number, or the slug. Fragments run in ID
+order, numbers first, unless one declares that it needs another:
+
+```sql
+-- sql/unreleased/98.index_shouted_greetings.sql
+-- depends-on: 102
+CREATE INDEX greeting_log_shouted ON greeting_log (shouted);
+```
+
+`ankus install`, `run`, `regress`, `bench` and extension test fixtures assemble
+the fragments into an upgrade script from the newest version in `sql/` to a
+temporary version: the extension's version when it is newer, and otherwise the
+next patch. A copy of the base schema under that version and a control file
+naming it let `CREATE EXTENSION` install today's schema directly, while
+`ALTER EXTENSION ... UPDATE` takes a database from the last release through the
+fragments. A later installation replaces those files, and removes them once the
+fragments are gone. `ALTER EXTENSION` runs a script once, so to try a new
+fragment, drop the extension and create it from the previous release. Code that
+compares `extversion` with the project's version sees the temporary version in
+these databases; compare it with `pg_available_extensions.default_version`
+instead.
+
+At release, `ankus migrate assemble` writes
+`sql/<extension>--<previous>--<version>.sql` with a `-- Fragment:` marker per
+fragment and deletes the fragments. `ankus migrate info` shows that plan without
+writing anything, and `ankus migrate check` reports unresolved or circular
+dependencies and a fragment that touches an object another fragment creates
+without declaring it. `ankus package` refuses to package unreleased fragments
+unless you pass `--assemble-unreleased` or `--no-assemble-unreleased`. The
+[migration fragments sample](https://github.com/ankus-net/ankus/tree/main/samples/Ankus.Examples.MigrationFragments)
+runs an upgrade through three fragments.

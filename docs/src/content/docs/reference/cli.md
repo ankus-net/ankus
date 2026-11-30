@@ -845,6 +845,33 @@ retain spaces, quotes and embedded equals signs. These are primary control value
 [version-specific controls](/reference/build-settings/#version-specific-control-files)
 when installing or updating to a selected extension version.
 
+## Assemble migration fragments
+
+For a project that sets `AnkusUnreleasedSqlDirectory`, `ankus migrate` manages
+its [SQL migration fragments](/getting-started/publishing/#keep-upgrade-sql-as-fragments):
+
+```console
+ankus migrate info
+ankus migrate check --deny-mixed-objects
+ankus migrate assemble 1.2.0
+```
+
+`info` prints the upgrade script that assembling would write, as text or with
+`--json`. `assemble` writes it to `sql/` and deletes the fragments; pass
+`--prev-version` to choose the release it upgrades from, `--output-dir` to write
+it elsewhere, `--preserve-fragments` to keep them, `--allow-empty` for a stub
+script and `--dry-run` to only show the plan. `check`, also `lint`, exits 1 when
+it finds an issue: with `--base <ref>` it checks only fragments changed since
+that Git revision and rejects edits to its released scripts, with
+`--upstream <ref>` it requires each fragment to match that revision byte for
+byte, and `--deny-mixed-objects` rejects a fragment that touches released and
+unreleased objects, or unreleased objects of several fragments. `--format`
+selects `text`, `json` or `github` annotations.
+
+`install`, `run`, `regress` and `bench` accept `--no-assemble-unreleased` to
+leave fragments out; `package` refuses fragments unless you pass
+`--assemble-unreleased` or `--no-assemble-unreleased`.
+
 ## Install
 
 Build and install into the selected PostgreSQL installation:
