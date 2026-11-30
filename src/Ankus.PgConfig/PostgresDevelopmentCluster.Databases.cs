@@ -143,7 +143,7 @@ public sealed partial class PostgresDevelopmentCluster
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
         return string.Create(CultureInfo.InvariantCulture,
-            $"postgresql://{Uri.EscapeDataString(user)}@127.0.0.1:{port}/{Uri.EscapeDataString(database)}?hostaddr=127.0.0.1&connect_timeout=10");
+            $"postgresql://{Uri.EscapeDataString(user)}@127.0.0.1:{port}/{Uri.EscapeDataString(database)}?hostaddr=127.0.0.1");
     }
 
     /// <summary>

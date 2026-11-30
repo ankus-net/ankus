@@ -558,6 +558,12 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   move to v4 so each platform restages once with the file. On the pinned runtime
   the complete suite passes on Linux x64 with 19.0: 15,411 tests, 15,348
   passed, 63 platform skips, no failures.
+- `ankus regress`, `run` and `connect` no longer give psql a 10-second
+  `connect_timeout`. pgrx passes only the host and port, so libpq waits for the
+  server. On main at `c9a846e0`, the Windows PostgreSQL 17 job ran beside
+  another suite on the same machine, and the second regress run in
+  `NewSolutionScaffoldsRunnableRegressionSetup` failed with "timeout expired"
+  after 15 seconds; the system log shows no TCP port exhaustion in that hour.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
