@@ -40,15 +40,7 @@ Open ports, smallest first:
 
 | Upstream change | Required Ankus behavior |
 | --- | --- |
-| Reporting below ERROR, `435d2c16`, `9ee9e685`, `3ad2902c` | Document that a report below ERROR can throw; prove domain and scratch-context handling in nested cases. |
-| Shared tests schema, `35add593` | Test-mode extensions share a harness-created `tests` schema. |
-| Extension version, `edf43ae0` | Generate the installed extension version as a compile-time constant. |
-| Active thread, `9847d780` | Public assertion that the caller is on the backend thread. |
-| Raw node casts, `4c8a5e0d` | `IsA` and `TryCast` for raw node pointers. |
-| Typed constants, `d979b04e` | `PgTransactionId.Max`, MultiXact and RelFileNumber constants. |
-| Interrupt check off-thread, `f6a1dacc` | Backend proof that `PgInterrupts.Check` rejects another thread. |
 | Typed node tags, `fa05ec25`, `a3624710` | `Allocate<T>`, `IsA<T>` and typed list access from each node type's tag. |
-| Assert and release flavors, `42f0b2ff` | The same binding surface from assert-enabled and release headers. |
 | Global-free inline bodies, `a2ee5ec4` | Decide whether bodies that touch no backend state may run without an admitted callback. |
 | Windows Clang 22, `f4baa1c0` | Verify header inspection with Clang 22 on Windows. |
 | Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | Wrappers for the function-like macros pgrx translates, with a skip report. |
