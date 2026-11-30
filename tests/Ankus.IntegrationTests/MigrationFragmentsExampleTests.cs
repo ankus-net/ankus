@@ -14,11 +14,12 @@ namespace Ankus.IntegrationTests;
 public sealed class MigrationFragmentsExampleTests(TestContext context)
 {
     private const string Members = """
-        SELECT coalesce(string_agg(pg_describe_object(classid, objid, objsubid), ',' ORDER BY 1), '')
-          FROM pg_depend
-         WHERE refclassid = 'pg_extension'::regclass
-           AND refobjid = (SELECT oid FROM pg_extension WHERE extname = 'ankus_migration_fragments')
-           AND deptype = 'e'
+        SELECT coalesce(string_agg(member, ',' ORDER BY member), '')
+          FROM (SELECT pg_describe_object(classid, objid, objsubid) AS member
+                  FROM pg_depend
+                 WHERE refclassid = 'pg_extension'::regclass
+                   AND refobjid = (SELECT oid FROM pg_extension WHERE extname = 'ankus_migration_fragments')
+                   AND deptype = 'e') members
         """;
 
     /// <summary>
@@ -31,13 +32,11 @@ public sealed class MigrationFragmentsExampleTests(TestContext context)
     {
         CancellationToken token = context.CancellationToken;
         PostgresInstallation installation = await IntegrationEnvironment.GetInstallationAsync(token);
-        string root = Path.Join(IntegrationEnvironment.RepositoryRoot, "artifacts", "fragments-" + Guid.NewGuid().ToString("N")[..8]);
-        await using PostgresTestInstallation staged = await PostgresTestInstallation.StageAsync(installation, root, token);
         await using PostgresExtensionTest fixture = await PostgresExtensionTest.StartAsync(new PostgresExtensionTestOptions
         {
             ProjectPath = Path.Join(IntegrationEnvironment.RepositoryRoot, "samples", "Ankus.Examples.MigrationFragments",
                 "Ankus.Examples.MigrationFragments.csproj"),
-            Installation = staged.Installation,
+            Installation = installation,
             DataDirectoryBase = Path.Join(IntegrationEnvironment.RepositoryRoot, "artifacts", "test-pgdata"),
         }, token);
         await using NpgsqlConnection connection = await fixture.Cluster.OpenConnectionAsync(token);
