@@ -414,10 +414,30 @@ internal sealed class NativeBindingMacroShapes
                 place = true;
             }
 
+            // A member of a dereferenced operand, as in (*(X)).data, is a member through a pointer, as X->data is.
+            bool dereferenced = false;
+            if (before == "*" && (start < 2 || !Operand(body[start - 2])))
+            {
+                int outer = start - 1;
+                int close = end;
+                while (outer > 0 && close + 1 < body.Length && body[outer - 1] == "(" && body[close + 1] == ")")
+                {
+                    outer--;
+                    close++;
+                }
+
+                if (close + 1 < body.Length && body[close + 1] == "." && close > end)
+                {
+                    dereferenced = true;
+                    end = close;
+                    after = "->";
+                }
+            }
+
             if (after is "->" or "." && end + 2 < body.Length)
             {
                 // A member of a record operand is a member of the caller's object, so the operand is passed by address.
-                value |= after == ".";
+                value |= after == "." && !dereferenced;
                 // A subscript, as in fcinfo->args[n].value, steps into the member's elements; "[]" marks it in the chain.
                 var chain = new List<string>();
                 int access = end + 1;

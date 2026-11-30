@@ -41,12 +41,12 @@ Open ports, smallest first:
 | Upstream change | Required Ankus behavior |
 | --- | --- |
 | Windows Clang 22, `f4baa1c0` | Verify header inspection with Clang 22 on Windows. |
-| Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | Wrappers for the function-like macros pgrx translates, with a skip report. |
 
 Ported:
 
 | Upstream change | Ankus behavior and evidence |
 | --- | --- |
+| Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | On 15–19, each function-like macro in the selected headers is a `NativeMethods` method that runs it through a C function. Clang types operands from the expansion through placeholder probes; arithmetic operands get `long`, `ulong` and `double` overloads, type operands are type arguments (`IsA<T>`, `makeNode<T>`, `palloc_object<T>`), `offsetof` members are offsets, and object-like macros reading globals take no arguments. `native-macro-report.json` lists every function and skip. Against pgrx 0.20.1's documentation snapshot, every macro it generates for 18 has a method, a helper or a function binding on 18.7, except `GET_STRING_RELOPTION` and `multi_for_advance_cell`, which read a member their operand names, and `lengthof`, which measures a C array (`NativeBindingMacroFunctionsTests`, `CMacroTests`). |
 | Release-list retry, `743fe3c1` | `ankus init` retries the source index and checksum fetches with the archive's backoff (`ReleaseListFailuresAreRetriedWithBackoff`, `ChecksumFetchFailuresAreRetried`). |
 | Test client environment, `cbe1a728` | Test servers start with `PGHOST`, `PGPORT` and `PGUSER` naming themselves, so a backend connection by database name reaches them (`BackendsReachTheirServerByDatabaseName`, which fails without it). |
 | Regress test names, `ad360e64`, `56f7b3cc` | `ankus regress` takes several names, runs matches in command-line order once each, and reports every unmatched name; only `setup.sql` is setup (`RegressionSelectionTests`, `RegressDryRunAndSelectionAreReadOnly`, `RegressBuildsAndPreservesSetupLifecycle`). |

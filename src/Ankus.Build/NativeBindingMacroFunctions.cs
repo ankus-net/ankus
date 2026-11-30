@@ -273,16 +273,16 @@ internal static partial class NativeBindingMacroFunctions
     [GeneratedRegex(@"^(.*?)\s*\[\d*\]$")]
     private static partial Regex ArrayType();
 
-    [GeneratedRegex(@"passing 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)' to parameter of incompatible type '(?<type>[^']+)'")]
+    [GeneratedRegex(@"passing 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)' to parameter of (?:incompatible )?type '(?<type>[^']+)'")]
     private static partial Regex Passing();
 
-    [GeneratedRegex(@"(?:initializing|assigning to) '(?<type>[^']+)'(?: \(aka '[^']+'\))? (?:with an expression of|from) incompatible type 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)'")]
+    [GeneratedRegex(@"(?:initializing|assigning to) '(?<type>[^']+)'(?: \(aka '[^']+'\))? (?:with an expression of (?:incompatible )?type|from (?:incompatible type )?) ?'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)'")]
     private static partial Regex Initializing();
 
     [GeneratedRegex(@"assigning to 'struct ankus_hole_(?<hole>\d+)' from incompatible type '(?<type>[^']+)'")]
     private static partial Regex AssignedFrom();
 
-    [GeneratedRegex(@"returning 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)' from a function with incompatible result type '(?<type>[^']+)'")]
+    [GeneratedRegex(@"returning 'struct ankus_hole_(?<hole>\d+)(?<stars>(?: \*)*)' from a function with (?:incompatible )?result type '(?<type>[^']+)'")]
     private static partial Regex Returning();
 
     [GeneratedRegex(@"invalid operands to binary expression \('(?<left>[^']+)'(?: \(aka '[^']+'\))? and '(?<right>[^']+)'")]
@@ -601,9 +601,10 @@ internal static partial class NativeBindingMacroFunctions
             {
                 foreach (Regex pattern in (Regex[])[Passing(), Initializing(), Returning()])
                 {
-                    // A pointer to a placeholder, from a dereference, takes the whole type the diagnostic names.
+                    // A pointer to a placeholder, from a dereferenced operand or the address of one, matches the type the
+                    // diagnostic names with as many pointers removed.
                     if (pattern.Match(message) is { Success: true } match &&
-                        Set(match.Groups["hole"].Value, match.Groups["type"].Value, generic: false, whole: match.Groups["stars"].Length > 0))
+                        Set(match.Groups["hole"].Value, match.Groups["type"].Value, generic: false, pointers: match.Groups["stars"].Length / 2))
                     {
                         return true;
                     }
@@ -655,7 +656,7 @@ internal static partial class NativeBindingMacroFunctions
                 Set(scalar.Groups["hole"].Captures[^1].Value, "int64", generic: true);
         }
 
-        private bool Set(string hole, string type, bool generic, bool whole = false)
+        private bool Set(string hole, string type, bool generic, int pointers = 0)
         {
             int index = int.Parse(hole, NumberStyles.None, CultureInfo.InvariantCulture);
             if (index >= _types.Length || _types[index] is not null || Usable(type) is not string usable)
@@ -663,7 +664,23 @@ internal static partial class NativeBindingMacroFunctions
                 return false;
             }
 
-            _types[index] = whole ? usable : usable + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal);
+            for (int pointer = 0; pointer < pointers; pointer++)
+            {
+                if (!usable.EndsWith('*'))
+                {
+                    return false;
+                }
+
+                usable = usable[..^1].TrimEnd();
+            }
+
+            // A pointer that only needs to be some pointer, such as one passed as void *, says nothing about its target.
+            if (usable is "void" or "const void" or "volatile void" or "const volatile void")
+            {
+                return false;
+            }
+
+            _types[index] = usable + new string('*', _depth[index]).Replace("*", " *", StringComparison.Ordinal);
             _generic[index] = generic;
             return true;
         }
