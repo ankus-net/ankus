@@ -4,7 +4,7 @@ using System.Globalization;
     CREATE SCHEMA detached_cells;
     CREATE TYPE detached_cells.unconverted AS (
         number datum_mappings.u24, pair datum_mappings.complex, words tsvector, address macaddr, amount money,
-        tags tsvector[], position pg_lsn, label text);
+        tags pg_snapshot[], position pg_lsn, label text);
     """, Requires = ["mapped-u24", "mapped-complex"])]
 
 namespace Ankus.TestExtension;
@@ -102,7 +102,7 @@ public static class DetachedCellFunctions
         SpiRow row = Spi.Select(Cells)[0];
         return string.Join("|",
             Error(() => row["number"]),
-            Error(() => row.Get<object>("words")),
+            Error(() => row.Get<object>("address")),
             Error(() => row.Get<int>("amount")),
             Error(() => row.Get<MappedU24>("label")),
             Error(() => row.Get<MappedU24>("pair")),

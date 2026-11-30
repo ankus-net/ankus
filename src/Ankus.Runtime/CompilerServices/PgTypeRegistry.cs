@@ -20,8 +20,9 @@ public static class PgTypeRegistry
     /// </summary>
     static PgTypeRegistry()
     {
-        RegisterValue("tsvector", "pg_catalog", static () => new PgTsVectorCodec());
-        RegisterValue("tsquery", "pg_catalog", static () => new PgTsQueryCodec());
+        // Built-in types have the same OIDs on every PostgreSQL release, so no catalog lookup resolves them.
+        Register<PgTsVector, PgTsVector?>("tsvector", "pg_catalog", static () => new PgTsVectorCodec(), 3614, 3643);
+        Register<PgTsQuery, PgTsQuery?>("tsquery", "pg_catalog", static () => new PgTsQueryCodec(), 3615, 3645);
     }
 
     /// <summary>
@@ -110,7 +111,8 @@ public static class PgTypeRegistry
     /// <summary>
     /// Registers the complete set of statically instantiated conversions.
     /// </summary>
-    private static void Register<T, TOptional>(string name, string? schema, Func<PgTypeCodec<T>> createCodec)
+    private static void Register<T, TOptional>(string name, string? schema, Func<PgTypeCodec<T>> createCodec, uint builtInOid = 0,
+        uint builtInArrayOid = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(createCodec);
@@ -120,7 +122,7 @@ public static class PgTypeRegistry
         }
 
         SpiType.RejectBuiltinMapping<T>();
-        var mapping = new CustomTypeMapping<T, TOptional>(name, schema, createCodec);
+        var mapping = new CustomTypeMapping<T, TOptional>(name, schema, createCodec) { BuiltInOid = builtInOid, BuiltInArrayOid = builtInArrayOid };
         if (!s_scalars.TryAdd(typeof(T), mapping))
         {
             throw new InvalidOperationException($"Type '{typeof(T)}' already has a generated PostgreSQL mapping.");

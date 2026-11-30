@@ -100,7 +100,7 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.Contains("type == INT4RANGEOID || type == INT8RANGEOID || type == NUMRANGEOID", native);
         Assert.Contains("request->parameter_count > 0 && request->parameters != NULL", native);
         Assert.Contains("ankus_is_builtin_range(request->parameters[0].type_oid)", native);
-        Assert.Contains("bool lightweight = !input_recovery && (numeric || temporal || network || geometry ||", native);
+        Assert.Contains("bool lightweight = !input_recovery && (numeric || text_search || temporal || network || geometry ||", native);
         // Borrowed array cells and function arguments are read as C reads them, with no subtransaction.
         Assert.Contains("(datum && (request->scalar_operation == 6 || request->scalar_operation == 17)));", native);
         Assert.Contains("if (request->scalar_operation < 0 || request->scalar_operation > 17)", native);
@@ -110,7 +110,10 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.Contains("bool recovery_subtransaction = (!direct_spi || input_recovery || (subtransaction && !ankus_parallel_without_subtransactions())) &&\n" +
             "        !lightweight && !settings;", native);
         // From PostgreSQL 16, a soft input error needs no subtransaction.
-        Assert.Contains("bool soft_input = request->recover_input && request->scalar_operation == 0 &&", native);
+        Assert.Contains("bool builtin_input = numeric || temporal || network || geometry || (range && ankus_uses_builtin_range(request));", native);
+        Assert.Contains("bool parsed_input = text_search || (request->scalar_operation == 0 && builtin_input);", native);
+        Assert.Contains("bool soft_input = request->recover_input && request->scalar_operation == 0 && builtin_input;", native);
+        Assert.Contains("bool input_recovery = !soft_input && request->recover_input && parsed_input &&", native);
         Assert.Contains("bool recovered = false;", native);
         Assert.Contains("if ((lightweight || operation_detached) && operation_context != NULL)", native);
         Assert.Contains("MemoryContextDelete((MemoryContext) operation_context);", native);

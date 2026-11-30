@@ -9,6 +9,16 @@ namespace Ankus;
 internal abstract class CustomTypeMapping(string name, string? schema)
 {
     /// <summary>
+    /// Gets or sets a built-in type's fixed OID, as PostgreSQL's tsvector has, or zero for a type resolved by name.
+    /// </summary>
+    internal uint BuiltInOid { get; init; }
+
+    /// <summary>
+    /// Gets or sets a built-in type's fixed array OID, or zero.
+    /// </summary>
+    internal uint BuiltInArrayOid { get; init; }
+
+    /// <summary>
     /// Gets whether the statically registered contract permits CLR reference-array covariance.
     /// </summary>
     internal abstract bool IsReferenceType { get; }
@@ -26,12 +36,12 @@ internal abstract class CustomTypeMapping(string name, string? schema)
     /// <summary>
     /// Resolves the current variable-length base-type identity.
     /// </summary>
-    internal uint GetOid(bool missingOk = false) => NativeBackend.ResolveCustomType(name, schema, missingOk);
+    internal uint GetOid(bool missingOk = false) => BuiltInOid != 0 ? BuiltInOid : NativeBackend.ResolveCustomType(name, schema, missingOk);
 
     /// <summary>
     /// Resolves the current array identity through the guarded catalog lookup.
     /// </summary>
-    internal uint GetArrayOid() => NativeBackend.EnumArrayOid(GetOid());
+    internal uint GetArrayOid() => BuiltInArrayOid != 0 ? BuiltInArrayOid : NativeBackend.EnumArrayOid(GetOid());
 
     /// <summary>
     /// Checks assignability using the statically generated managed contract.
