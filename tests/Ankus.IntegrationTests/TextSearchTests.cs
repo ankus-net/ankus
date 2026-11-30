@@ -113,8 +113,8 @@ public sealed class TextSearchTests(TestContext context)
         => TrueAsync($$"""
             WITH q(q) AS ({{Queries}}),
             r AS (SELECT l.q AS l, o.q AS o, string_to_array(text_search.combine(l.q, o.q), E'\t') AS p FROM q AS l, q AS o)
-            SELECT bool_and(p[1]::tsquery = (l && o) AND p[2]::tsquery = (l || o) AND p[3]::tsquery = !!l
-                AND p[4]::tsquery = (l <-> o) AND p[5]::tsquery = tsquery_phrase(l, o, 3))
+            SELECT bool_and(p[1] = (l && o)::text AND p[2] = (l || o)::text AND p[3] = (!!l)::text
+                AND p[4] = (l <-> o)::text AND p[5] = tsquery_phrase(l, o, 3)::text)
             FROM r
             """);
 
@@ -141,7 +141,7 @@ public sealed class TextSearchTests(TestContext context)
     [TestMethod]
     public Task LexemesMatchUnnest()
         => TrueAsync($$"""
-            WITH v(v) AS ({{Vectors}} UNION ALL VALUES ('héllo:2A 日本:1')),
+            WITH v(v) AS ({{Vectors}} UNION ALL VALUES ('héllo:2A 日本:1'::tsvector)),
             e AS (SELECT v, coalesce((SELECT string_agg(lexeme || ':' || coalesce((SELECT string_agg(p || upper(w::text), ',' ORDER BY n)
                 FROM unnest(positions, weights) WITH ORDINALITY AS x(p, w, n)), ''), ' ') FROM unnest(v)), '') AS expected FROM v)
             SELECT bool_and(text_search.lexemes(v) = expected) FROM e
