@@ -419,6 +419,10 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   solution against 18.7 read `4294967295::oid` as a `PgDatum` from an SPI row
   and from an array: 0.2.33 from nuget.org gave `00000000ffffffff` and
   `ffffffffffffffff`, and a local 0.2.34 pack gave the array's bits for both.
+  0.2.34 shipped from `079f7a43` (release run 46352215456), and nuget.org
+  listed the seven packages about 20 minutes after it finished. The same check
+  from nuget.org, with the tool reporting that commit, passed all eight of the
+  project's backend tests.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
