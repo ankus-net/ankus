@@ -230,6 +230,11 @@ unreleased [SQL migration fragments](/getting-started/publishing/#keep-upgrade-s
 such as `sql/unreleased`. Leaving it unset leaves the `ankus migrate` commands
 disabled and installations without fragments.
 
+`AnkusRpmPackage` and `AnkusDebPackage` make `ankus package` build an RPM or DEB
+on Linux, with the `AnkusRpm*` and `AnkusDeb*` settings and items that
+[Build RPM and DEB packages](/getting-started/publishing/#build-rpm-and-deb-packages)
+lists.
+
 ### SQL directories
 
 Set `directory` in the primary control file to install SQL scripts and

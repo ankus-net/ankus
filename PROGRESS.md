@@ -412,6 +412,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   code lives in `Ankus.PgConfig` behind `ExtensionMigrationProject`,
   `ExtensionMigrationPlan`, `ExtensionMigrationChecks` and
   `ExtensionUnreleasedFiles`, which the tool and the test library share.
+- `ankus package` builds RPM and DEB packages on Linux, as pgrx 0.20's
+  `cargo pgrx package` does (`60cc04d9`, `4a31190c`, `69d49b2c`).
+  `AnkusRpmPackage` and `AnkusDebPackage` enable them with the PGDG and Debian
+  layouts; `AnkusRpm*` and `AnkusDeb*` settings and items replace defaults with
+  pgrx's variables, relative sources resolve against the project, and
+  `--no-distrib-packages` stages the files only. With only Microsoft packages
+  allowed, Ankus writes both formats itself: an ar archive of gzipped tarballs,
+  and an RPM v4 lead, SHA-256 signature header, header and gzipped cpio payload.
+  On Linux x64, `dpkg-deb` and rpm 4.20.1 read both, rpm verifies the digests,
+  and their payloads extract.
 - The tree walkers and mutators have one signature on every major, as in pgrx
   0.20.1 (`a44517ac`). Through 15 the walkers were blocklisted and the mutators
   took an unprototyped callback, which `[PgNativeCallback]` can't implement; from

@@ -436,3 +436,61 @@ without declaring it. `ankus package` refuses to package unreleased fragments
 unless you pass `--assemble-unreleased` or `--no-assemble-unreleased`. The
 [migration fragments sample](https://github.com/ankus-net/ankus/tree/main/samples/Ankus.Examples.MigrationFragments)
 runs an upgrade through three fragments.
+
+## Build RPM and DEB packages
+
+On Linux, `ankus package` can also turn the staged files into RPM and DEB
+packages, as `cargo pgrx package` does. Enable each format in the project:
+
+```xml
+<PropertyGroup>
+  <Description>My Great Extension</Description>
+  <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  <Authors>Jane Doe &lt;jane@example.com&gt;</Authors>
+  <AnkusRpmPackage>true</AnkusRpmPackage>
+  <AnkusDebPackage>true</AnkusDebPackage>
+</PropertyGroup>
+```
+
+The packages land beside the staged files, one per PostgreSQL major. For
+`my_extension` 1.0.0 and PostgreSQL 17 on x86-64:
+
+|  | RPM | DEB |
+| --- | --- | --- |
+| Package file | `my_extension_17-1.0.0-1.x86_64.rpm` | `postgresql-17-my-extension_1.0.0_amd64.deb` |
+| Depends on | `postgresql17-server` | `postgresql-17` |
+| Library in | `/usr/pgsql-17/lib/` | `/usr/lib/postgresql/17/lib/` |
+| SQL and control in | `/usr/pgsql-17/share/extension/` | `/usr/share/postgresql/17/extension/` |
+
+These follow the PGDG RPMs and the Debian and PGDG debs, whichever `pg_config`
+you built with. The description, license and maintainer come from the project's
+`Description`, `PackageLicenseExpression` and first `Authors` entry, and packaging
+fails if one is missing. Set `AnkusRpmName`, `AnkusRpmVersion`, `AnkusRpmArch`,
+`AnkusRpmDescription`, `AnkusRpmLicense`, `AnkusRpmMaintainer`, `AnkusRpmDepends`,
+`AnkusRpmConflicts`, `AnkusRpmProvides` or `AnkusRpmReplaces`, or the `AnkusDeb`
+equivalents, to replace a default; lists are separated by semicolons. To install
+other files, list them as items, which replace the default files and
+directories:
+
+```xml
+<ItemGroup>
+  <AnkusDebFile Include="${BUILD_BASE_PATH}/${PG_PKGLIBDIR}/${LIB_FILE}"
+                Destination="/usr/lib/postgresql/${PG_MAJOR_VERSION}/lib/${LIB_FILE}" Mode="0644" />
+  <AnkusDebFile Include="${WORKSPACE_ROOT}/LICENSE"
+                Destination="/usr/share/doc/postgresql-${PG_MAJOR_VERSION}-${DEB_NAME}/LICENSE" Mode="0644" />
+  <AnkusDebDirectory Include="${BUILD_BASE_PATH}/${PG_SHAREDIR}/extension/"
+                     Destination="/usr/share/postgresql/${PG_MAJOR_VERSION}/extension/" />
+  <AnkusDebScript Include="packaging/postinst.sh" Kind="postinst" />
+</ItemGroup>
+```
+
+A relative source is read from the project's directory. Values can use
+`${NAME}`, `${DEB_NAME}` (the name in lower case with `-` for `_`), `${LIB_FILE}`,
+`${VERSION}` (with `~` for `-`), `${DESCRIPTION}`, `${LICENSE}`, `${MAINTAINER}`,
+`${PG_MAJOR_VERSION}`, `${ARCH}`, `${BUILD_BASE_PATH}`, `${PG_PKGLIBDIR}`,
+`${PG_SHAREDIR}`, `${MANIFEST_DIR}` and `${WORKSPACE_ROOT}` (the Git working tree,
+or the project's directory outside one); an unknown name is an error. Scripts
+take `Kind` of `preinst`, `postinst`, `prerm` or `postrm`. A package doesn't set
+`shared_preload_libraries`. Pass `--no-distrib-packages` to stage the files only.
+The [packaging sample](https://github.com/ankus-net/ankus/tree/main/samples/Ankus.Examples.Packaging)
+builds both.

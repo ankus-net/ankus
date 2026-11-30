@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>An extension that ankus package turns into RPM and DEB packages.</Description>
+    <AnkusExtensionName>ankus_packaging</AnkusExtensionName>
+    <AnkusExtensionVersion>1.0.0</AnkusExtensionVersion>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Authors>Ankus Examples &lt;examples@ankus.net&gt;</Authors>
+    <!-- The RPM takes every default; the DEB replaces its description and dependencies. -->
+    <AnkusRpmPackage>true</AnkusRpmPackage>
+    <AnkusDebPackage>true</AnkusDebPackage>
+    <AnkusDebDescription>This is a Debian package!</AnkusDebDescription>
+    <AnkusDebDepends>postgresql-${PG_MAJOR_VERSION};postgresql-${PG_MAJOR_VERSION}-postgis-3</AnkusDebDepends>
+  </PropertyGroup>
+
+  <Import Project="../../src/Ankus.Sdk/Ankus.Sdk.targets" />
+
+</Project>

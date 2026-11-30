@@ -984,6 +984,11 @@ The command validates the artifact set and PostgreSQL/runtime target before
 copying. Repeating it updates the package's files and preserves unrelated files
 in the output directory. A failed build leaves the existing package unchanged.
 
+On Linux, `package` also builds the RPM and DEB packages that the project
+enables with `AnkusRpmPackage` and `AnkusDebPackage`, beside the staged files;
+`--no-distrib-packages` skips them. See
+[Build RPM and DEB packages](/getting-started/publishing/#build-rpm-and-deb-packages).
+
 ## Build for another machine
 
 On a machine with the target architecture and its PostgreSQL installation, run
