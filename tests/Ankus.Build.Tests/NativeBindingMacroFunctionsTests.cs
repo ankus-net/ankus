@@ -182,7 +182,8 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             // element is measured has no function.
             NativeMacroWrapper copy = AssertWrapper(wrappers, "CopyInto", "void *", "void *dst, size_t ankus_size_dst, const void *src");
             Assert.AreEqual(new NativeMacroTypeOperand("dst", IsNode: false, IsResult: false) { IsValue = true }, copy.Types.Single());
-            Assert.Contains("memcpy ( ((ankus_type_dst *)dst) , ( src ) , (ankus_size_dst) )", copy.Body);
+            // macOS's memcpy is itself a macro, so only the operands are the same everywhere.
+            Assert.Contains("( ((ankus_type_dst *)dst) , ( src ) , (ankus_size_dst)", copy.Body);
             NativeMacroWrapper aligned = AssertWrapper(wrappers, "IsAlignedTo", "bool", "uintptr_t p, size_t ankus_size_type");
             Assert.IsFalse(aligned.Types.Single().IsValue);
             Assert.AreEqual("measures the elements of its operand a, which needs the caller's array type", skips["CountOf"]);
