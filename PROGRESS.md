@@ -530,7 +530,14 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   and `multi_for_advance_cell`, which read a member their operand names, and
   `lengthof`, which measures a C array; 15.20, 16.16, 17.12 and 19.0 match
   likewise. `native-macro-report.json` lists every method and skip. Backend tests
-  on 18.7 call scalar, node-type and backend-state macros.
+  on 15.20, 18.7 and 19.0 call scalar, node-type and backend-state macros.
+- Clang 22 on Windows reads PostgreSQL's headers as Clang 21 does (`f4baa1c0`).
+  pgrx keeps the MSVC atomics pointer mismatch a warning; Ankus's Clang steps
+  already pass the server headers with `/imsvc`, where it stays quiet, and only
+  `/I` reproduces the error. With PostgreSQL 18 on Windows, clang-cl 22.1.3 and
+  21.1.7 derive identical catalogs, inventories, macro functions and skips once
+  the macro typing reads Clang 22's `__size_t` and `__ptrdiff_t` sugar as the
+  type it stands for and resolves forward record declarations by tag.
 - The first complete local suite on 19.0 failed `SharedPreloadWaitsForThreadsLeftRunning`
   every time: the postmaster stopped with "host service threads did not detach".
   PostgreSQL wasn't the cause. Repository builds embed a runtime staged under
