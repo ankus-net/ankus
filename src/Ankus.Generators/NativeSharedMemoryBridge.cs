@@ -628,66 +628,7 @@ internal static class NativeSharedMemoryBridge
             return 0;
         }
 
-        /*
-         * Initializes, or takes in shared (flag 11) or exclusive (flag 12) mode, a lock in a parallel custom scan's dynamic
-         * shared memory. Flag 18 initializes the lock with its named tranche. A held lock is recorded in the backend's lease
-         * table under the lease this returns.
-         */
-        static void
-        ankus_dsm_lock(AnkusMemoryRequest *request, AnkusMemoryResult *result)
-        {
-            LWLock *lock = (LWLock *) request->context;
-            int32 tranche = (int32) request->other;
-            int32 *marker = (int32 *) ((char *) lock + ANKUS_DSM_TRANCHE_OFFSET);
-            if (lock == NULL || tranche <= 0 || tranche > PG_UINT16_MAX)
-            {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid Ankus dynamic shared-memory lock")));
-            }
-
-            if (request->flags == 18)
-            {
-                memset(lock, 0, ANKUS_DSM_TRANCHE_OFFSET);
-                LWLockInitialize(lock, tranche);
-                *marker = tranche;
-                return;
-            }
-
-            if (*marker != tranche || lock->tranche != tranche)
-            {
-                ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    errmsg("the Ankus dynamic shared-memory lock was not initialized with this tranche")));
-            }
-
-            if (LWLockHeldByMe(lock))
-            {
-                ereport(ERROR, (errcode(ERRCODE_OBJECT_IN_USE),
-                    errmsg("recursive acquisition of an Ankus dynamic shared-memory lock is not supported")));
-            }
-
-            AnkusDsmLease *slot = NULL;
-            for (int index = 0; index < ANKUS_DSM_LOCK_SLOTS && slot == NULL; index++)
-            {
-                if (ankus_dsm_leases[index].lease == 0)
-                {
-                    slot = &ankus_dsm_leases[index];
-                }
-            }
-
-            if (slot == NULL || ankus_shared_next_lease == 0)
-            {
-                ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many Ankus dynamic shared-memory locks are held")));
-            }
-
-            uint64 lease = ankus_shared_next_lease++;
-            bool exclusive = request->flags == 12;
-            ankus_shared_acquire_lock(lock, exclusive ? LW_EXCLUSIVE : LW_SHARED);
-            slot->lock = lock;
-            slot->exclusive = exclusive;
-            slot->lease = lease;
-            ankus_shared_held_count++;
-            result->value = (intptr_t) lease;
-            return;
-        }
+        static void ankus_dsm_lock(AnkusMemoryRequest *request, AnkusMemoryResult *result);
 
         static void
         ankus_memory_shared(AnkusMemoryRequest *request, AnkusMemoryResult *result)
@@ -756,6 +697,67 @@ internal static class NativeSharedMemoryBridge
             }
 
             ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("unknown Ankus shared-memory lock operation")));
+        }
+
+        /*
+         * Initializes, or takes in shared (flag 11) or exclusive (flag 12) mode, a lock in a parallel custom scan's dynamic
+         * shared memory. Flag 18 initializes the lock with its named tranche. A held lock is recorded in the backend's lease
+         * table under the lease this returns.
+         */
+        static void
+        ankus_dsm_lock(AnkusMemoryRequest *request, AnkusMemoryResult *result)
+        {
+            LWLock *lock = (LWLock *) request->context;
+            int32 tranche = (int32) request->other;
+            int32 *marker = (int32 *) ((char *) lock + ANKUS_DSM_TRANCHE_OFFSET);
+            if (lock == NULL || tranche <= 0 || tranche > PG_UINT16_MAX)
+            {
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid Ankus dynamic shared-memory lock")));
+            }
+
+            if (request->flags == 18)
+            {
+                memset(lock, 0, ANKUS_DSM_TRANCHE_OFFSET);
+                LWLockInitialize(lock, tranche);
+                *marker = tranche;
+                return;
+            }
+
+            if (*marker != tranche || lock->tranche != tranche)
+            {
+                ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    errmsg("the Ankus dynamic shared-memory lock was not initialized with this tranche")));
+            }
+
+            if (LWLockHeldByMe(lock))
+            {
+                ereport(ERROR, (errcode(ERRCODE_OBJECT_IN_USE),
+                    errmsg("recursive acquisition of an Ankus dynamic shared-memory lock is not supported")));
+            }
+
+            AnkusDsmLease *slot = NULL;
+            for (int index = 0; index < ANKUS_DSM_LOCK_SLOTS && slot == NULL; index++)
+            {
+                if (ankus_dsm_leases[index].lease == 0)
+                {
+                    slot = &ankus_dsm_leases[index];
+                }
+            }
+
+            if (slot == NULL || ankus_shared_next_lease == 0)
+            {
+                ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many Ankus dynamic shared-memory locks are held")));
+            }
+
+            uint64 lease = ankus_shared_next_lease++;
+            bool exclusive = request->flags == 12;
+            ankus_shared_acquire_lock(lock, exclusive ? LW_EXCLUSIVE : LW_SHARED);
+            slot->lock = lock;
+            slot->exclusive = exclusive;
+            slot->lease = lease;
+            ankus_shared_held_count++;
+            result->value = (intptr_t) lease;
+            return;
         }
 
         """;
