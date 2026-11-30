@@ -40,13 +40,13 @@ public sealed class ParallelScanLwLockTests(TestContext context)
             """, token);
 
         Assert.AreEqual(
-            $"5000|5000|1|5000|True",
+            "5000|5000|1|5000|t",
             await ScalarAsync<string>(connection, $"""
                 SELECT concat_ws('|', count(*), count(DISTINCT value), min(value), max(value),
                     bool_and(process <> {connection.ProcessID}))
                 FROM counted
                 """, token));
-        string plan = await ScalarAsync<string>(connection, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT * FROM counted", token);
+        string plan = await PlanAsync(connection, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT * FROM counted", token);
         Assert.Contains("Workers Launched: 2", plan);
 
         // The inner Gather of a nested loop rescans for each outer row, and each rescan counts from 1 again.
@@ -67,14 +67,29 @@ public sealed class ParallelScanLwLockTests(TestContext context)
             async (connection, transaction, token) =>
             {
                 await ErrorTrap.InstallAsync(connection, transaction, token);
+                // The extension's script has no functions, so loading the library is what runs its module initializer.
                 Assert.AreEqual("XX000: this extension must be loaded via shared_preload_libraries.",
-                    await ErrorTrap.RunAsync(connection, transaction, "CREATE EXTENSION ankus_parallel_scan_lwlock", token));
+                    await ErrorTrap.RunAsync(connection, transaction, "LOAD 'Ankus.Examples.ParallelScanLwLock'", token));
             }, context.CancellationToken);
 
     private static async Task<T> ScalarAsync<T>(NpgsqlConnection connection, string sql, CancellationToken token)
     {
         await using var command = new NpgsqlCommand(sql, connection);
         return Assert.IsInstanceOfType<T>(await command.ExecuteScalarAsync(token));
+    }
+
+    // EXPLAIN returns each line of the plan as its own row.
+    private static async Task<string> PlanAsync(NpgsqlConnection connection, string sql, CancellationToken token)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(token);
+        var plan = new System.Text.StringBuilder();
+        while (await reader.ReadAsync(token))
+        {
+            plan.AppendLine(reader.GetString(0));
+        }
+
+        return plan.ToString();
     }
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken token)
