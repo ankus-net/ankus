@@ -530,7 +530,10 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   and `multi_for_advance_cell`, which read a member their operand names, and
   `lengthof`, which measures a C array; 15.20, 16.16, 17.12 and 19.0 match
   likewise. `native-macro-report.json` lists every method and skip. Backend tests
-  on 15.20, 18.7 and 19.0 call scalar, node-type and backend-state macros.
+  on 15.20, 18.7 and 19.0 call scalar, node-type and backend-state macros. With
+  text search, DSM locks, migration fragments and packaging stacked beneath it,
+  the complete suite passes on Linux x64 with PGDG's 17.12 and 18.7: 15,566
+  tests on each, 15,506 passed, 60 platform skips, no failures.
 - Clang 22 on Windows reads PostgreSQL's headers as Clang 21 does (`f4baa1c0`).
   pgrx keeps the MSVC atomics pointer mismatch a warning; Ankus's Clang steps
   already pass the server headers with `/imsvc`, where it stays quiet, and only
