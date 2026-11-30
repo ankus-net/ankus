@@ -238,11 +238,22 @@ internal sealed class NativeBindingMacroShapes
             parameters.Add(parameter);
         }
 
+        NativeMacroOperand[] operands = [.. parameters.Select(static parameter => parameter.Operand)];
+        string? text = null;
+        if (uses.Offsets.Count > 0 || operands.Any(static operand => operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType or NativeMacroOperand.Sized))
+        {
+            (text, int? rewriteSkip) = OperandExpansion(body, kinds, placeholders, operands, uses.Offsets);
+            if (rewriteSkip is int formal)
+            {
+                return Skipped(name, file, $"uses its operand {formals[formal]} beyond sizeof, a pointer cast and a node tag");
+            }
+        }
+
         parameters.AddRange(captures.Select(capture => Parameter(capture, capture, body, capture: true, file)));
         bool truth = kind == NativeMacroKind.Expression && _macros.TryGetValue(name, out AstMacro? macro) && Truth(Original(macro), [name]);
         return new NativeMacroShape(name, file, parameters, kind, truth, null, expansion.Formals is not null)
         {
-            Expansion = uses.Offsets.Count == 0 ? null : OffsetExpansion(body, uses.Offsets),
+            Expansion = text,
         };
     }
 
@@ -399,7 +410,15 @@ internal sealed class NativeBindingMacroShapes
     }
 
     // The expansion a macro that takes a member's offset runs, with the offset in place of offsetof.
-    private static string OffsetExpansion(string[] body, List<(int Start, int End, int Formal)> offsets)
+    /// <summary>
+    /// Writes the expansion a wrapper runs in place of the macro, as standard C that MSVC also compiles, which has no
+    /// variable-length arrays: each offsetof becomes its offset, each sizeof of a type operand or measured value the size
+    /// the caller passes, each pasted node tag the tag the caller passes, and each address of a measured value the caller's
+    /// pointer. A type operand stays only in pointer casts, where the wrapper names a stand-in type.
+    /// </summary>
+    /// <returns>The expansion, or the formal it uses in another way.</returns>
+    private static (string? Text, int? Skip) OperandExpansion(string[] body, NativeCTokenKind[] kinds, string[] placeholders,
+        NativeMacroOperand[] operands, List<(int Start, int End, int Formal)> offsets)
     {
         var text = new List<string>();
         int position = 0;
@@ -407,17 +426,62 @@ internal sealed class NativeBindingMacroShapes
         {
             if (offsets.FirstOrDefault(offset => offset.Start == position) is { End: > 0 } offset)
             {
-                text.Add(NativeBindingMacroExpansions.Offset + offset.Formal.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                text.Add(Marker(NativeBindingMacroExpansions.Offset, offset.Formal));
                 position = offset.End + 1;
+                continue;
             }
-            else
+
+            string token = body[position];
+            int pasted = token.StartsWith("T_", StringComparison.Ordinal) ? Array.IndexOf(placeholders, token[2..]) : -1;
+            if (pasted >= 0)
             {
-                text.Add(body[position++]);
+                text.Add(Marker(NativeBindingMacroExpansions.NodeTag, pasted));
+                position++;
+                continue;
             }
+
+            int formal = Array.IndexOf(placeholders, token);
+            if (formal < 0 || operands[formal] is NativeMacroOperand.Value or NativeMacroOperand.Offset)
+            {
+                text.Add(token);
+                position++;
+                continue;
+            }
+
+            int before = position - 1;
+            int after = position + 1;
+            while (before >= 0 && after < body.Length && body[before] == "(" && body[after] == ")")
+            {
+                before--;
+                after++;
+            }
+
+            bool measured = before >= 0 && body[before] == "sizeof";
+            bool addressed = operands[formal] == NativeMacroOperand.Sized && before >= 0 && body[before] == "&" &&
+                (before == 0 || (kinds[before - 1] is not (NativeCTokenKind.Identifier or NativeCTokenKind.Literal) && body[before - 1] is not (")" or "]")));
+            if (measured || addressed)
+            {
+                // The sizeof or address operator and the parentheses before the formal are already in the text.
+                text.RemoveRange(text.Count - (position - before), position - before);
+                text.Add(Marker(measured ? NativeBindingMacroExpansions.Measure : NativeBindingMacroExpansions.Address, formal));
+                position = after;
+                continue;
+            }
+
+            int open = position > 0 && body[position - 1] == "const" ? position - 2 : position - 1;
+            if (operands[formal] == NativeMacroOperand.Sized || open < 0 || body[open] != "(" || position + 1 >= body.Length || body[position + 1] != "*")
+            {
+                return (null, formal);
+            }
+
+            text.Add(token);
+            position++;
         }
 
-        return string.Join(' ', text);
+        return (string.Join(' ', text), null);
     }
+
+    private static string Marker(string prefix, int formal) => prefix + formal.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// How an expansion uses each formal.

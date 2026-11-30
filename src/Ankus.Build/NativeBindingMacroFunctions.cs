@@ -28,11 +28,12 @@ internal static partial class NativeBindingMacroFunctions
         [("char", "char"), ("uchar", "unsigned char"), ("int64", "int64"), ("uint64", "uint64")];
 
     // Conversions C allows with a warning are errors for a wrapper, so that an operand's type is the one the macro needs.
+    // A variable-length array is one too: extensions compile the wrappers with MSVC on Windows, which has none.
     private static readonly string[] s_strict =
     [
         "-Werror=incompatible-pointer-types", "-Werror=int-conversion", "-Werror=int-to-pointer-cast", "-Werror=pointer-to-int-cast",
         "-Werror=incompatible-function-pointer-types", "-Werror=return-type", "-Werror=implicit-function-declaration",
-        "-Werror=incompatible-pointer-types-discards-qualifiers",
+        "-Werror=incompatible-pointer-types-discards-qualifiers", "-Werror=vla",
     ];
 
     /// <summary>
@@ -113,11 +114,6 @@ internal static partial class NativeBindingMacroFunctions
         // Every wrapper must compile as a function with the strict conversions, which also rejects a return on only some paths.
         List<State> typed = [.. states.Where(static state => state.Result is not null)];
         StringBuilder wrappers = new StringBuilder(headers).AppendLine().AppendLine(Unused);
-        foreach (string prelude in states.Where(static state => state.Result is not null).Select(static state => state.Prelude()).Distinct(StringComparer.Ordinal))
-        {
-            wrappers.Append(prelude);
-        }
-
         int wrapperLine = wrappers.ToString().Count(static character => character == '\n') + 1;
         var wrapperLines = new Dictionary<int, State>();
         foreach (State state in typed)
@@ -143,7 +139,6 @@ internal static partial class NativeBindingMacroFunctions
             {
                 result.Add(new NativeMacroWrapper(state.Symbol, state.Result!, state.Parameters(), state.Body(), state.Shape.File, state.Shape.Name)
                 {
-                    Prelude = state.Prelude(),
                     Types = state.TypeOperands(),
                 });
             }
@@ -152,8 +147,7 @@ internal static partial class NativeBindingMacroFunctions
         return new NativeMacroInference(result, skips);
     }
 
-    // A probe file: the headers, a placeholder struct per operand position, the result marker, the node tags type operands
-    // paste, then one probe per line.
+    // A probe file: the headers, a placeholder struct per operand position, the result marker, then one probe per line.
     private static (string Source, Dictionary<int, State> Lines) Probes(string headers, int width, IReadOnlyList<State> states)
     {
         StringBuilder source = new StringBuilder(headers).AppendLine().AppendLine(Unused);
@@ -163,11 +157,6 @@ internal static partial class NativeBindingMacroFunctions
         }
 
         source.Append(ResultMarker).AppendLine(" { int ankus_unused; };");
-        foreach (string prelude in states.Select(static state => state.Prelude()).Distinct(StringComparer.Ordinal))
-        {
-            source.Append(prelude);
-        }
-
         int line = source.ToString().Count(static character => character == '\n') + 1;
         var lines = new Dictionary<int, State>();
         foreach (State state in states)
@@ -273,11 +262,6 @@ internal static partial class NativeBindingMacroFunctions
         }
 
         StringBuilder source = new StringBuilder(headers).AppendLine().AppendLine(Unused);
-        foreach (string prelude in candidates.SelectMany(static group => group).Select(static wrapper => wrapper.Prelude).Distinct(StringComparer.Ordinal))
-        {
-            source.Append(prelude);
-        }
-
         int line = source.ToString().Count(static character => character == '\n') + 1;
         var lines = new Dictionary<int, string>();
         foreach (NativeMacroWrapper wrapper in candidates.SelectMany(static group => group))
@@ -424,7 +408,6 @@ internal static partial class NativeBindingMacroFunctions
 
         internal string Wrapper() => new ProbeText(this).Wrapper();
 
-        internal string Prelude() => new ProbeText(this).Prelude();
 
         internal IReadOnlyList<NativeMacroTypeOperand> TypeOperands() => new ProbeText(this).TypeOperands();
 
@@ -724,16 +707,10 @@ internal static partial class NativeBindingMacroFunctions
         {
             string uses = Uses() + Typedefs();
             string invocation = Invocation();
-            // A pointer to a type operand is a pointer to the wrapper's own array type, which only exists inside it.
+            // A pointer to a type operand points to the wrapper's own stand-in type, which only exists inside it.
             invocation = ResultType is null ? invocation : "(void *)(" + invocation + ")";
             return uses + (Shape.Kind == NativeMacroKind.Expression && state.Result != "void" ? $"return {invocation};" : invocation + ";");
         }
-
-        /// <summary>
-        /// Defines the node tag each node type operand pastes, as the wrapper's tag parameter.
-        /// </summary>
-        internal string Prelude() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand == NativeMacroOperand.NodeType)
-            .Select(static parameter => $"#define T_ankus_type_{parameter.Name} ankus_tag_{parameter.Name}\n"));
 
         internal IReadOnlyList<NativeMacroTypeOperand> TypeOperands() => [.. Shape.Parameters
             .Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType or NativeMacroOperand.Sized)
@@ -742,9 +719,10 @@ internal static partial class NativeBindingMacroFunctions
                 IsValue = parameter.Operand == NativeMacroOperand.Sized,
             })];
 
-        // Each type operand is an array type of the size the caller passes, which sizeof measures and a cast points to.
+        // Each type operand has a stand-in type that the expansion's pointer casts name, so Clang reports a result of that
+        // type by its name. The expansion replaces each sizeof with the size the caller passes.
         internal string Typedefs() => string.Concat(Shape.Parameters.Where(static parameter => parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType or NativeMacroOperand.Sized)
-            .Select(static parameter => $"typedef char ankus_type_{parameter.Name}[ankus_size_{parameter.Name}]; (void)sizeof(ankus_type_{parameter.Name}); "));
+            .Select(static parameter => $"typedef char ankus_type_{parameter.Name}; (void)sizeof(ankus_type_{parameter.Name}); "));
 
         internal string Wrapper()
             => $"{state.Result} {NativeBindingHeaderHelpers.WrapperPrefix}{state.Symbol}({Parameters()}) {{ {Body()} }}";
@@ -813,16 +791,11 @@ internal static partial class NativeBindingMacroFunctions
         {
             if (Shape.Expansion is string expansion)
             {
-                // The expansion names each formal by its placeholder, and each member offset by its own.
+                // The expansion names each formal, member offset, size, node tag and address by its placeholder.
                 var text = new StringBuilder();
                 foreach (string token in expansion.Split(' '))
                 {
-                    int index = token.StartsWith(NativeBindingMacroExpansions.Formal, StringComparison.Ordinal)
-                        ? int.Parse(token[NativeBindingMacroExpansions.Formal.Length..], NumberStyles.None, CultureInfo.InvariantCulture)
-                        : token.StartsWith(NativeBindingMacroExpansions.Offset, StringComparison.Ordinal)
-                            ? int.Parse(token[NativeBindingMacroExpansions.Offset.Length..], NumberStyles.None, CultureInfo.InvariantCulture)
-                            : -1;
-                    text.Append(index < 0 ? token : Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index)).Append(' ');
+                    text.Append(Token(token)).Append(' ');
                 }
 
                 return Shape.Kind == NativeMacroKind.Expression ? "(" + text.ToString().TrimEnd() + ")" : text.ToString().TrimEnd();
@@ -833,17 +806,46 @@ internal static partial class NativeBindingMacroFunctions
             {
                 if (!Shape.Parameters[index].IsCapture)
                 {
-                    arguments.Add(Shape.Parameters[index].Operand switch
-                    {
-                        NativeMacroOperand.Type or NativeMacroOperand.NodeType => "ankus_type_" + Shape.Parameters[index].Name,
-                        NativeMacroOperand.Sized => $"(*(ankus_type_{Shape.Parameters[index].Name} *){Name(index)})",
-                        _ => Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index),
-                    });
+                    arguments.Add(Shape.Parameters[index].IsPlace ? "(*" + Name(index) + ")" : Name(index));
                 }
             }
 
             return Shape.IsFunctionLike ? Shape.Name + "(" + string.Join(", ", arguments) + ")" : Shape.Name;
         }
+
+        // Spells one token of the expansion a wrapper runs.
+        private string Token(string token)
+        {
+            if (Placeholder(token, NativeBindingMacroExpansions.Formal) is int formal)
+            {
+                NativeMacroParameter parameter = Shape.Parameters[formal];
+                return parameter.Operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType ? "ankus_type_" + parameter.Name
+                    : parameter.IsPlace ? "(*" + Name(formal) + ")" : Name(formal);
+            }
+
+            if (Placeholder(token, NativeBindingMacroExpansions.Offset) is int offset)
+            {
+                return Name(offset);
+            }
+
+            if (Placeholder(token, NativeBindingMacroExpansions.Measure) is int measured)
+            {
+                return "(ankus_size_" + Shape.Parameters[measured].Name + ")";
+            }
+
+            if (Placeholder(token, NativeBindingMacroExpansions.NodeTag) is int tagged)
+            {
+                return "ankus_tag_" + Shape.Parameters[tagged].Name;
+            }
+
+            return Placeholder(token, NativeBindingMacroExpansions.Address) is int address
+                ? $"((ankus_type_{Shape.Parameters[address].Name} *){Name(address)})"
+                : token;
+        }
+
+        private static int? Placeholder(string token, string prefix)
+            => token.StartsWith(prefix, StringComparison.Ordinal) &&
+                int.TryParse(token.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int index) ? index : null;
 
         // A capture keeps the caller's name, which the macro reads; a formal is renamed, so it can't capture a name the
         // expansion uses.
@@ -885,11 +887,6 @@ internal enum ReturnMode
 /// <param name="Macro">The macro's name, which every overload's C# method takes.</param>
 internal sealed record NativeMacroWrapper(string Name, string Result, string Parameters, string Body, string File, string Macro)
 {
-    /// <summary>
-    /// Gets the preprocessor definitions the function needs before it, which name a node type operand's tag.
-    /// </summary>
-    public string Prelude { get; init; } = string.Empty;
-
     /// <summary>
     /// Gets the operands that name a type, which C# passes as type arguments.
     /// </summary>

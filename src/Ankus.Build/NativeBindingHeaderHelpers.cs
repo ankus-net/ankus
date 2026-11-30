@@ -192,7 +192,7 @@ internal static class NativeBindingHeaderHelpers
         {
             HashSet<string> names = [.. helpers.Select(static helper => helper.Name)];
             helpers.AddRange(macros.Where(macro => !names.Contains(macro.Name))
-                .Select(static macro => Macro(macro.Name, macro.Result, macro.Parameters, macro.Body, macro.Prelude)));
+                .Select(static macro => Macro(macro.Name, macro.Result, macro.Parameters, macro.Body)));
         }
 
         return helpers.AsReadOnly();
@@ -277,11 +277,11 @@ internal static class NativeBindingHeaderHelpers
 
     private static NativeBindingHeaderHelper Direct(string name) => new(name, name, null);
 
-    private static NativeBindingHeaderHelper Macro(string name, string result, string parameters, string body, string prelude = "")
+    private static NativeBindingHeaderHelper Macro(string name, string result, string parameters, string body)
     {
         string native = WrapperPrefix + name;
         return new(name, native, $"extern {result} {native}({parameters});\n" +
-            $"#if defined(ANKUS_DEFINE_HEADER_{name})\n" + prelude +
+            $"#if defined(ANKUS_DEFINE_HEADER_{name})\n" +
             "#if !defined(_WIN32)\n__attribute__((visibility(\"hidden\")))\n#endif\n" +
             $"{result} {native}({parameters})\n{{\n    {body}\n}}\n#endif\n");
     }

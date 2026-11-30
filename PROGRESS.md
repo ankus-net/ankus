@@ -514,26 +514,30 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   pgrx 0.20 generates a Rust macro for each one (`993a0054`, `ab37f028`,
   `7b0ef3b2`). The build expands every macro under the include root with
   placeholder formals, reads the members, casts, dereferences and caller
-  identifiers in the expansion, and lets Clang type each operand: an untyped one
-  starts as a distinct placeholder struct whose diagnostics name the parameter,
-  value or result it must match. The typed macro becomes a C function compiled
-  against the same headers, and joins the helpers through the same raise
-  analysis and guard selection. Operands used only arithmetically get `int64`,
-  `uint64` and `double` overloads, dereferenced ones `char`, `unsigned char`,
-  `int64` and `uint64` pointees; type operands become C# type arguments, with
-  node types passing `T.Tag`; return macros return their `Datum`; members in
-  `offsetof` are byte offsets; object-like macros that read a global take no
-  arguments; and functions that an assert-enabled build declares where release
-  headers define macros are called the same way in both. Against pgrx 0.20.1's
-  documentation snapshot, the 1,260 macros it generates for 18 all have a
-  method, a helper or a function binding on 18.7 except `GET_STRING_RELOPTION`
-  and `multi_for_advance_cell`, which read a member their operand names, and
+  identifiers in the expansion, and lets Clang type each operand: an untyped
+  one starts as a distinct placeholder struct whose diagnostics name the
+  parameter, value or result it must match. The typed macro becomes a C
+  function compiled against the same headers, and joins the helpers through
+  the same raise analysis and guard selection. Operands used only
+  arithmetically get `int64`, `uint64` and `double` overloads, dereferenced
+  ones `char`, `unsigned char`, `int64` and `uint64` pointees; type operands
+  become C# type arguments, with node types passing `T.Tag`, and their
+  wrappers run the macro's expansion with the size and tag the caller passes,
+  since MSVC compiles the wrappers on Windows and has no variable-length
+  arrays; return macros return their `Datum`; members in `offsetof` are byte
+  offsets; object-like macros that read a global take no arguments; and
+  functions that an assert-enabled build declares where release headers define
+  macros are called the same way in both. Against pgrx 0.20.1's documentation
+  snapshot, the 1,260 macros it generates for 18 all have a method, a helper
+  or a function binding on 18.7 except `GET_STRING_RELOPTION` and
+  `multi_for_advance_cell`, which read a member their operand names, and
   `lengthof`, which measures a C array; 15.20, 16.16, 17.12 and 19.0 match
-  likewise. `native-macro-report.json` lists every method and skip. Backend tests
-  on 15.20, 18.7 and 19.0 call scalar, node-type and backend-state macros. With
-  text search, DSM locks, migration fragments and packaging stacked beneath it,
-  the complete suite passes on Linux x64 with PGDG's 17.12 and 18.7: 15,566
-  tests on each, 15,506 passed, 60 platform skips, no failures.
+  likewise. `native-macro-report.json` lists every method and skip. Backend
+  tests on 15.20, 18.7 and 19.0 call scalar, node-type and backend-state
+  macros. With text search, DSM locks, migration fragments and packaging
+  stacked beneath it, the complete suite passes on Linux x64 with PGDG's 17.12
+  and 18.7: 15,566 tests on each, 15,506 passed, 60 platform skips, no
+  failures.
 - Clang 22 on Windows reads PostgreSQL's headers as Clang 21 does (`f4baa1c0`).
   pgrx keeps the MSVC atomics pointer mismatch a warning; Ankus's Clang steps
   already pass the server headers with `/imsvc`, where it stays quiet, and only

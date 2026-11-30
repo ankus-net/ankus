@@ -21,6 +21,21 @@ internal static partial class NativeBindingMacroExpansions
     /// </summary>
     internal const string Offset = "ankus_offset_";
 
+    /// <summary>
+    /// Begins the placeholder of each sizeof of a type operand, which the wrapper replaces with the size its caller passes.
+    /// </summary>
+    internal const string Measure = "ankus_measure_";
+
+    /// <summary>
+    /// Begins the placeholder of each node tag pasted from a node type operand, which the wrapper takes as a parameter.
+    /// </summary>
+    internal const string NodeTag = "ankus_nodetag_";
+
+    /// <summary>
+    /// Begins the placeholder of each address taken of a measured value, which the caller passes as a pointer.
+    /// </summary>
+    internal const string Address = "ankus_address_";
+
     private const string Begin = "ankus_expansion_begin_";
     private const string End = "ankus_expansion_end_";
 

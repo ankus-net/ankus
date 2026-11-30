@@ -48,6 +48,7 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         #define CopyInto(dst, src) memcpy(&(dst), (src), sizeof(dst))
         #define IsAlignedTo(p, type) (((uintptr_t) (p) % sizeof(type)) == 0)
         #define CountOf(a) (sizeof(a) / sizeof((a)[0]))
+        #define FirstAs(type, p) (*(type *) (p) + (type) 0)
         #ifdef USE_ASSERT_CHECKING
         #define CheckXid(x) Touch(x)
         #else
@@ -144,8 +145,11 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             Assert.IsFalse(wrappers.ContainsKey("ArgValue__double"));
             AssertWrapper(wrappers, "TouchIt", "void", "TransactionId x");
             AssertWrapper(wrappers, "IsReady", "bool", "void");
-            Assert.IsTrue(wrappers.Values.All(static wrapper => wrapper.Body.Contains(wrapper.Macro, StringComparison.Ordinal) ||
-                wrapper.Macro == "PushLink"), "Only a member offset runs the expansion in place of the macro.");
+            // Only a member offset, a type operand or a measured value runs the expansion in place of the macro.
+            string[] expanded = ["PushLink", "IsNode", "NewObject", "CopyInto", "IsAlignedTo"];
+            Assert.AreSequenceEqual(expanded.Order(StringComparer.Ordinal),
+                wrappers.Values.Where(static wrapper => !wrapper.Body.Contains(wrapper.Macro, StringComparison.Ordinal)).Select(static wrapper => wrapper.Macro)
+                    .Order(StringComparer.Ordinal));
             Assert.Contains("PushOffset", wrappers["PushLink"].Body);
             AssertWrapper(wrappers, "ReturnValue", "Datum", "Datum v");
             AssertWrapper(wrappers, "Bigger__int64", "int64", "int64 a, int64 b");
@@ -158,9 +162,15 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             Assert.IsTrue(wrappers.ContainsKey("IsNode"), skips.GetValueOrDefault("IsNode"));
             NativeMacroWrapper isNode = AssertWrapper(wrappers, "IsNode", "bool", "void *ptr, NodeTag ankus_tag__type_, size_t ankus_size__type_");
             Assert.AreEqual(new NativeMacroTypeOperand("_type_", IsNode: true, IsResult: false), isNode.Types.Single());
-            Assert.AreEqual("#define T_ankus_type__type_ ankus_tag__type_\n", isNode.Prelude);
             NativeMacroWrapper newObject = AssertWrapper(wrappers, "NewObject", "void *", "size_t ankus_size_type");
             Assert.AreEqual(new NativeMacroTypeOperand("type", IsNode: false, IsResult: true), newObject.Types.Single());
+            // A wrapper runs the expansion with the caller's size and tag, since MSVC compiles wrappers on Windows and has no
+            // variable-length array to measure; a type operand stays only in pointer casts, as a stand-in type.
+            Assert.Contains("== ankus_tag__type_", isNode.Body);
+            Assert.Contains("typedef char ankus_type_type;", newObject.Body);
+            Assert.Contains("( ankus_type_type * ) malloc ( (ankus_size_type) )", newObject.Body);
+            Assert.DoesNotContain(static wrapper => wrapper.Body.Contains("[ankus_size_", StringComparison.Ordinal), wrappers.Values);
+            Assert.AreEqual("uses its operand type beyond sizeof, a pointer cast and a node tag", skips["FirstAs"]);
 
             // A member named in offsetof is the member's byte offset, and a dereferenced operand's pointee is any byte or integer.
             AssertWrapper(wrappers, "PushLink", "void", "int procno, size_t member");
@@ -172,6 +182,7 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             // element is measured has no function.
             NativeMacroWrapper copy = AssertWrapper(wrappers, "CopyInto", "void *", "void *dst, size_t ankus_size_dst, const void *src");
             Assert.AreEqual(new NativeMacroTypeOperand("dst", IsNode: false, IsResult: false) { IsValue = true }, copy.Types.Single());
+            Assert.Contains("memcpy ( ((ankus_type_dst *)dst) , ( src ) , (ankus_size_dst) )", copy.Body);
             NativeMacroWrapper aligned = AssertWrapper(wrappers, "IsAlignedTo", "bool", "uintptr_t p, size_t ankus_size_type");
             Assert.IsFalse(aligned.Types.Single().IsValue);
             Assert.AreEqual("measures the elements of its operand a, which needs the caller's array type", skips["CountOf"]);
