@@ -596,6 +596,20 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   guide's `Score` function. Repository extensions declare base types, so their
   bridges always had it. Generator tests cover such a function, an aggregate,
   which reads its arguments another way, and an extension with both.
+- Before 0.2.35, main at `9b55e025` passed PostgreSQL versions (46558286929)
+  and platform versions for macOS ARM64 and Windows x64 on 13 through 19
+  (46558291342); Linux ARM64 (46533735303) and .NET versions (46533744826)
+  passed at `b23eabea`, and the one later commit changes only how the
+  development cluster's status reads a PID file in transition. Earlier runs of
+  those workflows caught the scratch-file `__FILE__` in macro wrappers on macOS
+  with 17 and 19 (#258) and the PID file race on Windows with 13 and 14 (#259,
+  #260). A consumer check in a fresh `ankus new` solution called the text
+  search guide's `Score` and the macro guide's `makeNode<Query>`,
+  `IsA<Query>`, `palloc_object<long>` and `TransactionIdAdvance`. 0.2.34 from
+  nuget.org has no `PgTsVector`; a local 0.2.35 pack first failed the native
+  build with an undeclared `ankus_declared_argument_type` (#257), then passed
+  all eight tests against 18.7 on Linux and against 17.12 on Windows, where
+  MSVC compiles the macro wrappers.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
