@@ -58,12 +58,10 @@ internal sealed class NativeBindingMacroShapes
         }
 
         var sameNamed = new HashSet<(bool IsUnion, string Name)>();
-        foreach (AstTypedef typedef in ast.Typedefs)
+        foreach (NativeCTag named in ast.Typedefs.Select(static typedef => typedef.Type is NativeCTag { Kind: NativeCTagKind.Struct or NativeCTagKind.Union } tag &&
+            tag.Name == typedef.Name ? tag : null).OfType<NativeCTag>())
         {
-            if (typedef.Type is NativeCTag { Kind: NativeCTagKind.Struct or NativeCTagKind.Union } named && named.Name == typedef.Name)
-            {
-                sameNamed.Add((named.Kind == NativeCTagKind.Union, named.Name));
-            }
+            sameNamed.Add((named.Kind == NativeCTagKind.Union, named.Name));
         }
 
         foreach (AstTypedef typedef in ast.Typedefs)
@@ -302,8 +300,7 @@ internal sealed class NativeBindingMacroShapes
             }
 
             // A declaration names a local: a type name, or a pointer declarator after one, comes before it.
-            if (position > 0 && (_types.Contains(previous) || s_typeKeywords.Contains(previous) || previous == "*" && position > 1 &&
-                (_types.Contains(body[position - 2]) || s_typeKeywords.Contains(body[position - 2]) || body[position - 2] == "*")))
+            if (Declared(body, position))
             {
                 locals.Add(identifier);
                 continue;
@@ -406,6 +403,25 @@ internal sealed class NativeBindingMacroShapes
         int close = Array.IndexOf(spelled, ")");
         return close > 0 ? spelled[(close + 1)..] : [];
     }
+
+    // Whether a name follows a type name, or a pointer declarator after one, as a local's declaration does.
+    private bool Declared(string[] body, int position)
+    {
+        if (position == 0)
+        {
+            return false;
+        }
+
+        string previous = body[position - 1];
+        if (TypeName(previous))
+        {
+            return true;
+        }
+
+        return previous == "*" && position > 1 && (TypeName(body[position - 2]) || body[position - 2] == "*");
+    }
+
+    private bool TypeName(string token) => _types.Contains(token) || s_typeKeywords.Contains(token);
 
     // Whether a name is the member designator of an offsetof, as va_data is in offsetof(varattrib_1b_e, va_data).
     private static bool Designator(string[] body, int position)
@@ -605,13 +621,12 @@ internal sealed class NativeBindingMacroShapes
         bool local = false;
         if (chains.Count > 0 && _recordsByField.TryGetValue(chains[0][0], out List<AstRecord>? records))
         {
-            foreach (AstRecord record in records.OrderBy(record => Local(record, file) ? 0 : 1))
+            foreach (AstRecord record in records.OrderBy(record => Local(record, file) ? 0 : 1)
+                .Where(record => _recordNames.ContainsKey(record.Id) && chains.All(chain => Follows(record, chain, 0))))
             {
-                if (chains.All(chain => Follows(record, chain, 0)) && _recordNames.TryGetValue(record.Id, out string? spelled))
-                {
-                    local |= candidates.Count == 0 && Local(record, file);
-                    candidates.Add(value ? spelled : spelled + " *");
-                }
+                string spelled = _recordNames[record.Id];
+                local |= candidates.Count == 0 && Local(record, file);
+                candidates.Add(value ? spelled : spelled + " *");
             }
         }
 
@@ -663,7 +678,7 @@ internal sealed class NativeBindingMacroShapes
             return true;
         }
 
-        return Record(type) is AstRecord next ? Follows(next, chain, index) : true;
+        return Record(type) is not AstRecord next || Follows(next, chain, index);
     }
 
     private NativeCType? Element(NativeCType type)
@@ -786,7 +801,10 @@ internal sealed class NativeBindingMacroShapes
             string[] whenFalse = tokens[(colon + 1)..];
             bool trueTruth = Truth(whenTrue, visiting);
             bool falseTruth = Truth(whenFalse, visiting);
-            return trueTruth && (falseTruth || Bit(whenFalse)) || falseTruth && Bit(whenTrue);
+            // 0 or 1 may stand for either result of a conditional whose other result is a truth value.
+            bool falseResult = falseTruth || Bit(whenFalse);
+            bool trueResult = trueTruth || Bit(whenTrue);
+            return (trueTruth || falseTruth) && falseResult && trueResult;
         }
 
         if (TopLevel(tokens, static (token, _) => token is "||" or "&&").Count > 0)
