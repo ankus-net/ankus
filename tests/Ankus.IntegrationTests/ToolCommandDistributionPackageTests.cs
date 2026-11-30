@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Xml.Linq;
 using Ankus.Testing;
 
 namespace Ankus.IntegrationTests;
@@ -16,13 +15,7 @@ public sealed partial class ToolCommandTests
     public async Task PackageBuildsTheRpmAndDebTheProjectEnables()
     {
         CancellationToken token = context.CancellationToken;
-        string sample = Path.Join(IntegrationEnvironment.RepositoryRoot, "samples", "Ankus.Examples.Packaging");
-        string directory = CreateDirectory();
-        XDocument project = XDocument.Load(Path.Join(sample, "Ankus.Examples.Packaging.csproj"));
-        project.Root!.Element("Import")!.SetAttributeValue("Project", Path.Join(IntegrationEnvironment.RepositoryRoot, "src", "Ankus.Sdk", "Ankus.Sdk.targets"));
-        string projectPath = Path.Join(directory, "Ankus.Examples.Packaging.csproj");
-        project.Save(projectPath);
-        File.Copy(Path.Join(sample, "Packaging.cs"), Path.Join(directory, "Packaging.cs"));
+        string projectPath = Path.Join(IntegrationEnvironment.RepositoryRoot, "samples", "Ankus.Examples.Packaging", "Ankus.Examples.Packaging.csproj");
         string major = MajorText();
         string output = CreateDirectory();
         ProcessResult packaged = await InvokeAsync(["package", "--home", s_home, "--pg", major, "--project", projectPath, "--output", output], token);
