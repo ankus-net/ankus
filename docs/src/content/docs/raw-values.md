@@ -24,9 +24,13 @@ incompatible prefix fails the build. Reusing cached declarations repeats the
 native checks against the selected headers.
 
 Like pgrx, which runs bindgen against your installation, the SDK derives the
-binding inventory from the selected headers under pgrx 0.19.3's bindgen
-configuration and header coverage. Declarations your build of PostgreSQL adds,
-such as ICU or assertion-only ones, are present, and those it omits are absent.
+binding inventory from the selected headers under pgrx's bindgen configuration
+and header coverage: 0.20.1's for PostgreSQL 15 through 19, and 0.19.3's for 13
+and 14. Declarations your build of PostgreSQL adds, such as ICU ones, are
+present, and those it omits are absent. From 15, as in pgrx 0.20.1, a function,
+global or constant that only an assert-enabled build or only a release build
+declares is left out, so code that compiles against one flavor of a version
+compiles against the other. Structure layouts still follow your build.
 
 Native declarations retain PostgreSQL names and mutable fields:
 
@@ -591,6 +595,22 @@ PostgreSQL's recursive reporter can reset its error memory context and replaces
 non-ASCII bytes with `?` when sending nested diagnostics to the client. The hook
 can still copy the original text before that client conversion.
 
+### Header constants
+
+`NativeConstants` holds the object-like macro constants of the selected
+PostgreSQL headers, as pgrx exposes them in `pg_sys`: `NativeConstants.BLCKSZ`,
+`NativeConstants.NAMEDATALEN`, `NativeConstants.PG_VERSION_NUM` and thousands
+more. The build reads them from the headers of the installation it targets with
+that target's compiler, so platform and configuration values such as the block
+size are the installation's own. Each constant has the type bindgen gives it,
+such as `uint` for a plain number and `string` for a C string, and a macro that
+isn't a plain literal of such a type is left out.
+
+PostgreSQL 19 turned `BUFFER_LOCK_UNLOCK`, `BUFFER_LOCK_SHARE` and
+`BUFFER_LOCK_EXCLUSIVE` into members of the `BufferLockMode` enum that
+`LockBuffer` takes, and renumbered the exclusive mode. On 19 they remain
+constants of that enum type; on earlier majors they are `uint` and `LockBuffer`
+takes an `int`, so a call needs `(int)` there.
 ### Alignment
 
 `PgAlign` has PostgreSQL's alignment macros from `c.h` for sizing structures

@@ -3,7 +3,8 @@ using System.Text.RegularExpressions;
 namespace Ankus.Build;
 
 /// <summary>
-/// The parts of pgrx 0.19.3's bindgen configuration that select which header declarations become bindings.
+/// The parts of pgrx's bindgen configuration that select which header declarations become bindings: 0.20.1's for
+/// PostgreSQL 15 through 19, and 0.19.3's for 13 and 14, which 0.20 dropped.
 /// </summary>
 internal static partial class NativeBindingHeaderRules
 {
@@ -14,10 +15,13 @@ internal static partial class NativeBindingHeaderRules
     /// <param name="major">The PostgreSQL major, since some blocklist entries apply only to some majors.</param>
     /// <returns>Whether the function is blocklisted.</returns>
     internal static bool IsBlocklistedFunction(string name, int major)
-        => BlocklistedFunction().IsMatch(name) ||
-            major >= 19 && TransactionIdComparison().IsMatch(name) ||
-            // pgrx builds with its C shim, so before PostgreSQL 16 these macros have no function to bind.
-            major < 16 && name is "BufferGetBlock" or "BufferGetPage";
+        => major >= 15
+            // 0.20.1 binds the helpers 0.19.3 blocklisted, and before 16 leaves the tree walkers and mutators, whose
+            // callbacks are unprototyped there, to explicit declarations.
+            ? Pgrx020BlocklistedFunction().IsMatch(name) || major < 16 && TreeCallback().IsMatch(name)
+            : BlocklistedFunction().IsMatch(name) ||
+                // pgrx 0.19.3 builds with its C shim, so before PostgreSQL 16 these macros have no function to bind.
+                name is "BufferGetBlock" or "BufferGetPage";
 
     /// <summary>
     /// Determines whether pgrx blocklists a variable or constant, such as header-tracking metadata.
@@ -47,8 +51,15 @@ internal static partial class NativeBindingHeaderRules
         @"am_leader_apply_worker|am_parallel_apply_worker|get_logical_worker_type|ERROR)\z")]
     private static partial Regex BlocklistedFunction();
 
-    [GeneratedRegex(@"\ATransactionId(?:Precedes|PrecedesOrEquals|Follows|FollowsOrEquals)\z")]
-    private static partial Regex TransactionIdComparison();
+    [GeneratedRegex(@"\A(?:pg_re_throw|err(?:start|code|msg|detail|context_msg|hint|finish)|get_pg_major_minor_version_string|" +
+        @"get_pg_major_version_num|get_pg_major_version_string|get_pg_version_string|ERROR|IsQueryIdEnabled|am_tablesync_worker|" +
+        @"am_sequencesync_worker|am_leader_apply_worker|am_parallel_apply_worker|get_logical_worker_type)\z")]
+    private static partial Regex Pgrx020BlocklistedFunction();
+
+    [GeneratedRegex(@"\A(?:expression_tree_walker|planstate_tree_walker|query_or_expression_tree_walker|query_tree_walker|" +
+        @"range_table_entry_walker|range_table_walker|raw_expression_tree_walker|expression_tree_mutator|query_tree_mutator|" +
+        @"range_table_mutator|query_or_expression_tree_mutator)\z")]
+    private static partial Regex TreeCallback();
 
     [GeneratedRegex(@"\A_*(?:HAVE|have)_.*\z")]
     private static partial Regex HeaderMetadata();

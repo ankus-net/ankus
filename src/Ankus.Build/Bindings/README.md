@@ -113,17 +113,18 @@ only the C library layout, the port and the version string differ. pgrx
 re-exports `yytoken_kind_t` for 13 through 15 with `pub use`, and the pinned
 catalogs record it as an alias so both sources agree.
 
-The derivation still follows pgrx 0.19.3's configuration, so against the pgrx
-0.20.1 catalogs for 15 through 19 it differs more. pgrx 0.20 moved to bindgen
-0.73, which gives fewer bitfield records an alignment field and names it
-`_bindgen_align` in place of `_bitfield_align_1`, and trims a documentation
-comment's leading whitespace. It removed the blocklist
-entries for helpers it used to port by hand, so static functions such as
-`MemoryContextSwitchTo`, `GETSTRUCT`, `heap_getattr`, `varsize_any` and the
-`TransactionIdPrecedes` family are bound. Its macro support adds about 650
-evaluated constants, such as `VARHDRSZ` and `TOAST_MAX_CHUNK_SIZE`, and it gives
-assert-enabled and release headers the same declarations. Each is an open item
-in the [pgrx 0.20.1 delta](../../../docs/contributing/evidence/parity-requirements.md#pgrx-0201-release-delta-and-refresh-gates).
+For 15 through 19 the derivation follows pgrx 0.20.1's configuration. pgrx
+0.20 moved to bindgen 0.73, which aligns a record with bitfields as a whole and
+names its one alignment field `_bindgen_align`, and trims a documentation
+comment's leading whitespace. It removed the blocklist entries for helpers it
+used to port by hand, so static functions such as `MemoryContextSwitchTo`,
+`GETSTRUCT`, `heap_getattr`, `varsize_any` and the `TransactionIdPrecedes`
+family are bound. The compiler evaluates the macro constants bindgen can't, and
+a name only an assert-enabled or only a release build declares is left out of
+both. Against the pinned 0.20.1 catalogs, 15.20, 16.16, 17.12, 18.7 and 19.0
+then differ only in the C library's `_IO_FILE` layout, the port, the version
+string, 19's `HAVE_MEMSET_EXPLICIT` and pgrx's generation marker. 13 and 14 keep
+0.19.3's configuration.
 
 Extension builds use the derived catalogs. `binding-sources` derives them with
 the build's own Clang options and libclang and caches them by the preprocessed

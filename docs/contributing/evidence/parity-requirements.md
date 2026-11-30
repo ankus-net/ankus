@@ -35,22 +35,12 @@ PostgreSQL releases (#2420, #2501, #2523, #2498, #2499):
 | CVE-2026-6460, `33ca1d85` | Typed composite arguments read through `DatumGetHeapTupleHeader` and `heap_deform_tuple`, which check datum versions on fixed releases. A raw `PgDatum` copy of a composite now also gets its header through `DatumGetHeapTupleHeader`, so a datum formed before the minor upgrade is marked and checked rather than re-stamped as current by `toast_flatten_tuple_to_datum`. `CompositeDatumTests` covers a rolled-back `ALTER TYPE` and unmarked datums through both paths. |
 | SQLSTATE 22P07, `3ce5366a` | `PgSqlStates` is generated from `REL_13_23`, `REL_14_25`, `REL_15_20`, `REL_16_16`, `REL_17_12`, `REL_18_7` and `REL_19_0` and includes `DatumVersionMismatch`. Done. |
 | Binding pin, `e0995ebd`, `357d7580` | Done: 15–19 read `357d7580` and 13–14 stay on `fc91c63e`; catalogs, OIDs and attribution are regenerated, and the manifests for 15–19 follow 0.20.1's rules, with `utils/timeout.h` (`d8e43231`), `utils/errcodes.h`, `datatype/timestamp.h` and `common/scram-common.h`, and match its bytes. `TimeoutTests` checks `get_timeout_active` under a set and an unset `statement_timeout` on 15–19. The helper transitions record `DatumGetHeapTupleHeader`, `DatumGetHeapTupleHeaderCopy` and `HeapTupleHeaderGetTypMod`, which minor releases turned into functions. |
-| Header derivation under 0.20.1, `4a4a74da`, `0a522c80`, `42f0b2ff` | Open: extension builds derive bindings under 0.19.3's bindgen configuration. Port 0.20.1's for 15–19: bindgen 0.73's bitfield alignment fields and documentation trimming, the removed blocklist entries that bind `MemoryContextSwitchTo`, `GETSTRUCT`, `heap_getattr`, `varsize_any` and the `TransactionIdPrecedes` family, about 650 evaluated macro constants, and the same declarations for assert-enabled and release headers. |
 
 Open ports, smallest first:
 
 | Upstream change | Required Ankus behavior |
 | --- | --- |
-| Reporting below ERROR, `435d2c16`, `9ee9e685`, `3ad2902c` | Document that a report below ERROR can throw; prove domain and scratch-context handling in nested cases. |
-| Shared tests schema, `35add593` | Test-mode extensions share a harness-created `tests` schema. |
-| Extension version, `edf43ae0` | Generate the installed extension version as a compile-time constant. |
-| Active thread, `9847d780` | Public assertion that the caller is on the backend thread. |
-| Raw node casts, `4c8a5e0d` | `IsA` and `TryCast` for raw node pointers. |
-| Typed constants, `d979b04e` | `PgTransactionId.Max`, MultiXact and RelFileNumber constants. |
-| Interrupt check off-thread, `f6a1dacc` | Backend proof that `PgInterrupts.Check` rejects another thread. |
 | Typed node tags, `fa05ec25`, `a3624710` | `Allocate<T>`, `IsA<T>` and typed list access from each node type's tag. |
-| Macro constants, `300c7222`, `993d2009` | Header macro constants, `BUFFER_LOCK_*` typed as `BufferLockMode` on 19, and a `LockBuffer` backend test on every major. |
-| Assert and release flavors, `42f0b2ff` | The same binding surface from assert-enabled and release headers. |
 | Global-free inline bodies, `a2ee5ec4` | Decide whether bodies that touch no backend state may run without an admitted callback. |
 | Windows Clang 22, `f4baa1c0` | Verify header inspection with Clang 22 on Windows. |
 | Generated C macros, `993a0054`, `ab37f028`, `7b0ef3b2` | Wrappers for the function-like macros pgrx translates, with a skip report. |
@@ -74,6 +64,8 @@ Ported:
 | 0.20 safety audit, `6e9ccefe` | `PgHeapTuple.Get<PgDatum>` on a dropped attribute returns null (`DroppedAttributesRemainNullAndUnwritable`). Proofs: a packed composite read from a table (`StoredCompositesArriveWithAShortHeader`); array elements and SPI scalars with `fetch_att`'s bits for `int2`, `int4`, `"char"`, `oid`, `xid` and `float4` (`ArrayElementsWidenLikeScalarValues`), which found SPI rebuilding `oid`, `regclass` and `xid` cells zero-extended, now fixed; a SQL_ASCII `text[]` read as `string[]` failing 22021 (`SqlAsciiTextThatIsNotUtf8KeepsItsBytes`); `MERGE ... RETURNING` through SPI (`MergeReturningReturnsRowsThroughSpi`); and a wrong-typed argument rejected with 42804 by OID and 42883 by name (`WrongTypedArgumentsAreRejectedBeforeTheCall`). |
 | Alignment helpers, `8313b798` | `PgAlign` has the `TYPEALIGN` family and the `ALIGNOF_*` constants; they equal the server's constants and macros on each platform (`ManagedAlignmentMatchesTheServer`, `PgAlignTests`). |
 | Tree walkers, `a44517ac` | All eleven walkers and mutators are wrapped with PostgreSQL 16's typed callbacks on every major, and 13–15 declare those callback types (`TreeWalkersAndMutatorsTakeTypedCallbacksOnEveryMajor`, `ManagedCallbacksWalkAndMutateNodeTrees`). |
+| Macro constants, `300c7222`, `993d2009` | `NativeConstants` emits the header macro constants an extension build derives from its installation's headers; on 19 `BUFFER_LOCK_*` are `BufferLockMode` constants. They match the server (`GeneratedConstantsMatchTheServer`), and a real buffer locks through `LockBuffer` with them on every major (`LockBufferTakesTheGeneratedModesOnEveryMajor`). |
+| Header derivation under 0.20.1, `4a4a74da`, `0a522c80`, `42f0b2ff` | 15–19 derive bindings under 0.20.1's configuration: bindgen 0.73's record alignment field, pgrx's rustdoc pass, the 0.20.1 blocklist, and names only one build flavor declares left out (`NativeBindingFlavorsTests`, `NativeBindingDocumentationTests`, `HeaderCatalogFollowsBindgenRepresentations`). The derived 15–19 catalogs differ from the pinned ones only in host glibc and configuration. |
 | Active thread, `9847d780` | `PgBackendThread.IsActive` and `AssertActive()` match `assert_active_thread()`; Ankus has no build that drops its own checks, since they keep PostgreSQL errors from crossing managed frames (`OtherThreadsCannotReachTheBackend`). |
 | Interrupt check off-thread, `f6a1dacc` | `PgInterrupts.Check` rejects another thread before reading backend state (`OtherThreadsCannotReachTheBackend`). |
 | Typed constants, `d979b04e` | `PgTransactionId.Max` and `PgMultiXactId` with `Invalid`, `First` and `Max`; `PgOid.Invalid` is `InvalidRelFileNumber`. Each matches the headers of 15 through 19 (`TypedConstantsMatchTheHeaders`). |
