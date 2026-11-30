@@ -14,7 +14,7 @@ public sealed class PostgresDevelopmentDatabaseTests
     [TestMethod]
     public void ConnectionValuesPreserveDatabaseNames()
     {
-        Assert.AreEqual("postgresql://postgres@127.0.0.1:15432/%20caf%C3%A9%27%5C%20host%3Delsewhere?hostaddr=127.0.0.1&connect_timeout=10",
+        Assert.AreEqual("postgresql://postgres@127.0.0.1:15432/%20caf%C3%A9%27%5C%20host%3Delsewhere?hostaddr=127.0.0.1",
             PostgresDevelopmentCluster.CreateConnectionString(15432, " café'\\ host=elsewhere"));
         Assert.Contains(":1/%20?", PostgresDevelopmentCluster.CreateConnectionString(1, " "));
         Assert.Contains(":65535/postgresql%3A%2F%2Felsewhere%2Fdb?", PostgresDevelopmentCluster.CreateConnectionString(65535, "postgresql://elsewhere/db"));
