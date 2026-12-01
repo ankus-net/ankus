@@ -130,6 +130,17 @@ The [minimal runtime sample](samples/Ankus.Examples.MinimalRuntime/) is the .NET
 counterpart of pgrx's `nostd` example: its declarations run with optional Native
 AOT runtime features removed.
 
+The [parallel scan lock sample](samples/Ankus.Examples.ParallelScanLwLock/) ports
+pgrx's example of a lightweight lock in a parallel custom scan's dynamic shared
+memory: workers claim rows under the lock, and a rescan counts from one again.
+
+The [migration fragments sample](samples/Ankus.Examples.MigrationFragments/) keeps
+an unreleased upgrade as numbered SQL fragments with dependencies, which
+`ankus migrate` assembles into the 1.0.0 to 1.1.0 script.
+
+The [packaging sample](samples/Ankus.Examples.Packaging/) ports pgrx's packaging
+example, writing RPM and DEB packages beside the staged files on Linux.
+
 PostgreSQL 18 and later can report the library's name and version through
 `pg_get_loaded_modules()`. See [native module identity](https://ankus.net/reference/build-settings/#native-module-identity)
 for project defaults and attribute overrides.
@@ -427,6 +438,18 @@ for provider ownership, supported paths, and lifetime requirements.
 The [range sample](samples/Ankus.Examples.Ranges/README.md) ports pgrx's range
 constructors and stored-value example, including empty and unbounded ranges.
 
+`PgTsVector`, `PgTsQuery` and `PgTsConfig` carry PostgreSQL's text search values
+as the bytes it stores and call its own functions to parse, match, rank, combine
+and order them:
+
+```csharp
+[PgFunction]
+public static float Score(PgTsVector document, string search)
+    => document.Rank(PgTsQuery.FromWebSearchText(search));
+```
+
+See [text search](https://ankus.net/text-search/).
+
 Use `[PgEnum]` and optional `[PgEnumLabel]` attributes for PostgreSQL enums,
 including nullable values, arrays, typed SPI queries and schema dependencies.
 See [enumerated types](https://ankus.net/enums/) and the
@@ -559,6 +582,24 @@ globals. Data pointers retain their C# pointee types. Raw calls and global acces
 require an explicit unsafe context, including operations with scalar signatures;
 checked APIs remain available in safe code.
 
+On PostgreSQL 15 through 19, `NativeMethods` also has a method for each
+function-like macro in the selected headers, as pgrx 0.20 generates a Rust macro
+for each one. Clang types each operand from what the macro does with it, and a
+macro that names a type takes it as a type argument:
+
+```csharp
+unsafe
+{
+    uint xid = uint.MaxValue;
+    NativeMethods.TransactionIdAdvance(&xid); // 3, past the special IDs
+    Query* query = NativeMethods.makeNode<Query>();
+    bool isQuery = NativeMethods.IsA<Query>(query);
+}
+```
+
+The build lists each method and every macro it skips, with the reason, in
+`native-macro-report.json`. See [PostgreSQL macros](https://ankus.net/raw-values/#postgresql-macros).
+
 Native function pointers have typed borrowed values whose `Invoke`
 methods use the same native error guard. Method-table fields expose callback
 types named after their record and field; global hooks also expose
@@ -607,7 +648,8 @@ capabilities.
 
 Parameter diagnostics follow partition ancestry without reevaluating
 the child's clauses. Parallel scans combine observations in PostgreSQL-owned shared
-memory using native atomics. See [custom scan providers](https://ankus.net/custom-scans/)
+memory using native atomics, and `PgDsmLwLock<T>` keeps a value beside a
+lightweight lock in that memory for workers that need one. See [custom scan providers](https://ankus.net/custom-scans/)
 for registration, plan/state ownership and parallel lifecycle requirements.
 
 Use `PgFunctions.Call<T>` to call a PostgreSQL function by name or OID, with typed
@@ -770,6 +812,13 @@ Cargo's `[lib] name`. `AnkusVersionedLibrary` follows cargo-pgrx's versioned
 shared-object mode: each version publishes `<library>-<version>`, and its SQL names
 that library, so versions install side by side. See
 [native library names](https://ankus.net/reference/build-settings/#native-library-names).
+
+`ankus migrate` assembles SQL migration fragments, the unreleased upgrade steps
+kept beside the project, into the next upgrade script; `install`, `run`, `regress`
+and `bench` can use them before release. With `AnkusRpmPackage` or
+`AnkusDebPackage` set, `ankus package` also writes RPM and DEB packages on Linux.
+See [migration fragments](https://ankus.net/reference/cli/#assemble-migration-fragments)
+and [RPM and DEB packages](https://ankus.net/getting-started/publishing/#build-rpm-and-deb-packages).
 
 For a standard server installation, the native library belongs in
 `pg_config --pkglibdir`, and the control and versioned SQL files belong in the
