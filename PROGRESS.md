@@ -629,6 +629,14 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   46579115459), and nuget.org listed the seven packages about 28 minutes after
   it finished. The same check from nuget.org, with the tool reporting that
   commit, passed all eight tests against 18.7.
+- Before 0.2.36, main at `a4e81dc1` passed PostgreSQL versions (46692458718),
+  Linux ARM64 (46692465996), platform versions for macOS ARM64 and Windows x64
+  on 13 through 19 (46692473320) and .NET versions (46692480630). A consumer
+  check in a fresh `ankus new` solution against a local 0.2.36 pack added a
+  function calling `GET_STRING_RELOPTION`, `multi_for_advance_cell` and
+  `lengthof` beside the 0.2.35 check's text search and macro calls; all eight
+  tests passed against 18.7 on Linux and against 17.12 on Windows, where MSVC
+  compiles the new wrappers. 0.2.35 has none of the three methods.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
