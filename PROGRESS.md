@@ -609,7 +609,10 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   nuget.org has no `PgTsVector`; a local 0.2.35 pack first failed the native
   build with an undeclared `ankus_declared_argument_type` (#257), then passed
   all eight tests against 18.7 on Linux and against 17.12 on Windows, where
-  MSVC compiles the macro wrappers.
+  MSVC compiles the macro wrappers. 0.2.35 shipped from `d5328e1d` (release run
+  46579115459), and nuget.org listed the seven packages about 28 minutes after
+  it finished. The same check from nuget.org, with the tool reporting that
+  commit, passed all eight tests against 18.7.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
