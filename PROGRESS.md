@@ -636,7 +636,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   function calling `GET_STRING_RELOPTION`, `multi_for_advance_cell` and
   `lengthof` beside the 0.2.35 check's text search and macro calls; all eight
   tests passed against 18.7 on Linux and against 17.12 on Windows, where MSVC
-  compiles the new wrappers. 0.2.35 has none of the three methods.
+  compiles the new wrappers. 0.2.35 has none of the three methods. 0.2.36
+  shipped from `29c3cc8d` (release run 46732174246), and nuget.org listed the
+  seven packages about 13 minutes after it finished. The same check from
+  nuget.org, with the tool reporting that commit, passed all eight tests
+  against 18.7.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
