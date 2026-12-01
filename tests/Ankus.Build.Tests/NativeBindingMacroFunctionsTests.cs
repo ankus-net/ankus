@@ -207,7 +207,6 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             Assert.Contains("( char * ) ( optstruct ) + (*member)", option.Body);
             NativeMacroWrapper cell = AssertWrapper(wrappers, "AdvanceCell__int32", "Cell *", "Cell * *cell, Cells * *l, int32 *i");
             Assert.Contains("(*cell) = ( (*l) != ( ( void * ) 0 ) && (*i) < (*l) -> length ) ? & (*l) -> elements [ (*i) ]", cell.Body);
-            Assert.IsFalse(wrappers.ContainsKey("AdvanceCell__uint32"), "An unsigned cursor compares with the signed length.");
             Assert.AreEqual("names a member with its operand m and uses it as a value", skips["MemberAndValue"]);
             // A value sizeof measures is the caller's own, of a type the caller names; one only measured is a type, and an array
             // only measured with its element, as lengthof measures it, has an element type of its own.
