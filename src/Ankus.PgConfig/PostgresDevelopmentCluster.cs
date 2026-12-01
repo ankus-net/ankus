@@ -502,8 +502,10 @@ public sealed partial class PostgresDevelopmentCluster
 
     private async Task<bool> QueryRunningAsync(CancellationToken cancellationToken)
     {
+        string pidFile = Path.Join(DataDirectory, "postmaster.pid");
         for (int attempt = 1; ; attempt++)
         {
+            bool existed = File.Exists(pidFile);
             (int code, string output) = await RunAsync(_installation.PgCtlPath, ["status", "-D", DataDirectory], cancellationToken).ConfigureAwait(false);
             if (code is 0 or 3)
             {
@@ -512,8 +514,9 @@ public sealed partial class PostgresDevelopmentCluster
 
             // A postmaster that is starting or exiting can leave postmaster.pid empty or partly written, which pg_ctl status
             // reports as an error, on Windows only in the event log. pg_ctl's own start wait reads such a file as not yet
-            // started, so the query waits for the postmaster to finish writing or removing it.
-            if (attempt == StatusAttempts || !File.Exists(Path.Join(DataDirectory, "postmaster.pid")))
+            // started, so the query waits for the postmaster to finish writing or removing it. The file may be gone by the
+            // time pg_ctl reports it; only an error with no file before or after the query is the status's own.
+            if (attempt == StatusAttempts || (!existed && !File.Exists(pidFile)))
             {
                 throw new InvalidOperationException($"PostgreSQL status failed ({code}): {output}");
             }

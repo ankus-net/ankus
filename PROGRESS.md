@@ -583,7 +583,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   did not start in time" and "the PID file ... is empty" at 20:51:44 UTC, so
   Ankus saw exit code 1 with no output. The status now retries for up to 10
   seconds while the file exists; a test that leaves an empty PID file for a
-  second fails with pg_ctl's message without the change.
+  second fails with pg_ctl's message without the change. The next platform
+  versions run (46533739979) caught that test on Windows with 14: pg_ctl read
+  the empty file, and the file was gone by the time Ankus looked for it, as it
+  is when a postmaster exits. The status now gives up only when there was no
+  PID file before or after the query.
 - An extension whose only custom-type arguments were PostgreSQL's text search
   types failed its native build with an undeclared
   `ankus_declared_argument_type`, which came only with the extension's own base
