@@ -17,6 +17,10 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         /* PostgreSQL's c.h supplies these to every header. */
         typedef int64_t int64;
         typedef uint64_t uint64;
+        typedef int16_t int16;
+        typedef uint16_t uint16;
+        typedef int32_t int32;
+        typedef uint32_t uint32;
         typedef unsigned int TransactionId;
         typedef unsigned long Datum;
         typedef enum NodeTag { T_Invalid, T_Holder } NodeTag;
@@ -27,6 +31,10 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         typedef struct CallInfo { short nargs; NullableArg args[8]; } CallInfo;
         typedef struct Link { int next; } Link;
         typedef struct Proc { int id; Link link; } Proc;
+        typedef struct Options { int vl_len_; int path; } Options;
+        typedef struct Cell { int value; } Cell;
+        typedef struct Cells { int length; Cell *elements; } Cells;
+        typedef struct Cursor { const Cells *l; int i; } Cursor;
         extern int Ready;
         extern void Touch(TransactionId xid);
         extern void Note(const char *file, int line);
@@ -50,7 +58,11 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
         #define CopyNoted(dst, src) do { Note(__FILE__, __LINE__); memcpy(&(dst), (src), sizeof(dst)); } while (0)
         #define IsAlignedTo(p, type) (((uintptr_t) (p) % sizeof(type)) == 0)
         #define CountOf(a) (sizeof(a) / sizeof((a)[0]))
+        #define SizeAndSecond(a) (sizeof(a) + (a)[1])
+        #define MemberAndValue(p, m) ((p)->m + (m))
         #define FirstAs(type, p) (*(type *) (p) + (type) 0)
+        #define GetStringOption(optstruct, member) ((optstruct)->member == 0 ? NULL : (char *) (optstruct) + (optstruct)->member)
+        #define AdvanceCell(cell, state, l, i) (cell = (state.l != NULL && state.i < state.l->length) ? &state.l->elements[state.i] : NULL)
         #ifdef USE_ASSERT_CHECKING
         #define CheckXid(x) Touch(x)
         #else
@@ -147,17 +159,24 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             Assert.IsFalse(wrappers.ContainsKey("ArgValue__double"));
             AssertWrapper(wrappers, "TouchIt", "void", "TransactionId x");
             AssertWrapper(wrappers, "IsReady", "bool", "void");
-            // Only a member offset, a type operand or a measured value runs the expansion in place of the macro.
-            string[] expanded = ["PushLink", "IsNode", "NewObject", "CopyInto", "CopyNoted", "IsAlignedTo"];
+            // Only a member offset or member, a type operand or a measured value runs the expansion in place of the macro.
+            string[] expanded = ["PushLink", "IsNode", "NewObject", "CopyInto", "CopyNoted", "IsAlignedTo", "CountOf", "ReadMember",
+                "GetStringOption", "AdvanceCell"];
             Assert.AreSequenceEqual(expanded.Order(StringComparer.Ordinal),
                 wrappers.Values.Where(static wrapper => !wrapper.Body.Contains(wrapper.Macro, StringComparison.Ordinal)).Select(static wrapper => wrapper.Macro)
-                    .Order(StringComparer.Ordinal));
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
             Assert.Contains("PushOffset", wrappers["PushLink"].Body);
             AssertWrapper(wrappers, "ReturnValue", "Datum", "Datum v");
             AssertWrapper(wrappers, "Bigger__int64", "int64", "int64 a, int64 b");
             AssertWrapper(wrappers, "Bigger__uint64", "uint64", "uint64 a, uint64 b");
             AssertWrapper(wrappers, "Bigger__double", "double", "double a, double b");
-            AssertWrapper(wrappers, "Advance__int64", "void", "int64 *x");
+            // An operand passed by address is read at its own width, so a place has an overload per integer width and double.
+            foreach (string family in new[] { "char", "uchar", "int16", "uint16", "int32", "uint32", "int64", "uint64", "double" })
+            {
+                Assert.IsTrue(wrappers.ContainsKey("Advance__" + family), family);
+            }
+
+            AssertWrapper(wrappers, "Advance__int32", "void", "int32 *x");
             Assert.IsFalse(wrappers.ContainsKey("Bigger"));
             Assert.IsTrue(wrappers.Values.Where(static wrapper => wrapper.Macro == "Bigger").All(static wrapper => wrapper.File == "test.h"));
 
@@ -179,9 +198,19 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             AssertWrapper(wrappers, "FirstIsBang__char", "bool", "char *x");
             AssertWrapper(wrappers, "FirstIsBang__uchar", "bool", "unsigned char *x");
             AssertWrapper(wrappers, "FirstIsBang__int64", "bool", "int64 *x");
-            Assert.AreEqual("reads the member its operand member names, which needs the caller's spelling", skips["ReadMember"]);
-            // A value sizeof measures is the caller's own, of a type the caller names; one only measured is a type, and one whose
-            // element is measured has no function.
+            AssertWrapper(wrappers, "FirstIsBang__int32", "bool", "int32 *x");
+            // A member the macro reads through another operand is passed by address, as pgrx's macros take its name; a base
+            // the macro reads nothing else from, as AdvanceCell's state, is no operand.
+            AssertWrapper(wrappers, "ReadMember__int32", "int32", "int32 *member");
+            NativeMacroWrapper option = AssertWrapper(wrappers, "GetStringOption__int32", "char *", "void *optstruct, int32 *member");
+            Assert.Contains("(*member) == 0", option.Body);
+            Assert.Contains("( char * ) ( optstruct ) + (*member)", option.Body);
+            NativeMacroWrapper cell = AssertWrapper(wrappers, "AdvanceCell__int32", "Cell *", "Cell * *cell, Cells * *l, int32 *i");
+            Assert.Contains("(*cell) = ( (*l) != ( ( void * ) 0 ) && (*i) < (*l) -> length ) ? & (*l) -> elements [ (*i) ]", cell.Body);
+            Assert.IsFalse(wrappers.ContainsKey("AdvanceCell__uint32"), "An unsigned cursor compares with the signed length.");
+            Assert.AreEqual("names a member with its operand m and uses it as a value", skips["MemberAndValue"]);
+            // A value sizeof measures is the caller's own, of a type the caller names; one only measured is a type, and an array
+            // only measured with its element, as lengthof measures it, has an element type of its own.
             NativeMacroWrapper copy = AssertWrapper(wrappers, "CopyInto", "void *", "void *dst, size_t ankus_size_dst, const void *src");
             Assert.AreEqual(new NativeMacroTypeOperand("dst", IsNode: false, IsResult: false) { IsValue = true }, copy.Types.Single());
             // macOS's memcpy is itself a macro, so only the operands are the same everywhere.
@@ -190,7 +219,11 @@ public sealed class NativeBindingMacroFunctionsTests(TestContext context)
             Assert.Contains("Note ( __FILE__ , __LINE__ )", wrappers["CopyNoted"].Body);
             NativeMacroWrapper aligned = AssertWrapper(wrappers, "IsAlignedTo", "bool", "uintptr_t p, size_t ankus_size_type");
             Assert.IsFalse(aligned.Types.Single().IsValue);
-            Assert.AreEqual("measures the elements of its operand a, which needs the caller's array type", skips["CountOf"]);
+            NativeMacroWrapper count = AssertWrapper(wrappers, "CountOf", "size_t", "size_t ankus_size_a, size_t ankus_size_a_element");
+            Assert.AreSequenceEqual([new NativeMacroTypeOperand("a", IsNode: false, IsResult: false),
+                new NativeMacroTypeOperand("a_element", IsNode: false, IsResult: false)], count.Types);
+            Assert.Contains("return (( (ankus_size_a) / (ankus_size_a_element) ));", count.Body);
+            Assert.AreEqual("subscripts its operand a other than to measure an element", skips["SizeAndSecond"]);
 
             // This release header ignores CheckXid's operand, which the assert-enabled flavor passes to Touch, so both flavors
             // type it as a TransactionId.

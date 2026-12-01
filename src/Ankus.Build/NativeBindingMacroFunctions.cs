@@ -23,9 +23,11 @@ internal static partial class NativeBindingMacroFunctions
     // The overload families of an operand the macro only computes with, which C# picks by the caller's value.
     private static readonly (string Suffix, string Type)[] s_families = [("int64", "int64"), ("uint64", "uint64"), ("double", "double")];
 
-    // A dereferenced operand's pointee is read through the pointer, so its families are the ones C# callers hold pointers to.
+    // An operand the caller passes by address, one the macro dereferences, assigns or reads as a member, is read and written
+    // at the pointee's own width, so each integer width and double has an overload, as a C# caller's pointer has one type.
     private static readonly (string Suffix, string Type)[] s_pointees =
-        [("char", "char"), ("uchar", "unsigned char"), ("int64", "int64"), ("uint64", "uint64")];
+        [("char", "char"), ("uchar", "unsigned char"), ("int16", "int16"), ("uint16", "uint16"), ("int32", "int32"), ("uint32", "uint32"),
+            ("int64", "int64"), ("uint64", "uint64"), ("double", "double")];
 
     // Conversions C allows with a warning are errors for a wrapper, so that an operand's type is the one the macro needs.
     // A variable-length array is one too: extensions compile the wrappers with MSVC on Windows, which has none.
@@ -381,7 +383,8 @@ internal static partial class NativeBindingMacroFunctions
         /// Types every operand the macro only uses arithmetically as one family, so C# can overload the macro as pgrx's
         /// generic operands accept any integer or floating-point type.
         /// </summary>
-        internal bool Dereferences => Enumerable.Range(0, _types.Length).Any(index => _generic[index] && _depth[index] > 0);
+        internal bool Dereferences => Enumerable.Range(0, _types.Length).Any(index => _generic[index] &&
+            (_depth[index] > 0 || Shape.Parameters[index].IsPlace));
 
         internal State Variant(string suffix, string family)
         {

@@ -36,6 +36,14 @@ public sealed class CMacroTests(TestContext context)
     public Task BackendMacrosReadBackendState()
         => CheckAsync("SELECT datatype.backend_macros()", "False|42|True|pg");
 
+    /// <summary>
+    /// GET_STRING_RELOPTION reads the offset its member holds and returns NULL for zero, multi_for_advance_cell assigns a
+    /// list's cell at the index its member holds and NULL past the end, and lengthof counts a name's NAMEDATALEN characters.
+    /// </summary>
+    [TestMethod]
+    public Task MemberMacrosTakeMemberAddresses()
+        => CheckAsync("SELECT datatype.member_macros()", "ok|True|True|20|True|True|64");
+
     private async Task CheckAsync(string sql, string expected)
     {
         if (PostgresFixture.Cluster.Installation.Version.Major < 15)

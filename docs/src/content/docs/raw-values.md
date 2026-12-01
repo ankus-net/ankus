@@ -286,9 +286,11 @@ operands. An object-like macro that reads a global, such as `InHotStandby` or
 `AddinShmemInitLock`, is a method with no parameters.
 
 An operand the macro only computes with has overloads for `long`, `ulong` and
-`double`, as pgrx's macros take any numeric operand, and one it dereferences
-has overloads for `sbyte*`, `byte*`, `long*` and `ulong*`. C# picks the
-overload from your values, so `Min(8192L, -1L)` is `-1` and `Min(8192UL, 3UL)`
+`double`, as pgrx's macros take any numeric operand. One you pass by address,
+because the macro dereferences it, assigns to it or reads it as a member, is
+read at its own width, so it has overloads for `sbyte*`, `byte*`, `short*`,
+`ushort*`, `int*`, `uint*`, `long*`, `ulong*` and `double*`, less any the
+macro's C rejects. C# picks the overload from your values, so `Min(8192L, -1L)` is `-1` and `Min(8192UL, 3UL)`
 compares unsigned values. A comparison or logical expression returns `bool`.
 
 A macro that names a type takes it as a type argument. A node type also gives
@@ -304,6 +306,27 @@ unsafe
 }
 ```
 
+An array the macro only measures, as `lengthof` measures it and its first
+element, takes its type and its element type, so `lengthof<TArray, TElement>()`
+counts a generated inline array's elements.
+
+A member the macro reads through another operand, which pgrx's macros take by
+name, is passed by address. `GET_STRING_RELOPTION(optstruct, member)` reads
+`optstruct->member`, so its method takes the options and the member's address;
+an operand the macro reads only members of, as `multi_for_advance_cell` reads
+its `state`, is left out:
+
+```csharp
+unsafe
+{
+    // options points to an extension's reloptions struct with a string member path_offset.
+    sbyte* path = NativeMethods.GET_STRING_RELOPTION(options, &options->path_offset);
+    ListCell* cell = null;
+    // Sets cell to the element at state.i1 of state.l1, or NULL past its end.
+    NativeMethods.multi_for_advance_cell(&cell, &state.l1, &state.i1);
+}
+```
+
 A macro that returns from its function, such as `PG_RETURN_BOOL`, returns the
 `Datum` it would have returned. A member named in `offsetof`, such as
 `proclist_push_head`'s `link_member`, is passed as that member's byte offset.
@@ -314,8 +337,7 @@ The method evaluates each argument once, as a function call does, where the C
 macro can evaluate one several times or not at all. An assertion that quotes an
 operand, as `Assert` does in an assert-enabled build, quotes the method's
 parameter in place of your expression. Some macros have no method: those that
-paste an operand into another name or read a member it names, that begin a
-statement you finish, such as `foreach`, or that pair with another macro, such
+paste an operand into another name, that begin a statement you finish, such as `foreach`, or that pair with another macro, such
 as `PG_TRY`. The build writes `native-macro-report.json` beside the generated
 bindings in the project's intermediate output, with each method's C signature
 and each skipped macro's reason.
