@@ -65,5 +65,46 @@ public static class CMacroFunctions
         return $"{NativeMethods.InHotStandby()}|{NativeMethods.PG_RETURN_DATUM(42)}|{characters == (sbyte*)&name}|" +
             $"{new string(characters)}";
     }
+
+    /// <summary>
+    /// Reads members and arrays through the macros pgrx takes a member name or an array for: a string option at the offset
+    /// its member holds, a list cursor advanced to a cell and past the end, and the length of a name's character array.
+    /// </summary>
+    /// <returns>Each result, separated by bars.</returns>
+    [PgFunction]
+    public static unsafe string MemberMacros()
+    {
+        // A string option's member holds the string's offset from the options themselves, or zero when it is unset.
+        byte* options = stackalloc byte[16];
+        *(int*)(options + 4) = 8;
+        options[8] = (byte)'o';
+        options[9] = (byte)'k';
+        options[10] = 0;
+        sbyte* text = NativeMethods.GET_STRING_RELOPTION(options, (int*)(options + 4));
+        bool inside = (byte*)text == options + 8;
+        string option = new(text);
+        *(int*)(options + 4) = 0;
+        bool unset = NativeMethods.GET_STRING_RELOPTION(options, (int*)(options + 4)) == null;
+
+        List* list = NativeMethods.lappend_int(NativeMethods.lappend_int(null, 10), 20);
+        ListCell* cell = null;
+        int index = 1;
+        ListCell* second = NativeMethods.multi_for_advance_cell(&cell, &list, &index);
+        bool assigned = cell == second;
+        index = 2;
+        bool past = NativeMethods.multi_for_advance_cell(&cell, &list, &index) == null && cell == null;
+        nameData name = default;
+        return $"{option}|{inside}|{unset}|{NativeMethods.lfirst_int(second)}|{assigned}|{past}|{Length(name.data)}";
+    }
+
+    // The type of a name's character array differs between majors, so the field's own type is the type argument.
+    private static ulong Length<TArray>(TArray array) where TArray : unmanaged
+    {
+        _ = array;
+        unsafe
+        {
+            return NativeMethods.lengthof<TArray, sbyte>();
+        }
+    }
 }
 #endif

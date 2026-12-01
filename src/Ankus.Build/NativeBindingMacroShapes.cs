@@ -195,6 +195,18 @@ internal sealed class NativeBindingMacroShapes
         IReadOnlyList<string> formals = expansion.Formals ?? [];
         string[] body = [.. expansion.Tokens.Select(static token => token.Text)];
         NativeCTokenKind[] kinds = [.. expansion.Tokens.Select(static token => token.Kind)];
+        (MemberRewrite? rewrite, string? memberSkip) = Members(body, kinds, formals);
+        if (memberSkip is not null)
+        {
+            return Skipped(name, file, memberSkip);
+        }
+
+        HashSet<int> members = rewrite?.Members ?? [];
+        if (rewrite is not null)
+        {
+            (body, kinds, formals) = (rewrite.Body, rewrite.Kinds, rewrite.Formals);
+        }
+
         string[] placeholders = [.. formals.Select(static (_, index) => NativeBindingMacroExpansions.Formal + index.ToString(System.Globalization.CultureInfo.InvariantCulture))];
         var uses = new OperandUses(formals.Count);
         if (ReadOperands(body, kinds, placeholders, formals, uses) is string operandSkip)
@@ -232,17 +244,36 @@ internal sealed class NativeBindingMacroShapes
         {
             if (Formal(formals[index], placeholders[index], index, body, file, uses) is not NativeMacroParameter parameter)
             {
-                return Skipped(name, file, $"measures the elements of its operand {formals[index]}, which needs the caller's array type");
+                return Skipped(name, file, $"subscripts its operand {formals[index]} other than to measure an element");
+            }
+
+            if (members.Contains(index))
+            {
+                if (parameter.Operand != NativeMacroOperand.Value)
+                {
+                    return Skipped(name, file, $"names a member with its operand {formals[index]} and measures it");
+                }
+
+                // The caller passes the member's address, which the wrapper reads and writes through.
+                parameter = parameter with { IsPlace = true };
             }
 
             parameters.Add(parameter);
         }
 
+        // Each array the macro measures an element of has an element type operand after the captures.
+        var elements = new Dictionary<int, int>();
+        foreach (int index in Enumerable.Range(0, formals.Count).Where(index => uses.ElementMeasures[index] > 0))
+        {
+            elements[index] = parameters.Count + captures.Count + elements.Count;
+        }
+
         NativeMacroOperand[] operands = [.. parameters.Select(static parameter => parameter.Operand)];
         string? text = null;
-        if (uses.Offsets.Count > 0 || operands.Any(static operand => operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType or NativeMacroOperand.Sized))
+        if (uses.Offsets.Count > 0 || members.Count > 0 ||
+            operands.Any(static operand => operand is NativeMacroOperand.Type or NativeMacroOperand.NodeType or NativeMacroOperand.Sized))
         {
-            (text, int? rewriteSkip) = OperandExpansion(body, kinds, placeholders, operands, uses.Offsets);
+            (text, int? rewriteSkip) = OperandExpansion(body, kinds, placeholders, operands, uses.Offsets, elements);
             if (rewriteSkip is int formal)
             {
                 return Skipped(name, file, $"uses its operand {formals[formal]} beyond sizeof, a pointer cast and a node tag");
@@ -250,6 +281,8 @@ internal sealed class NativeBindingMacroShapes
         }
 
         parameters.AddRange(captures.Select(capture => Parameter(capture, capture, body, capture: true, file)));
+        parameters.AddRange(elements.OrderBy(static element => element.Value).Select(element =>
+            new NativeMacroParameter(formals[element.Key] + "_element", false, false, [], false, NativeMacroOperand.Type)));
         bool truth = kind == NativeMacroKind.Expression && _macros.TryGetValue(name, out AstMacro? macro) && Truth(Original(macro), [name]);
         return new NativeMacroShape(name, file, parameters, kind, truth, null, expansion.Formals is not null)
         {
@@ -322,6 +355,12 @@ internal sealed class NativeBindingMacroShapes
         {
             uses.Measures[formal]++;
         }
+        else if (MeasuredElement(body, before, after) is not null)
+        {
+            // sizeof of the operand's first element, as lengthof divides by.
+            uses.Measures[formal]++;
+            uses.ElementMeasures[formal]++;
+        }
 
         uses.Subscripted[formal] |= after < body.Length && body[after] == "[";
         int open = position > 0 && body[position - 1] == "const" ? position - 2 : position - 1;
@@ -390,8 +429,7 @@ internal sealed class NativeBindingMacroShapes
     /// Reads a formal's parameter. An operand the macro only measures, as PointerIsAligned measures its type, is a type; one
     /// it also uses, as VARATT_EXTERNAL_GET_POINTER copies into its operand, is the caller's value of a type the caller names.
     /// </summary>
-    /// <returns>The parameter, or null for a measured operand that is subscripted, as lengthof divides by its first element,
-    /// which needs its element type too.</returns>
+    /// <returns>The parameter, or null for an operand that is subscripted other than in sizeof.</returns>
     private NativeMacroParameter? Formal(string formal, string placeholder, int index, string[] body, string file, OperandUses uses)
     {
         NativeMacroParameter parameter = uses.Operands[index] == NativeMacroOperand.Value
@@ -402,14 +440,171 @@ internal sealed class NativeBindingMacroShapes
             return parameter;
         }
 
-        return uses.Subscripted[index] ? null : parameter with
+        // An array the macro only measures, as lengthof measures it and its first element, is a type, whose element type is
+        // a type operand of its own.
+        if (uses.Subscripted[index] && (uses.Measures[index] != uses.Uses[index] || uses.ElementMeasures[index] == 0))
+        {
+            return null;
+        }
+
+        return parameter with
         {
             Operand = uses.Measures[index] == uses.Uses[index] ? NativeMacroOperand.Type : NativeMacroOperand.Sized,
             IsPlace = false,
         };
     }
 
+    /// <summary>
+    /// Finds sizeof of an operand's element, as in sizeof((array)[0]), around an operand whose parentheses end before
+    /// <paramref name="before"/> and <paramref name="after"/>.
+    /// </summary>
+    /// <returns>The span from sizeof through its closing parenthesis, or null.</returns>
+    private static (int Sizeof, int End)? MeasuredElement(string[] body, int before, int after)
+    {
+        if (after + 2 >= body.Length || body[after] != "[" || body[after + 2] != "]" || !body[after + 1].All(char.IsAsciiDigit))
+        {
+            return null;
+        }
+
+        int open = before;
+        int close = after + 3;
+        while (open >= 0 && close < body.Length && body[open] == "(" && body[close] == ")")
+        {
+            open--;
+            close++;
+        }
+
+        return open >= 0 && body[open] == "sizeof" && close > after + 3 ? (open, close) : null;
+    }
+
     // The expansion a macro that takes a member's offset runs, with the offset in place of offsetof.
+    /// <summary>
+    /// Passes a member that the macro reads through another operand by its address, as pgrx's generated macros take the
+    /// member's name: the base and its operator leave the expansion, so (optstruct)->member and state.l become the member
+    /// formal, which the wrapper takes as a place. A base the macro reads nothing else from, as multi_for_advance_cell's
+    /// state, is no longer an operand.
+    /// </summary>
+    /// <returns>The rewritten expansion, null when no formal names a member, or why the macro can't be wrapped.</returns>
+    private static (MemberRewrite? Rewrite, string? Skip) Members(string[] body, NativeCTokenKind[] kinds, IReadOnlyList<string> formals)
+    {
+        string[] placeholders = [.. formals.Select(static (_, index) => Marker(NativeBindingMacroExpansions.Formal, index))];
+        var bases = new Dictionary<int, int>();
+        bool[] removed = new bool[body.Length];
+        for (int position = 1; position < body.Length; position++)
+        {
+            int member = Array.IndexOf(placeholders, body[position]);
+            if (member < 0 || body[position - 1] is not ("->" or "."))
+            {
+                continue;
+            }
+
+            if (Base(body, kinds, placeholders, position - 2) is not (int start, int formal) || formal == member ||
+                (bases.TryGetValue(member, out int known) && known != formal))
+            {
+                return (null, $"reads the member its operand {formals[member]} names, which needs the caller's spelling");
+            }
+
+            bases[member] = formal;
+            Array.Fill(removed, true, start, position - start);
+        }
+
+        if (bases.Count == 0)
+        {
+            return (null, null);
+        }
+
+        for (int position = 0; position < body.Length; position++)
+        {
+            int formal = Array.IndexOf(placeholders, body[position]);
+            bool named = position > 0 && body[position - 1] is "->" or ".";
+            if (!removed[position] && bases.ContainsKey(formal) && !named)
+            {
+                return (null, $"names a member with its operand {formals[formal]} and uses it as a value");
+            }
+        }
+
+        if (bases.Values.Where(bases.ContainsKey).Select(static formal => (int?)formal).FirstOrDefault() is int nested)
+        {
+            return (null, $"reads the member its operand {formals[nested]} names, which needs the caller's spelling");
+        }
+
+        List<int> kept = [.. Enumerable.Range(0, body.Length).Where(position => !removed[position])];
+        // A base the macro reads nothing else from leaves the operands; the others keep their order.
+        HashSet<int> unused = [.. bases.Values.Where(formal => !kept.Any(position =>
+            body[position] == placeholders[formal] || body[position] == "T_" + placeholders[formal]))];
+        int[] renumbered = new int[formals.Count];
+        var remaining = new List<string>();
+        for (int formal = 0; formal < formals.Count; formal++)
+        {
+            renumbered[formal] = unused.Contains(formal) ? -1 : remaining.Count;
+            if (!unused.Contains(formal))
+            {
+                remaining.Add(formals[formal]);
+            }
+        }
+
+        string Renumber(string token)
+        {
+            string pasted = token.StartsWith("T_", StringComparison.Ordinal) ? "T_" : string.Empty;
+            int formal = Array.IndexOf(placeholders, token[pasted.Length..]);
+            return formal < 0 ? token : pasted + Marker(NativeBindingMacroExpansions.Formal, renumbered[formal]);
+        }
+
+        return (new MemberRewrite([.. kept.Select(position => Renumber(body[position]))], [.. kept.Select(position => kinds[position])],
+            remaining, [.. bases.Keys.Select(member => renumbered[member])]), null);
+    }
+
+    /// <summary>
+    /// Finds the formal a member access reads through: the formal alone, or in parentheses, which nothing before it calls or
+    /// subscripts.
+    /// </summary>
+    /// <returns>The base's first token and its formal, or null.</returns>
+    private static (int Start, int Formal)? Base(string[] body, NativeCTokenKind[] kinds, string[] placeholders, int end)
+    {
+        if (end < 0)
+        {
+            return null;
+        }
+
+        int start = end;
+        if (body[end] == ")")
+        {
+            int depth = 0;
+            start = -1;
+            for (int position = end; position >= 0 && start < 0; position--)
+            {
+                depth += body[position] == ")" ? 1 : body[position] == "(" ? -1 : 0;
+                start = depth == 0 ? position : -1;
+            }
+
+            if (start < 0)
+            {
+                return null;
+            }
+        }
+
+        int inner = start;
+        int outer = end;
+        while (inner < outer && body[inner] == "(" && body[outer] == ")")
+        {
+            inner++;
+            outer--;
+        }
+
+        int formal = inner == outer ? Array.IndexOf(placeholders, body[inner]) : -1;
+        bool called = start > 0 && (kinds[start - 1] is NativeCTokenKind.Identifier or NativeCTokenKind.Literal || body[start - 1] is ")" or "]" or "->" or ".");
+        return formal < 0 || called ? null : (start, formal);
+    }
+
+    /// <summary>
+    /// An expansion with each member access through another operand replaced by the member formal.
+    /// </summary>
+    /// <param name="Body">The expansion's tokens.</param>
+    /// <param name="Kinds">Each token's kind.</param>
+    /// <param name="Formals">The remaining formals, renumbered in their order.</param>
+    /// <param name="Members">The formals that name members, which the caller passes by address.</param>
+    private sealed record MemberRewrite(string[] Body, NativeCTokenKind[] Kinds, IReadOnlyList<string> Formals, HashSet<int> Members);
+
     /// <summary>
     /// Writes the expansion a wrapper runs in place of the macro, as standard C that MSVC also compiles, which has no
     /// variable-length arrays: each offsetof becomes its offset, each sizeof of a type operand or measured value the size
@@ -418,7 +613,7 @@ internal sealed class NativeBindingMacroShapes
     /// </summary>
     /// <returns>The expansion, or the formal it uses in another way.</returns>
     private static (string? Text, int? Skip) OperandExpansion(string[] body, NativeCTokenKind[] kinds, string[] placeholders,
-        NativeMacroOperand[] operands, List<(int Start, int End, int Formal)> offsets)
+        NativeMacroOperand[] operands, List<(int Start, int End, int Formal)> offsets, Dictionary<int, int> elements)
     {
         var text = new List<string>();
         int position = 0;
@@ -454,6 +649,15 @@ internal sealed class NativeBindingMacroShapes
             {
                 before--;
                 after++;
+            }
+
+            if (elements.TryGetValue(formal, out int element) && MeasuredElement(body, before, after) is (int measure, int end))
+            {
+                // The sizeof and the parentheses before the formal are already in the text.
+                text.RemoveRange(text.Count - (position - measure), position - measure);
+                text.Add(Marker(NativeBindingMacroExpansions.Measure, element));
+                position = end;
+                continue;
             }
 
             bool measured = before >= 0 && body[before] == "sizeof";
@@ -495,6 +699,8 @@ internal sealed class NativeBindingMacroShapes
         internal int[] Measures { get; } = new int[count];
 
         internal bool[] Subscripted { get; } = new bool[count];
+
+        internal int[] ElementMeasures { get; } = new int[count];
 
         internal List<(int Start, int End, int Formal)> Offsets { get; } = [];
     }
