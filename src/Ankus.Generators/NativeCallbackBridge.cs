@@ -54,21 +54,26 @@ internal static class NativeCallbackBridge
             MemoryContext caller = CurrentMemoryContext;
             MemoryContext recovery = ankus_error_recovery_context(caller);
             uint64 caller_identity = recovery == ErrorContext ? ankus_memory_context_id(caller) : 0;
-            AnkusMemoryApi memory = {0};
+            AnkusMemoryApi memory;
             ankus_memory_initialize(&memory);
             /* Reporting callbacks enter from ErrorContext. A recursive ERROR can
-             * reset it before the dispatcher releases its owned diagnostics. */
-            AnkusError *error = MemoryContextAllocZero(TopMemoryContext, sizeof(AnkusError));
+             * reset it before the dispatcher releases its owned diagnostics. Only the
+             * header is cleared: zeroing the whole message cost more than the rest of
+             * the dispatch. */
+            AnkusError *error = MemoryContextAlloc(TopMemoryContext, sizeof(AnkusError));
+            ankus_error_clear(error);
             AnkusNativeCallbackContext context = { error,
                 IsTransactionState() && !ankus_worker_restore_in_progress() ? ankus_spi_execute : NULL,
                 &memory, ankus_read_guc, ankus_initialization_log };
             volatile bool entered = false;
+            /* Diagnostics are written only with a failing status, so a call that succeeds has no
+             * buffers to release. */
+            volatile int status = 0;
             ankus_native_callback_depth++;
             PG_TRY();
             {
                 ankus_fork_host_enter();
                 entered = true;
-                int status;
                 ANKUS_MANAGED_INVOKE(status, error, callback(arguments, count, result, result_size, &context));
                 if (status != 0)
                 {
@@ -80,7 +85,11 @@ internal static class NativeCallbackBridge
                 ankus_native_callback_depth--;
                 ANKUS_FINALLY_RESTORE(caller_identity != 0 && ankus_memory_context_by_id(caller_identity) == NULL
                     ? recovery : caller);
-                ankus_release_error(error);
+                if (status != 0)
+                {
+                    ankus_release_error(error);
+                }
+
                 pfree(error);
                 if (entered)
                 {

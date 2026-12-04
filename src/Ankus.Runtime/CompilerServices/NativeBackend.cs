@@ -51,6 +51,7 @@ public static unsafe partial class NativeBackend
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint Enter(nint execute, bool abortCleanup = false)
     {
         nint previous = CleanupBinding;
@@ -74,6 +75,7 @@ public static unsafe partial class NativeBackend
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Exit(nint previous, bool abortCleanup = false)
     {
         CleanupBinding = previous;

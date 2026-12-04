@@ -37,10 +37,13 @@ runtime included in published extensions.
 `eng/Ankus.Ci.cs` pins upstream 10.0.15 as shipped (dotnet/dotnet
 `8e0f8ed2312954727f8919d7d1c2f78b483b4ee7`, whose `src/runtime` is dotnet/runtime
 `a3788b71495457354b64ca8040b6ded5ff6ca4f9` plus the release's security changes),
-fork commit `aaba10bb501440c11594e2f5e260e520df0e7546`, runtime and compiler-host packages
-`10.0.15-ankus.3`, and ILCompiler targets/framework packs `10.0.15`. The fork's
-last two commits read the lock spin settings without class construction and add
-a probe for it. Those settings are read when a lock is first contended, which can
+fork commit `ff1963c8697a214ba1bee975e6993d8b935f57b5`, runtime and compiler-host packages
+`10.0.15-ankus.4`, and ILCompiler targets/framework packs `10.0.15`. The fork's
+last commit records in the child fork handler that a forked process isn't the
+fork host, so entering and leaving a managed callback no longer calls `getpid`.
+glibc doesn't cache the process ID, and those two system calls cost a PostgreSQL
+backend about 160 ns on every hook and callback. The two commits before it read
+the lock spin settings without class construction and add a probe for it. Those settings are read when a lock is first contended, which can
 happen inside UTF8Encoding's class constructor, and reading them through
 `Environment`, `AppContext` and `short.Parse` needed that constructor's result, so
 the process aborted without a message. The three commits before them stop fork support from
@@ -139,10 +142,10 @@ prints for every project on a preview.
 The `net11.0` line builds on .NET 11.0.0 as shipped (dotnet/dotnet
 `297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f`, whose `src/runtime` is dotnet/runtime
 `deae2e32bf0e018e09d64597b7c59b62b73bb3ce` plus the release's version changes),
-fork commit `2ea08c6c5ad6e15dd72b435cd1233799d36726c2` on
-`ankus/runtime-11.0.0`, runtime and compiler-host packages `11.0.0-ankus.3`, and
-ILCompiler and framework packs `11.0.0`. Its last five commits are the 10.0.15
-line's lock-statics and fork-support changes. The fork branch imports the shipped
+fork commit `8a72b6f1dc0fc329e59f0dd3bfde9f29e5cd9b8c` on
+`ankus/runtime-11.0.0`, runtime and compiler-host packages `11.0.0-ankus.4`, and
+ILCompiler and framework packs `11.0.0`. Its last six commits are the 10.0.15
+line's fork-host, lock-statics and fork-support changes. The fork branch imports the shipped
 `src/runtime` as a commit on the dotnet/runtime commit and merges it over the
 RC3 port; the five conflicts were upstream changes between RC3 and 11.0.0, and
 the build tasks keep the patched Pkcs package. Generated `net11.0` solutions pin

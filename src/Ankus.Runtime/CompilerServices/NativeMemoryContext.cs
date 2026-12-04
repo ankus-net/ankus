@@ -22,6 +22,7 @@ public static unsafe class NativeMemoryContext
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint Enter(nint api)
     {
         NativeThread thread = NativeThread.Get();
@@ -40,6 +41,7 @@ public static unsafe class NativeMemoryContext
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Exit(nint previous)
     {
         NativeThread? thread = NativeThread.Current;

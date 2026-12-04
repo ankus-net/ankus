@@ -321,6 +321,14 @@ public static unsafe class NativeRawCall
     }
 
     /// <summary>
+    /// Gets whether a binding's cache vouches for its contract in the active callback, so that nothing would refuse a
+    /// raw call that it admits.
+    /// </summary>
+    /// <param name="accepted">The binding's cache of the provider that accepted its contract, or zero.</param>
+    /// <returns>Whether the binding's checks can be skipped; false when they must run in full.</returns>
+    internal static bool Admits(nint accepted) => AdmittedApi(accepted) != null;
+
+    /// <summary>
     /// Gets the active callback's capability when a binding's cache names its provider and nothing would refuse a raw
     /// call: no guarded scope has failed, no lock lease is held and the native guard would admit the call.
     /// </summary>

@@ -51,7 +51,7 @@ public sealed partial class PgFunctionGeneratorTests
         string native = ManifestValue(consumer, "Ankus.NativeSource");
         Assert.Contains("ankus_dispatch_native_callback(", native);
         Assert.Contains("MemoryContext recovery = ankus_error_recovery_context(caller);", native);
-        Assert.Contains("AnkusError *error = MemoryContextAllocZero(TopMemoryContext, sizeof(AnkusError));", native);
+        Assert.Contains("AnkusError *error = MemoryContextAlloc(TopMemoryContext, sizeof(AnkusError));\n    ankus_error_clear(error);", native);
         Assert.Contains("caller_identity != 0 && ankus_memory_context_by_id(caller_identity) == NULL", native);
         Assert.Contains("ankus_fork_host_enter();", native);
 

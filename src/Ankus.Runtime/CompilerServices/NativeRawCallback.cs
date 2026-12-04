@@ -45,6 +45,26 @@ public static unsafe class NativeRawCallback
     }
 
     /// <summary>
+    /// Validates the callback type's binding as <see cref="ValidateBinding{T}()"/> does, and records the provider that
+    /// accepted it in the dispatcher's own cache.
+    /// </summary>
+    /// <typeparam name="T">The generated function-pointer representation.</typeparam>
+    /// <param name="accepted">The dispatcher's cache of the provider that accepted its binding, or zero.</param>
+    /// <remarks>
+    /// A check the cache vouches for costs one comparison, since the representation checks depend only on
+    /// <typeparamref name="T"/> and a provider's native contract does not change. Any other entry runs the uncached
+    /// checks in the same order and reports exactly what they find.
+    /// </remarks>
+    public static void ValidateBinding<T>(ref nint accepted) where T : unmanaged, IPgNativeType
+    {
+        if (!NativeRawCall.Admits(accepted))
+        {
+            ValidateBinding<T>();
+            accepted = NativeMemoryContext.Provider;
+        }
+    }
+
+    /// <summary>
     /// Copies a native record address after validating the record's measured binding and the address's alignment.
     /// </summary>
     /// <typeparam name="T">The generated native record that the address designates.</typeparam>

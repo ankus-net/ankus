@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
 namespace Ankus.CompilerServices;
 
@@ -50,6 +51,7 @@ public static unsafe class NativeLog
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint Enter(nint log)
     {
         nint previous = s_log;
@@ -67,6 +69,7 @@ public static unsafe class NativeLog
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Exit(nint previous)
     {
         s_log = previous;

@@ -641,6 +641,27 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   seven packages about 13 minutes after it finished. The same check from
   nuget.org, with the tool reporting that commit, passed all eight tests
   against 18.7.
+- A `PgNativeCallback` hook cost about 0.44 µs a call, so an extension with
+  four executor hooks added close to 2 µs to every statement. Each call zeroed
+  a 2.8 KB error buffer and compared its binding's identity, and the fork
+  runtime called `getpid` on entry and again on exit, since glibc doesn't cache
+  the process ID. The dispatcher now clears only the buffer's header and field
+  slots and releases diagnostics only after a failing status, and each
+  generated dispatcher caches the provider that accepted its binding, as raw
+  calls have since #115. The runtime fork's child fork handler records that the
+  process isn't the fork host, so the host check reads a flag; runtime packages
+  `10.0.15-ankus.4` and `11.0.0-ankus.4` carry it. With the hooks sample
+  preloaded on a PostgreSQL 18.7 release build on Linux x64, a PL/pgSQL loop
+  that reads a row 1,000 times went from 2.03 to 1.74 ms against 1.59 ms
+  without the sample, and `SELECT 1`, which passes two hooks, from 11.00 to
+  10.28 µs against 9.86 µs. Under callgrind an executor-run hook that chains to
+  `standard_ExecutorRun` went from 5,450 to 1,540 instructions a call: 465 in
+  the C dispatcher, 556 entering managed code and 494 in the chained raw call. A
+  runtime test checks that the cache vouches only for the provider that
+  admitted it and that a failed scope, a held lock lease or a call outside any
+  callback still goes through the full checks. The new runtime passed the
+  retained-services, active-GC, host-shutdown, signal-mask, host-signal and
+  lock-statics fork probes on Linux x64.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four

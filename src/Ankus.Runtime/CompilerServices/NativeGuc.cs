@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -40,6 +41,7 @@ public static unsafe class NativeGuc
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint Enter(nint read)
     {
         nint previous = s_read;
@@ -57,6 +59,7 @@ public static unsafe class NativeGuc
     /// Use the matching dispatcher's live binding and restore the exact previous entry in reverse order.
     /// </remarks>
     [NativeUnsafeAccess]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Exit(nint previous)
     {
         s_read = previous;

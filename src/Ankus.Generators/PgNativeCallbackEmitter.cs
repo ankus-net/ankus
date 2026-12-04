@@ -58,6 +58,8 @@ internal static class PgNativeCallbackEmitter
 
             private static class {{dispatcher}}
             {
+            private static nint s_accepted;
+
             [global::System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(global::System.Runtime.CompilerServices.CallConvCdecl)])]
             internal static int Invoke(global::Ankus.CompilerServices.NativeCallArgument* arguments, nuint count,
                 nint result, nuint resultSize, global::Ankus.CompilerServices.NativeCallbackContext* context)
@@ -76,7 +78,7 @@ internal static class PgNativeCallbackEmitter
                 {
                     previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(context->Memory);
                     memoryEntered = true;
-                    global::Ankus.CompilerServices.NativeRawCallback.ValidateBinding<{{managedType}}>();
+                    global::Ankus.CompilerServices.NativeRawCallback.ValidateBinding<{{managedType}}>(ref s_accepted);
                     global::Ankus.CompilerServices.NativeRawCallback.ValidateFrame(arguments, count, {{declaration.Arguments.Count.ToString(CultureInfo.InvariantCulture)}},
                         result, resultSize, {{declaration.Result?.Size ?? "-1"}});
             """);
