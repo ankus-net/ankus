@@ -4,8 +4,8 @@ description: What crossing between PostgreSQL and managed code costs, and how to
 ---
 
 Every call into an extension crosses from PostgreSQL's C code into managed code
-and converts values in both directions. The figures below come from a
-PostgreSQL 18.6 release build on one Linux x64 machine. Use them to compare
+and converts values in both directions. The figures below come from
+PostgreSQL 18.6 and 18.7 release builds on Linux x64. Use them to compare
 approaches. They aren't guarantees, so measure your own code with
 [benchmarks](/benchmarks/).
 
@@ -23,6 +23,7 @@ approaches. They aren't guarantees, so measure your own code with
 | A function that reads a composite row and returns one, per call | 1.12 µs |
 | A `BEFORE INSERT` row trigger that trims one text column, per row | 0.55 µs, against 0.52 µs for PL/pgSQL |
 | A `BEFORE INSERT` row trigger that only checks its row, per row | 0.36 µs |
+| An executor-run hook that chains to `standard_ExecutorRun`, per call | 0.15 µs |
 
 ## Applying replicated changes
 

@@ -2315,8 +2315,8 @@ internal sealed record RuntimeLine(string TargetFramework, string Base, string C
     /// <summary>
     /// Gets the line for net10.0, which commands use when no line is named.
     /// </summary>
-    internal static RuntimeLine Default { get; } = new("net10.0", "v10.0.15", "aaba10bb501440c11594e2f5e260e520df0e7546",
-        "10.0.15-ankus.3", "10.0.15");
+    internal static RuntimeLine Default { get; } = new("net10.0", "v10.0.15", "ff1963c8697a214ba1bee975e6993d8b935f57b5",
+        "10.0.15-ankus.4", "10.0.15");
 
     /// <summary>
     /// Gets every supported line.
@@ -2324,7 +2324,7 @@ internal sealed record RuntimeLine(string TargetFramework, string Base, string C
     internal static IReadOnlyList<RuntimeLine> All { get; } =
     [
         Default,
-        new("net11.0", "v11.0.0", "2ea08c6c5ad6e15dd72b435cd1233799d36726c2", "11.0.0-ankus.3", "11.0.0"),
+        new("net11.0", "v11.0.0", "8a72b6f1dc0fc329e59f0dd3bfde9f29e5cd9b8c", "11.0.0-ankus.4", "11.0.0"),
     ];
 
     /// <summary>

@@ -180,6 +180,69 @@ public sealed unsafe class NativeRawCallbackTests
     }
 
     /// <summary>
+    /// A dispatcher's cache skips the binding check only while its provider is active and nothing would refuse the
+    /// check; a failed frame, a held lock access, another provider or no callback runs the full check again.
+    /// </summary>
+    [TestMethod]
+    public void NativeCallbackBindingCacheVouchesOnlyForItsAdmittingProvider()
+    {
+        using var fixture = new MemoryContextTestFixture();
+        nint accepted = 0;
+        int failures = 0;
+        byte cleanup = 0;
+        using (MemoryContextTestFixture.Scope scope = MemoryContextTestFixture.Enter(0x5151))
+        {
+            var api = (NativeMemoryApi*)scope.Address;
+            api->_failedFrames = &failures;
+            api->_errorCleanup = &cleanup;
+            NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted);
+            Assert.AreEqual(0x5151, accepted);
+            Assert.HasCount(1, fixture.Requests);
+            NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted);
+            NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted);
+            Assert.HasCount(1, fixture.Requests);
+
+            failures = 1;
+            NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted);
+            Assert.HasCount(2, fixture.Requests);
+            failures = 0;
+
+            NativeThread thread = NativeThread.Get();
+            thread._sharedBorrows++;
+            try
+            {
+                InvalidOperationException refused = Assert.ThrowsExactly<InvalidOperationException>(
+                    () => NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted));
+                Assert.AreEqual("Finish scoped lightweight-lock access before calling backend APIs.", refused.Message);
+                Assert.HasCount(2, fixture.Requests);
+            }
+            finally
+            {
+                thread._sharedBorrows--;
+            }
+
+            fixture.Handler = static _ => throw new PgException("0A000", "callback binding refused", "different native graph");
+            using (MemoryContextTestFixture.Scope other = MemoryContextTestFixture.Enter(0x5252))
+            {
+                var nested = (NativeMemoryApi*)other.Address;
+                nested->_failedFrames = &failures;
+                nested->_errorCleanup = &cleanup;
+                PgException error = Assert.ThrowsExactly<PgException>(() => NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted));
+                Assert.AreEqual("callback binding refused", error.Message);
+                Assert.AreEqual(0x5151, accepted);
+            }
+
+            Assert.HasCount(3, fixture.Requests);
+            fixture.Handler = null;
+            NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted);
+            Assert.HasCount(3, fixture.Requests);
+        }
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted));
+        Assert.HasCount(3, fixture.Requests);
+    }
+
+    /// <summary>
     /// Invalid generated representations reject without consulting a native provider or touching caller storage.
     /// </summary>
     [TestMethod]
