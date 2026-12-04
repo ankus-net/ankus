@@ -202,10 +202,10 @@ public sealed unsafe class NativeRawCallbackTests
             NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted);
             Assert.HasCount(1, fixture.Requests);
 
-            failures = 1;
+            *api->_failedFrames = 1;
             NativeRawCallback.ValidateBinding<CallbackValue>(ref accepted);
             Assert.HasCount(2, fixture.Requests);
-            failures = 0;
+            *api->_failedFrames = 0;
 
             NativeThread thread = NativeThread.Get();
             thread._sharedBorrows++;
