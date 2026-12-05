@@ -662,6 +662,19 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   callback still goes through the full checks. The new runtime passed the
   retained-services, active-GC, host-shutdown, signal-mask, host-signal and
   lock-statics fork probes on Linux x64.
+- Before 0.2.37, main at `d9f60ece` passed PostgreSQL versions (47425914927),
+  Linux ARM64 (47425925342), platform versions for macOS ARM64 and Windows x64
+  on 13 through 19 (47425919983) and .NET versions (47425931459). A consumer
+  check in a fresh `ankus new` solution added an executor-run hook that counts
+  its calls and chains to `standard_ExecutorRun`, and a test that times a
+  PL/pgSQL loop of 1,000 statements, against PostgreSQL 18.7 built without
+  assertions on Linux x64. All eight tests passed on 0.2.36 from nuget.org and
+  on a local 0.2.37 pack, which restored runtime `10.0.15-ankus.4`. With the
+  library loaded by each session, the loop's median went from 0.90-0.92 ms to
+  0.82-0.85 ms. Preloaded, as hook extensions usually are, it went from
+  1.09-1.15 ms to 0.82-0.83 ms. 0.2.36 called `getpid` twice per hook only
+  with fork support on, which Ankus turns on when the postmaster loads the
+  library.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
