@@ -51,13 +51,15 @@ public sealed partial class PgFunctionGeneratorTests
         string native = ManifestValue(consumer, "Ankus.NativeSource");
         Assert.Contains("ankus_dispatch_native_callback(", native);
         Assert.Contains("MemoryContext recovery = ankus_error_recovery_context(caller);", native);
-        Assert.Contains("AnkusError *error = MemoryContextAlloc(TopMemoryContext, sizeof(AnkusError));\n    ankus_error_clear(error);", native);
+        Assert.Contains("AnkusError error_buffer;\n    AnkusError *error = &error_buffer;\n    ankus_error_clear(error);", native);
+        int dispatch = native.IndexOf("ankus_dispatch_native_callback(AnkusManagedNativeCallback callback", StringComparison.Ordinal);
+        Assert.DoesNotContain("sizeof(AnkusError)", native[dispatch..native.IndexOf("PG_END_TRY();", dispatch, StringComparison.Ordinal)]);
         Assert.Contains("caller_identity != 0 && ankus_memory_context_by_id(caller_identity) == NULL", native);
         Assert.Contains("ankus_fork_host_enter();", native);
 
         // Nested dispatch, such as a hook saved as its own previous hook, checks PostgreSQL's stack depth before
         // entering managed code, and every exit path restores the nesting count.
-        AssertOrdered(native[native.IndexOf("ankus_dispatch_native_callback(AnkusManagedNativeCallback callback", StringComparison.Ordinal)..],
+        AssertOrdered(native[dispatch..],
         [
             "if (ankus_native_callback_depth > 0)", "check_stack_depth();", "if (callback == NULL)",
             "ankus_native_callback_depth++;", "PG_TRY();", "ankus_fork_host_enter();", "ANKUS_MANAGED_INVOKE(",

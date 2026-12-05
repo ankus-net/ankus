@@ -198,4 +198,58 @@ public sealed class NativeLogHookTests(TestContext context)
             }
         }
     }
+
+    /// <summary>
+    /// A managed callback allocates nothing from TopMemoryContext for its own diagnostics. Development builds of
+    /// PostgreSQL fill every allocation, so a buffer allocated per call cost more than the rest of the dispatch.
+    /// </summary>
+    [TestMethod]
+    public async Task GeneratedCallbacksAllocateNothingPerCall()
+    {
+        const int Reports = 1000;
+        const string Marker = "generated callback allocation";
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        await using var command = new NpgsqlCommand("SET log_min_messages = 'notice'; SET client_min_messages = 'warning'", connection);
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = "SELECT emit_log_values.native_log_hook_install($1, 0)";
+        command.Parameters.AddWithValue(Marker);
+        bool counting = false;
+        try
+        {
+            Assert.IsTrue(Assert.IsInstanceOfType<bool>(await command.ExecuteScalarAsync(token)));
+            command.Parameters.Clear();
+            command.CommandText = "SELECT tests.top_allocations_arm()";
+            await command.ExecuteNonQueryAsync(token);
+            counting = true;
+            // PL/pgSQL reports without the subtransaction that PgLog opens while a hook is installed, whose resource
+            // owner PostgreSQL allocates from TopMemoryContext.
+            command.CommandText = $"DO $$ BEGIN FOR i IN 1..{Reports} LOOP RAISE NOTICE '{Marker}'; END LOOP; END $$";
+            await command.ExecuteNonQueryAsync(token);
+            command.CommandText = "SELECT tests.top_allocations()";
+            long allocations = Assert.IsInstanceOfType<long>(await command.ExecuteScalarAsync(token));
+            counting = false;
+            command.CommandText = "SELECT emit_log_values.native_log_hook_messages()";
+            string[] messages = Assert.IsInstanceOfType<string[]>(await command.ExecuteScalarAsync(token));
+            Assert.AreEqual(Reports, messages.Count(message => message == Marker));
+
+            // Each report enters the outer and inner callbacks, so an allocation per call would make 2,000.
+            Assert.IsLessThan(Reports / 10, allocations);
+        }
+        finally
+        {
+            if (connection.State == ConnectionState.Open)
+            {
+                command.Parameters.Clear();
+                if (counting)
+                {
+                    command.CommandText = "SELECT tests.top_allocations()";
+                    await command.ExecuteScalarAsync(token);
+                }
+
+                command.CommandText = "SELECT emit_log_values.native_log_hook_restore()";
+                Assert.IsTrue(Assert.IsInstanceOfType<bool>(await command.ExecuteScalarAsync(token)));
+            }
+        }
+    }
 }
