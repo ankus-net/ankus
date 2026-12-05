@@ -712,7 +712,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   PostgreSQL versions suite sharing the host. On Windows x64 against the EDB
   18.1 release build, which doesn't randomize allocations, the hooks sample's
   loop of 1,000 statements took about 1,570 µs against 1,555 µs before the
-  change and 1,410 µs without the sample.
+  change and 1,410 µs without the sample. 0.2.38 shipped from `a93d172b`
+  (release run 47565152360), and nuget.org listed its seven packages about
+  7 minutes after it finished. The same check from nuget.org, with the tool
+  reporting that commit, passed all eight tests, and the preloaded loop took
+  2.81-2.88 ms at the fastest.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
@@ -1050,10 +1054,12 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   4 GiB, after the watch reports the volumes, including macOS's swap volume,
   the checkout, the temporary folders, the SDK, NuGet and Ankus caches in the
   home folder, and the suite's largest processes by resident memory beside one
-  total for all others. It first totaled the whole home folder, and when swap
-  filled the macOS runner's disk on 2026-12-05, that walk made macOS ask the
-  signed-in user to let the runner service read Photos, Contacts, Desktop,
-  Documents and Downloads. On the macOS
+  total for all others. It first totaled the whole home folder. On 2026-12-05
+  two suites at once on the macOS runner grew its swap files to 16 GiB, free
+  space fell below 20 GiB, and that walk made macOS ask the signed-in user to
+  let the runner service read Photos, Contacts, Desktop, Documents and
+  Downloads. Each suite's generated binding compiles peak near 11 GB there, so
+  that host now runs one suite at a time. On the macOS
   runner, #187's suite used about 55 GB more than usual within a few minutes,
   outside the runner temp, NuGet and `artifacts` folders the watch measured,
   and the full disk kept the runner from writing its job log, so the job's
