@@ -679,6 +679,20 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   same check from nuget.org, with the tool and `Ankus.Runtime` reporting that
   commit, passed all eight tests, and the preloaded loop's median was
   0.79-0.85 ms against 1.08-1.13 ms on 0.2.36.
+- A `PgNativeCallback` call still allocated its 2.8 KB error buffer from
+  `TopMemoryContext` and freed it on return. PostgreSQL built with assertions,
+  as `ankus init` and `cargo pgrx init` build it, fills every allocation through
+  `RANDOMIZE_ALLOCATED_MEMORY`, so there the buffer cost about 26,000
+  instructions a call, many times the rest of the dispatch. Worf's cost tests
+  found it on CI's Linux and macOS servers. The buffer now lives in the
+  dispatcher's frame, which every cleanup path runs in, so a recursive ERROR
+  that resets `ErrorContext` still can't free it. Under callgrind the hooks
+  sample's executor-run hook went from 28,083 to 1,491 instructions a statement
+  on PostgreSQL 18.7 built with assertions, and from 1,490 to 1,425 on the PGDG
+  18 release package, both on Linux x64. A backend test counts
+  `TopMemoryContext` allocations while PL/pgSQL raises 1,000 notices through
+  two chained managed log hooks, and fails on `908800f8` with 2,018, two for
+  each notice.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four

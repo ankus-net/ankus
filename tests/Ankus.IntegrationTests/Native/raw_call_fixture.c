@@ -41,6 +41,10 @@ PGDLLEXPORT Datum ankus_test_report_under_raising_context(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_report_under_raising_context);
 PGDLLEXPORT Datum ankus_test_top_memory_bytes(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_top_memory_bytes);
+PGDLLEXPORT Datum ankus_test_top_allocations_arm(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_top_allocations_arm);
+PGDLLEXPORT Datum ankus_test_top_allocations(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_top_allocations);
 PGDLLEXPORT Datum ankus_test_alignment(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_alignment);
 PGDLLEXPORT Datum ankus_test_error_identity_arm(PG_FUNCTION_ARGS);
@@ -454,6 +458,58 @@ ankus_test_top_memory_bytes(PG_FUNCTION_ARGS)
 {
     (void) fcinfo;
     PG_RETURN_INT64((int64) MemoryContextMemAllocated(TopMemoryContext, true));
+}
+
+static const MemoryContextMethods *ankus_test_top_methods;
+static MemoryContextMethods ankus_test_counting_methods;
+static int64 ankus_test_top_allocation_count;
+
+/* Counts each allocation TopMemoryContext makes, then makes it with the context's own method. */
+#if PG_VERSION_NUM >= 170000
+static void *
+ankus_test_counting_alloc(MemoryContext context, Size size, int flags)
+{
+    ankus_test_top_allocation_count++;
+    return ankus_test_top_methods->alloc(context, size, flags);
+}
+#else
+static void *
+ankus_test_counting_alloc(MemoryContext context, Size size)
+{
+    ankus_test_top_allocation_count++;
+    return ankus_test_top_methods->alloc(context, size);
+}
+#endif
+
+/* Starts counting TopMemoryContext's allocations. Freeing and resizing keep their own methods. */
+Datum
+ankus_test_top_allocations_arm(PG_FUNCTION_ARGS)
+{
+    (void) fcinfo;
+    if (ankus_test_top_methods == NULL)
+    {
+        ankus_test_top_methods = TopMemoryContext->methods;
+        ankus_test_counting_methods = *ankus_test_top_methods;
+        ankus_test_counting_methods.alloc = ankus_test_counting_alloc;
+        TopMemoryContext->methods = &ankus_test_counting_methods;
+    }
+
+    ankus_test_top_allocation_count = 0;
+    PG_RETURN_VOID();
+}
+
+/* Restores TopMemoryContext's methods and returns how many allocations it made while counting. */
+Datum
+ankus_test_top_allocations(PG_FUNCTION_ARGS)
+{
+    (void) fcinfo;
+    if (ankus_test_top_methods != NULL)
+    {
+        TopMemoryContext->methods = ankus_test_top_methods;
+        ankus_test_top_methods = NULL;
+    }
+
+    PG_RETURN_INT64(ankus_test_top_allocation_count);
 }
 
 /* Returns this server's alignment constants and its alignment macros applied to the given length. */

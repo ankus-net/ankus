@@ -56,11 +56,14 @@ internal static class NativeCallbackBridge
             uint64 caller_identity = recovery == ErrorContext ? ankus_memory_context_id(caller) : 0;
             AnkusMemoryApi memory;
             ankus_memory_initialize(&memory);
-            /* Reporting callbacks enter from ErrorContext. A recursive ERROR can
-             * reset it before the dispatcher releases its owned diagnostics. Only the
-             * header is cleared: zeroing the whole message cost more than the rest of
-             * the dispatch. */
-            AnkusError *error = MemoryContextAlloc(TopMemoryContext, sizeof(AnkusError));
+            /* The buffer lives in this frame, which every cleanup below runs in. Reporting
+             * callbacks enter from ErrorContext, which a recursive ERROR can reset before
+             * the dispatcher releases its owned diagnostics, and an allocation per call
+             * cost more than the rest of the dispatch on servers that randomize each
+             * allocation. Only the header and field slots are cleared, since zeroing the
+             * whole message cost more than the rest of the dispatch too. */
+            AnkusError error_buffer;
+            AnkusError *error = &error_buffer;
             ankus_error_clear(error);
             AnkusNativeCallbackContext context = { error,
                 IsTransactionState() && !ankus_worker_restore_in_progress() ? ankus_spi_execute : NULL,
@@ -90,7 +93,6 @@ internal static class NativeCallbackBridge
                     ankus_release_error(error);
                 }
 
-                pfree(error);
                 if (entered)
                 {
                     ankus_fork_host_exit();

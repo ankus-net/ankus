@@ -48,6 +48,10 @@ internal static class NativeRawCallFixtureCompiler
         AS '{{ModuleFileName}}', 'ankus_test_report_under_raising_context' LANGUAGE c STRICT;
         CREATE FUNCTION tests.top_memory_bytes() RETURNS bigint
         AS '{{ModuleFileName}}', 'ankus_test_top_memory_bytes' LANGUAGE c STRICT;
+        CREATE FUNCTION tests.top_allocations_arm() RETURNS void
+        AS '{{ModuleFileName}}', 'ankus_test_top_allocations_arm' LANGUAGE c STRICT;
+        CREATE FUNCTION tests.top_allocations() RETURNS bigint
+        AS '{{ModuleFileName}}', 'ankus_test_top_allocations' LANGUAGE c STRICT;
         CREATE FUNCTION tests.alignment(bigint) RETURNS text
         AS '{{ModuleFileName}}', 'ankus_test_alignment' LANGUAGE c STRICT;
         CREATE FUNCTION tests.error_identity_arm() RETURNS void
