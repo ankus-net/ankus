@@ -701,6 +701,18 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   each catalog again as it rebuilt the caches. Four sessions creating and
   dropping schemas reproduced 126 three times on the same runner. Counting only
   inside the fixture's reports gives zero there with or without them.
+- Before 0.2.38, main at `7542dcf9` passed PostgreSQL versions (47520537900),
+  Linux ARM64 (47520542812), platform versions for macOS ARM64 and Windows x64
+  on 13 through 19 (47520535401) and .NET versions (47520540413). The 0.2.37
+  consumer check ran again against PostgreSQL 18.6 built by `ankus init` with
+  assertions and `RANDOMIZE_ALLOCATED_MEMORY` on Linux x64. All eight tests
+  passed on 0.2.37 from nuget.org and on a local 0.2.38 pack, both restoring
+  runtime `10.0.15-ankus.4`. The preloaded hook's loop of 1,000 statements took
+  2.84-3.02 ms at the fastest on 0.2.38 against 4.22-6.05 ms on 0.2.37, with a
+  PostgreSQL versions suite sharing the host. On Windows x64 against the EDB
+  18.1 release build, which doesn't randomize allocations, the hooks sample's
+  loop of 1,000 statements took about 1,570 µs against 1,555 µs before the
+  change and 1,410 µs without the sample.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four

@@ -170,7 +170,7 @@ You can also install the matching `Ankus.Templates` package from your configured
 feed and use ordinary .NET templates:
 
 ```console
-dotnet new install Ankus.Templates@0.2.37
+dotnet new install Ankus.Templates@0.2.38
 dotnet new ankus -n Hello
 cd Hello
 dotnet tool restore
@@ -222,7 +222,7 @@ be relocated afterward. See [function execution options](https://ankus.net/funct
 Extension projects use the `Ankus.Sdk` NuGet project SDK:
 
 ```xml
-<Project Sdk="Ankus.Sdk/0.2.37">
+<Project Sdk="Ankus.Sdk/0.2.38">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
