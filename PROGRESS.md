@@ -674,7 +674,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   0.82-0.85 ms. Preloaded, as hook extensions usually are, it went from
   1.09-1.15 ms to 0.82-0.83 ms. 0.2.36 called `getpid` twice per hook only
   with fork support on, which Ankus turns on when the postmaster loads the
-  library.
+  library. 0.2.37 shipped from `c55ab4f0` (release run 47453129799), and
+  nuget.org listed all 27 packages about 11 minutes after it finished. The
+  same check from nuget.org, with the tool and `Ankus.Runtime` reporting that
+  commit, passed all eight tests, and the preloaded loop's median was
+  0.79-0.85 ms against 1.08-1.13 ms on 0.2.36.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
