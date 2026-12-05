@@ -690,9 +690,17 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   sample's executor-run hook went from 28,083 to 1,491 instructions a statement
   on PostgreSQL 18.7 built with assertions, and from 1,490 to 1,425 on the PGDG
   18 release package, both on Linux x64. A backend test counts
-  `TopMemoryContext` allocations while PL/pgSQL raises 1,000 notices through
-  two chained managed log hooks, and fails on `908800f8` with 2,018, two for
-  each notice.
+  `TopMemoryContext` allocations while a C fixture raises 1,000 notices through
+  two chained managed log hooks, requires none, and fails with 0.2.37's
+  dispatcher at 2,000, two for each notice. Its first form counted the
+  statements around a PL/pgSQL loop, and platform versions run 47499981400
+  failed it on Windows x64 with PostgreSQL 14 at 126 against a bound of 100.
+  Each allocation was PostgreSQL's own: a resource owner, or the 128-byte owner
+  array of a new local lock. While the loop ran, DDL in other test sessions
+  overflowed the backend's invalidation queue, and the next statement locked
+  each catalog again as it rebuilt the caches. Four sessions creating and
+  dropping schemas reproduced 126 three times on the same runner. Counting only
+  inside the fixture's reports gives zero there with or without them.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
