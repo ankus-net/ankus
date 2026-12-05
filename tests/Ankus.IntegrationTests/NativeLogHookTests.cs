@@ -214,39 +214,29 @@ public sealed class NativeLogHookTests(TestContext context)
         await command.ExecuteNonQueryAsync(token);
         command.CommandText = "SELECT emit_log_values.native_log_hook_install($1, 0)";
         command.Parameters.AddWithValue(Marker);
-        bool counting = false;
         try
         {
             Assert.IsTrue(Assert.IsInstanceOfType<bool>(await command.ExecuteScalarAsync(token)));
-            command.Parameters.Clear();
-            command.CommandText = "SELECT tests.top_allocations_arm()";
-            await command.ExecuteNonQueryAsync(token);
-            counting = true;
-            // PL/pgSQL reports without the subtransaction that PgLog opens while a hook is installed, whose resource
-            // owner PostgreSQL allocates from TopMemoryContext.
-            command.CommandText = $"DO $$ BEGIN FOR i IN 1..{Reports} LOOP RAISE NOTICE '{Marker}'; END LOOP; END $$";
-            await command.ExecuteNonQueryAsync(token);
-            command.CommandText = "SELECT tests.top_allocations()";
+            // The fixture reports through ereport without the subtransaction that PgLog opens while a hook is
+            // installed, whose resource owner PostgreSQL allocates from TopMemoryContext. It counts only while it
+            // reports, since a statement's catalog locks allocate there too, dozens of them once DDL in other sessions
+            // resets this backend's caches.
+            command.CommandText = "SELECT tests.notice_top_allocations($1, $2)";
+            command.Parameters.AddWithValue(Reports);
             long allocations = Assert.IsInstanceOfType<long>(await command.ExecuteScalarAsync(token));
-            counting = false;
+            command.Parameters.Clear();
             command.CommandText = "SELECT emit_log_values.native_log_hook_messages()";
             string[] messages = Assert.IsInstanceOfType<string[]>(await command.ExecuteScalarAsync(token));
             Assert.AreEqual(Reports, messages.Count(message => message == Marker));
 
             // Each report enters the outer and inner callbacks, so an allocation per call would make 2,000.
-            Assert.IsLessThan(Reports / 10, allocations);
+            Assert.AreEqual(0L, allocations);
         }
         finally
         {
             if (connection.State == ConnectionState.Open)
             {
                 command.Parameters.Clear();
-                if (counting)
-                {
-                    command.CommandText = "SELECT tests.top_allocations()";
-                    await command.ExecuteScalarAsync(token);
-                }
-
                 command.CommandText = "SELECT emit_log_values.native_log_hook_restore()";
                 Assert.IsTrue(Assert.IsInstanceOfType<bool>(await command.ExecuteScalarAsync(token)));
             }

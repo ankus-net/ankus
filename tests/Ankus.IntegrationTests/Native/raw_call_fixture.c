@@ -41,10 +41,8 @@ PGDLLEXPORT Datum ankus_test_report_under_raising_context(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_report_under_raising_context);
 PGDLLEXPORT Datum ankus_test_top_memory_bytes(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_top_memory_bytes);
-PGDLLEXPORT Datum ankus_test_top_allocations_arm(PG_FUNCTION_ARGS);
-PG_FUNCTION_INFO_V1(ankus_test_top_allocations_arm);
-PGDLLEXPORT Datum ankus_test_top_allocations(PG_FUNCTION_ARGS);
-PG_FUNCTION_INFO_V1(ankus_test_top_allocations);
+PGDLLEXPORT Datum ankus_test_notice_top_allocations(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ankus_test_notice_top_allocations);
 PGDLLEXPORT Datum ankus_test_alignment(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(ankus_test_alignment);
 PGDLLEXPORT Datum ankus_test_error_identity_arm(PG_FUNCTION_ARGS);
@@ -481,34 +479,30 @@ ankus_test_counting_alloc(MemoryContext context, Size size)
 }
 #endif
 
-/* Starts counting TopMemoryContext's allocations. Freeing and resizing keep their own methods. */
+/* Reports the text at NOTICE the given number of times and returns how many allocations TopMemoryContext made
+ * meanwhile. Only the reports run while it counts, since planning and catalog locks also allocate there. */
 Datum
-ankus_test_top_allocations_arm(PG_FUNCTION_ARGS)
+ankus_test_notice_top_allocations(PG_FUNCTION_ARGS)
 {
-    (void) fcinfo;
-    if (ankus_test_top_methods == NULL)
-    {
-        ankus_test_top_methods = TopMemoryContext->methods;
-        ankus_test_counting_methods = *ankus_test_top_methods;
-        ankus_test_counting_methods.alloc = ankus_test_counting_alloc;
-        TopMemoryContext->methods = &ankus_test_counting_methods;
-    }
-
+    char *message = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    int32 reports = PG_GETARG_INT32(1);
+    ankus_test_top_methods = TopMemoryContext->methods;
+    ankus_test_counting_methods = *ankus_test_top_methods;
+    ankus_test_counting_methods.alloc = ankus_test_counting_alloc;
     ankus_test_top_allocation_count = 0;
-    PG_RETURN_VOID();
-}
-
-/* Restores TopMemoryContext's methods and returns how many allocations it made while counting. */
-Datum
-ankus_test_top_allocations(PG_FUNCTION_ARGS)
-{
-    (void) fcinfo;
-    if (ankus_test_top_methods != NULL)
+    TopMemoryContext->methods = &ankus_test_counting_methods;
+    PG_TRY();
+    {
+        for (int32 i = 0; i < reports; i++)
+        {
+            ereport(NOTICE, (errmsg_internal("%s", message)));
+        }
+    }
+    PG_FINALLY();
     {
         TopMemoryContext->methods = ankus_test_top_methods;
-        ankus_test_top_methods = NULL;
     }
-
+    PG_END_TRY();
     PG_RETURN_INT64(ankus_test_top_allocation_count);
 }
 
