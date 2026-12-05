@@ -2417,13 +2417,18 @@ internal sealed class DiskSpaceWatch : IDisposable
                 Environment.GetEnvironmentVariable("NUGET_PACKAGES"),
             }
             .OfType<string>().Where(Directory.Exists).Distinct(StringComparer.Ordinal)];
-        // Tools that ignore TMPDIR write to /tmp or to macOS's per-user temporary folder, and other processes write to
-        // the home folder. Each is measured whole: the job log is public, and the names inside a home folder are not.
+        // Tools that ignore TMPDIR write to /tmp or to macOS's per-user temporary folder, and the SDK, package and
+        // PostgreSQL caches grow in the home folder. Each is measured whole, since the job log is public. The rest of
+        // the home folder stays unread: on macOS, reading its Desktop, Documents, Photos or Contacts makes the system
+        // ask the signed-in user to grant the runner access.
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string[] totals = [.. new[]
             {
                 "/tmp",
                 OperatingSystem.IsMacOS() ? Lines("getconf", ["DARWIN_USER_TEMP_DIR"]).FirstOrDefault()?.Trim() : null,
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                home.Length == 0 ? null : Path.Join(home, ".nuget"),
+                home.Length == 0 ? null : Path.Join(home, ".dotnet"),
+                home.Length == 0 ? null : Path.Join(home, ".ankus"),
             }
             .OfType<string>().Where(Directory.Exists).Except(directories, StringComparer.Ordinal).Distinct(StringComparer.Ordinal)];
         // DriveInfo reads a mount point, so watch the one that contains the checkout.

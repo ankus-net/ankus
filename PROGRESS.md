@@ -1036,8 +1036,12 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   installations. The PgConfig tests passed on Linux x64 and Windows x64.
 - A self-hosted runner's suites now stop when free disk space falls below
   4 GiB, after the watch reports the volumes, including macOS's swap volume,
-  the checkout, the temporary folders, the home folder's total, and the suite's
-  largest processes by resident memory beside one total for all others. On the macOS
+  the checkout, the temporary folders, the SDK, NuGet and Ankus caches in the
+  home folder, and the suite's largest processes by resident memory beside one
+  total for all others. It first totaled the whole home folder, and when swap
+  filled the macOS runner's disk on 2026-12-05, that walk made macOS ask the
+  signed-in user to let the runner service read Photos, Contacts, Desktop,
+  Documents and Downloads. On the macOS
   runner, #187's suite used about 55 GB more than usual within a few minutes,
   outside the runner temp, NuGet and `artifacts` folders the watch measured,
   and the full disk kept the runner from writing its job log, so the job's
