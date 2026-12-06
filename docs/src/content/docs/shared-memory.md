@@ -220,6 +220,13 @@ and `Min`, return the old value. These operations use .NET `Interlocked` orderin
 on multiple descriptors do not form an atomic transaction; use a lock around
 an unmanaged aggregate when its fields must change together.
 
+`Value` and the updates are full barriers. `ReadAcquire()` and
+`WriteRelease(value)` order one way, as pgrx's `Ordering::Acquire` and
+`Ordering::Release` do: no later access moves before an acquire read, and no
+earlier access moves after a release write. Publish data by writing it, then
+writing a flag with `WriteRelease`; a reader that sees the flag through
+`ReadAcquire` also sees the data.
+
 Once startup has attached the value, managed worker threads can access it
 without a PostgreSQL callback or a lock guard. Registration and initialization
 still belong to PostgreSQL startup. An operation checks that the current process
@@ -246,7 +253,7 @@ public readonly struct RequestState(int version)
 
 public static class SharedRequestState
 {
-    private static readonly PgShared<RequestState> State = new("my_extension.state");
+    internal static readonly PgShared<RequestState> State = new("my_extension.state");
 
     [PgModuleLoad]
     public static void Register() => PgSharedMemory.Initialize(State, () => new RequestState(1));
@@ -267,9 +274,9 @@ unmanaged inline arrays retain their exact layout. As with lock-protected values
 any embedded address must be valid in every process that uses it.
 
 `PgAtomicValue<T>` supports the same scalar types and update methods as
-`PgAtomic<T>`. Read its getter-only `Value`, use `Exchange` or `CompareExchange`
-to replace it, and use the arithmetic and bitwise extension methods for other
-updates. A default atomic field starts at zero. Each field occupies eight bytes
+`PgAtomic<T>`. Read its getter-only `Value` or `ReadAcquire()`, use `Exchange`,
+`CompareExchange` or `WriteRelease` to replace it, and use the arithmetic and
+bitwise extension methods for other updates. A default atomic field starts at zero. Each field occupies eight bytes
 and requires eight-byte alignment; unaligned packed layouts fail before access.
 
 Operate directly on fields of the `in` parameter. Assigning a field or the whole
@@ -287,6 +294,39 @@ retirement and can read replacement storage after startup publishes it.
 A FATAL report from PostgreSQL inside a callback, for example
 `pg_terminate_backend` during a query, exits without resuming that callback.
 The exiting backend does not wait for its own abandoned reads.
+
+### Lasting addresses
+
+Code that PostgreSQL calls directly and often, such as a hook's per-row work,
+can keep a shared value's address instead of taking a lease for each access.
+`DangerousGetPointer()` on `PgShared<T>` or `PgAtomic<T>` returns it, as pgrx's
+`PgAtomic::get` returns a reference that lasts as long as its static:
+
+```csharp
+public static unsafe class FastRequests
+{
+    private static RequestState* s_state;
+
+    [PgFunction]
+    public static long RecordFastCompletion()
+    {
+        if (s_state == null)
+        {
+            s_state = SharedRequestState.State.DangerousGetPointer();
+        }
+
+        return s_state->Completed.Increment();
+    }
+}
+```
+
+A backend keeps PostgreSQL's shared memory mapped at one address until it
+exits, so the address stays valid on any of its threads. Retirement at exit
+doesn't wait for this access, so work that must finish first still uses `Read`.
+The postmaster replaces shared memory when it restarts after a crash, so
+`DangerousGetPointer` throws there, as it does before the process has attached.
+Spinlock fields still require `Read`, which admits them only on the backend's
+callback thread.
 
 ## Spinlocks
 

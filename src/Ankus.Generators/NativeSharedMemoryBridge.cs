@@ -54,7 +54,9 @@ internal static class NativeSharedMemoryBridge
             /* Admissions held on the backend thread inside a native callback scope.
              * Only that thread reads or writes this count. */
             uint32 backend_readers;
-            uint32 reserved;
+            /* Whether this process is a backend, which keeps the segment mapped until it exits. The postmaster
+             * replaces the segment when it reinitializes shared memory after a crash. Only this process writes it. */
+            uint32 backend;
         } AnkusSharedAccess;
 
         StaticAssertDecl(sizeof(AnkusSharedAccess) == 24, "Ankus atomic access requires native 64-bit atomics");
@@ -62,6 +64,10 @@ internal static class NativeSharedMemoryBridge
         StaticAssertDecl(offsetof(AnkusSharedAccess, readers.value) == 8, "Ankus atomic reader layout changed");
         StaticAssertDecl(offsetof(AnkusSharedAccess, process_id.value) == 12, "Ankus atomic process layout changed");
         StaticAssertDecl(offsetof(AnkusSharedAccess, backend_readers) == 16, "Ankus backend reader layout changed");
+        StaticAssertDecl(offsetof(AnkusSharedAccess, backend) == 20, "Ankus backend process layout changed");
+
+        /* Every process that attaches shared memory except the postmaster: its children and a standalone backend. */
+        #define ANKUS_SHARED_BACKEND() ((uint32) (IsUnderPostmaster || !IsPostmasterEnvironment))
 
         typedef struct AnkusSharedStorage
         {
@@ -177,6 +183,7 @@ internal static class NativeSharedMemoryBridge
                         entry->access.backend_readers = 0;
                     }
 
+                    entry->access.backend = ANKUS_SHARED_BACKEND();
                     pg_atomic_write_u32(&entry->access.process_id, (uint32) MyProcPid);
                 }
             }
@@ -299,6 +306,7 @@ internal static class NativeSharedMemoryBridge
                 if (entry->kind != 0)
                 {
                     pg_atomic_write_u64(&entry->access.address, (uint64) (uintptr_t) ankus_shared_data(header));
+                    entry->access.backend = ANKUS_SHARED_BACKEND();
                     pg_atomic_write_u32(&entry->access.process_id, (uint32) MyProcPid);
                     pg_memory_barrier();
                     pg_atomic_write_u32(&entry->access.readers, 0);

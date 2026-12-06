@@ -63,13 +63,10 @@ internal static class PgTypeEmitter
         source.AppendLine("    private static int " + callback + "(global::Ankus.CompilerServices.NativeValue* arguments, global::Ankus.CompilerServices.NativeValue* result,");
         source.AppendLine("        global::Ankus.CompilerServices.NativeCallError* error, nint execute, nint memory, nint functionCall)");
         source.AppendLine("    {");
-        source.AppendLine("        nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute);");
-        source.AppendLine("        nint previousMemory = 0;");
-        source.AppendLine("        bool memoryEntered = false;");
+        source.AppendLine("        global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;");
         source.AppendLine("        try");
         source.AppendLine("        {");
-        source.AppendLine("            previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);");
-        source.AppendLine("            memoryEntered = true;");
+        source.AppendLine("            callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(execute, memory);");
         if (operation == "Input" && type.NullInputErrorMessage is { } nullMessage)
         {
             source.AppendLine("            if (arguments[0].IsNull != 0) throw new global::Ankus.PgException(\"22004\", " +
@@ -86,12 +83,7 @@ internal static class PgTypeEmitter
         source.AppendLine("        }");
         source.AppendLine("        finally");
         source.AppendLine("        {");
-        source.AppendLine("            if (memoryEntered)");
-        source.AppendLine("            {");
-        source.AppendLine("                global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);");
-        source.AppendLine("            }");
-        source.AppendLine();
-        source.AppendLine("            global::Ankus.CompilerServices.NativeBackend.Exit(previous);");
+        source.AppendLine("            callbackScope.Exit();");
         source.AppendLine("        }");
         source.AppendLine("    }");
         source.AppendLine();

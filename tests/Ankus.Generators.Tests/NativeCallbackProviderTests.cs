@@ -51,20 +51,28 @@ public sealed partial class PgFunctionGeneratorTests
         string native = ManifestValue(consumer, "Ankus.NativeSource");
         Assert.Contains("ankus_dispatch_native_callback(", native);
         Assert.Contains("MemoryContext recovery = ankus_error_recovery_context(caller);", native);
-        Assert.Contains("AnkusError error_buffer;\n    AnkusError *error = &error_buffer;\n    ankus_error_clear(error);", native);
+        // The managed callback writes the whole error when it fails and a failed recovery frame replaces it, so the
+        // dispatcher doesn't clear it, and the recovery frame releases only diagnostics a failing status reported.
+        Assert.Contains("AnkusError error_buffer;\n    AnkusError *error = &error_buffer;\n    AnkusNativeCallbackContext context", native);
+        Assert.Contains("if (status != 0)\n            ankus_release_error(error);\n\n        *error = frame->failure;", native);
         int dispatch = native.IndexOf("ankus_dispatch_native_callback(AnkusManagedNativeCallback callback", StringComparison.Ordinal);
         Assert.DoesNotContain("sizeof(AnkusError)", native[dispatch..native.IndexOf("PG_END_TRY();", dispatch, StringComparison.Ordinal)]);
         Assert.Contains("caller_identity != 0 && ankus_memory_context_by_id(caller_identity) == NULL", native);
         Assert.Contains("ankus_fork_host_enter();", native);
 
         // Nested dispatch, such as a hook saved as its own previous hook, checks PostgreSQL's stack depth before
-        // entering managed code, and every exit path restores the nesting count.
+        // entering managed code, and every exit path restores the nesting count. A callback that succeeds sets no
+        // jump buffer; a failure is raised under a guard whose cleanup runs in the same order.
         AssertOrdered(native[dispatch..],
         [
-            "if (ankus_native_callback_depth > 0)", "check_stack_depth();", "if (callback == NULL)",
-            "ankus_native_callback_depth++;", "PG_TRY();", "ankus_fork_host_enter();", "ANKUS_MANAGED_INVOKE(",
-            "PG_FINALLY();", "ankus_native_callback_depth--;", "PG_END_TRY();",
+            "if (ankus_native_callback_depth > 0)", "check_stack_depth();", "if (callback == NULL)", "ANKUS_SIGNAL_ROUTING_READY();",
+            "ankus_native_callback_depth++;", "ankus_fork_host_enter();", "ANKUS_MANAGED_INVOKE(", "if (likely(status == 0))",
+            "ankus_native_callback_depth--;", "ANKUS_FINALLY_RESTORE(", "ankus_fork_host_exit();", "return;",
+            "PG_TRY();", "ankus_raise_error(error);", "PG_FINALLY();", "ankus_native_callback_depth--;", "ANKUS_FINALLY_RESTORE(",
+            "ankus_release_error(error);", "ankus_fork_host_exit();", "PG_END_TRY();",
         ]);
+        Assert.DoesNotContain("PG_TRY", native[dispatch..native.IndexOf("if (likely(status == 0))", dispatch, StringComparison.Ordinal)]);
+        Assert.DoesNotContain("ankus_error_clear", native[dispatch..native.IndexOf("PG_END_TRY();", dispatch, StringComparison.Ordinal)]);
         Assert.Contains("RhEnableForkSupport();", native);
         Assert.DoesNotContain(registration, native);
         Assert.DoesNotContain("ankus_ensure_module_loaded", native);

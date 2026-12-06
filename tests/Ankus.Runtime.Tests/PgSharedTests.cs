@@ -188,6 +188,40 @@ public sealed unsafe partial class PgSharedTests
     }
 
     /// <summary>
+    /// A backend gets the published address without an admission, and it stays usable outside a read; the postmaster,
+    /// another process, an unpublished address and a retired one are refused.
+    /// </summary>
+    [TestMethod]
+    public void SharedViewsGiveBackendsTheirLastingAddress()
+    {
+        using var fixture = new SharedFixture();
+        PgShared<Aggregate> storage = fixture.Start(new Aggregate(73, 11));
+        Assert.AreEqual("The postmaster replaces shared memory after a crash, so a shared value's lasting address is available only in a backend.",
+            Assert.ThrowsExactly<InvalidOperationException>(() => storage.DangerousGetPointer()).Message);
+        fixture.Access->_backend = 1;
+        Aggregate* value = storage.DangerousGetPointer();
+        Assert.AreEqual(fixture.Value, (nint)value);
+        Assert.AreEqual(0, fixture.Access->_readers);
+        Assert.AreEqual(0, fixture.Access->_backendReaders);
+        Assert.AreEqual(74L, value->_count.Increment());
+        value->_count.WriteRelease(90);
+        Assert.AreEqual(90L, storage.Read(static (in shared) => shared._count.ReadAcquire()));
+        Assert.AreEqual(91L, value->_count.Add(1));
+        Assert.AreEqual(11, value->Tag);
+        fixture.Access->_processId = Environment.ProcessId + 1;
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.DangerousGetPointer());
+        fixture.Access->_processId = Environment.ProcessId;
+        Interlocked.Or(ref fixture.Access->_readers, int.MinValue);
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.DangerousGetPointer());
+        Volatile.Write(ref fixture.Access->_readers, 0);
+        fixture.Access->_address = 0;
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.DangerousGetPointer());
+        fixture.Access->_address = fixture.Value + 4;
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.DangerousGetPointer());
+        Assert.ThrowsExactly<InvalidOperationException>(() => new PgShared<Aggregate>("unregistered").DangerousGetPointer());
+    }
+
+    /// <summary>
     /// Backend callback admissions are counted separately so process exit can retire an address a FATAL report abandons.
     /// </summary>
     [TestMethod]

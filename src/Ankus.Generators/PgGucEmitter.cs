@@ -184,15 +184,10 @@ internal static class PgGucEmitter
                 private static int {{callback}}(int phase, global::Ankus.CompilerServices.NativeValue* arguments, global::Ankus.CompilerServices.NativeValue* results,
                     int source, global::Ankus.CompilerServices.NativeCallError* error, nint read, nint execute, nint log, nint memory)
                 {
-                    nint previousBackend = global::Ankus.CompilerServices.NativeBackend.Enter(execute);
-                    nint previousRead = global::Ankus.CompilerServices.NativeGuc.Enter(read);
-                    nint previousLog = global::Ankus.CompilerServices.NativeLog.Enter(log);
-                    nint previousMemory = 0;
-                    bool memoryEntered = false;
+                    global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;
                     try
                     {
-                        previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);
-                        memoryEntered = true;
+                        callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(execute, read, log, memory);
                         {{declaration.ManagedType}} value = {{ReadValue(declaration, "arguments[0]")}};
                         switch (phase)
                         {
@@ -251,14 +246,7 @@ internal static class PgGucEmitter
                     }
                     finally
                     {
-                        if (memoryEntered)
-                        {
-                            global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);
-                        }
-
-                        global::Ankus.CompilerServices.NativeLog.Exit(previousLog);
-                        global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);
-                        global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);
+                        callbackScope.Exit();
                     }
                 }
 
@@ -276,15 +264,10 @@ internal static class PgGucEmitter
                     global::Ankus.CompilerServices.NativeValue* results, int source, global::Ankus.CompilerServices.NativeCallError* error,
                     nint read, nint execute, nint log, nint memory)
                 {
-                    nint previousBackend = global::Ankus.CompilerServices.NativeBackend.Enter(execute);
-                    nint previousRead = global::Ankus.CompilerServices.NativeGuc.Enter(read);
-                    nint previousLog = global::Ankus.CompilerServices.NativeLog.Enter(log);
-                    nint previousMemory = 0;
-                    bool memoryEntered = false;
+                    global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;
                     try
                     {
-                        previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);
-                        memoryEntered = true;
+                        callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(execute, read, log, memory);
                         return global::Ankus.CompilerServices.NativeGuc.DispatchRuntimeHook(phase, arguments, results, source, error);
                     }
                     catch (global::System.Exception exception)
@@ -294,14 +277,7 @@ internal static class PgGucEmitter
                     }
                     finally
                     {
-                        if (memoryEntered)
-                        {
-                            global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);
-                        }
-
-                        global::Ankus.CompilerServices.NativeLog.Exit(previousLog);
-                        global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);
-                        global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);
+                        callbackScope.Exit();
                     }
                 }
 

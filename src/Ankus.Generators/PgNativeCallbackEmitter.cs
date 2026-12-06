@@ -69,16 +69,11 @@ internal static class PgNativeCallbackEmitter
                     return 1;
                 }
 
-                nint previousBackend = global::Ankus.CompilerServices.NativeBackend.Enter(context->Execute);
-                nint previousRead = global::Ankus.CompilerServices.NativeGuc.Enter(context->Read);
-                nint previousLog = global::Ankus.CompilerServices.NativeLog.Enter(context->Log);
-                nint previousMemory = 0;
-                bool memoryEntered = false;
+                global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;
                 try
                 {
-                    previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(context->Memory);
-                    memoryEntered = true;
-                    global::Ankus.CompilerServices.NativeRawCallback.ValidateBinding<{{managedType}}>(ref s_accepted);
+                    callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(context->Execute, context->Read, context->Log, context->Memory);
+                    global::Ankus.CompilerServices.NativeRawCallback.ValidateBinding<{{managedType}}>(in callbackScope, ref s_accepted);
                     global::Ankus.CompilerServices.NativeRawCallback.ValidateFrame(arguments, count, {{declaration.Arguments.Count.ToString(CultureInfo.InvariantCulture)}},
                         result, resultSize, {{declaration.Result?.Size ?? "-1"}});
             """);
@@ -123,14 +118,7 @@ internal static class PgNativeCallbackEmitter
                 }
                 finally
                 {
-                    if (memoryEntered)
-                    {
-                        global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);
-                    }
-
-                    global::Ankus.CompilerServices.NativeLog.Exit(previousLog);
-                    global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);
-                    global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);
+                    callbackScope.Exit();
                 }
             }
             }

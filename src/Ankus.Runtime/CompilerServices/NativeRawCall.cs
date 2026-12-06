@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Ankus.CompilerServices;
 
@@ -326,7 +328,16 @@ public static unsafe class NativeRawCall
     /// </summary>
     /// <param name="accepted">The binding's cache of the provider that accepted its contract, or zero.</param>
     /// <returns>Whether the binding's checks can be skipped; false when they must run in full.</returns>
-    internal static bool Admits(nint accepted) => AdmittedApi(accepted) != null;
+    internal static bool Admits(nint accepted) => AdmittedApi(NativeThread.Current, accepted) != null;
+
+    /// <summary>
+    /// Determines whether a binding's cache lets it skip its checks, as <see cref="Admits(nint)"/> does, from thread
+    /// state the caller already holds.
+    /// </summary>
+    /// <param name="thread">This thread's state, or null when it has entered no callback.</param>
+    /// <param name="accepted">The binding's cache of the provider that accepted its contract, or zero.</param>
+    /// <returns>Whether the binding's checks can be skipped; false when they must run in full.</returns>
+    internal static bool Admits(NativeThread? thread, nint accepted) => AdmittedApi(thread, accepted) != null;
 
     /// <summary>
     /// Gets the active callback's capability when a binding's cache names its provider and nothing would refuse a raw
@@ -334,16 +345,37 @@ public static unsafe class NativeRawCall
     /// </summary>
     /// <param name="accepted">The binding's cache of the provider that accepted its contract, or zero.</param>
     /// <returns>The capability, or null when the call must run the full checks.</returns>
-    private static NativeMemoryApi* AdmittedApi(nint accepted)
+    private static NativeMemoryApi* AdmittedApi(nint accepted) => AdmittedApi(NativeThread.Current, accepted);
+
+    /// <summary>
+    /// Gets the active callback's capability as <see cref="AdmittedApi(nint)"/> does, from thread state the caller holds.
+    /// </summary>
+    /// <param name="thread">This thread's state, or null when it has entered no callback.</param>
+    /// <param name="accepted">The binding's cache of the provider that accepted its contract, or zero.</param>
+    /// <returns>The capability, or null when the call must run the full checks.</returns>
+    /// <remarks>
+    /// The guard checks are those of <see cref="NativeMemoryContext.Admits"/>, written out with the thread's own so one
+    /// call makes them all: as four calls they cost a raw call about 150 instructions.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static NativeMemoryApi* AdmittedApi(NativeThread? thread, nint accepted)
     {
-        NativeThread? thread = NativeThread.Current;
         if (thread is null)
         {
             return null;
         }
 
         var api = (NativeMemoryApi*)thread._api;
-        return api != null && api->_provider == accepted && thread.AdmitsBackendCalls && NativeMemoryContext.Admits(api) ? api : null;
+        if (api == null || api->_provider != accepted || thread._spinLease is not null || thread._sharedBorrows != 0 ||
+            (thread._invocation is { Failure: not null } invocation && invocation.Depth == thread._depth))
+        {
+            return null;
+        }
+
+        int* failedFrames = api->_failedFrames;
+        byte* errorCleanup = api->_errorCleanup;
+        return failedFrames != null && errorCleanup != null && Volatile.Read(ref *failedFrames) == 0 && Volatile.Read(ref *errorCleanup) == 0
+            ? api : null;
     }
 
     /// <summary>
@@ -377,6 +409,11 @@ public static unsafe class NativeRawCall
     /// <param name="arguments">The borrowed native argument representations.</param>
     /// <param name="result">The native result destination, or zero for a void call.</param>
     /// <param name="resultSize">The exact result representation size, or zero for a void call.</param>
+    /// <remarks>
+    /// <see cref="NativeMemoryContext.InvokeCall"/> records a PostgreSQL failure for the enclosing guarded scope, which
+    /// leaves this method without a handler, so it inlines into each binding.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Execute(NativeMemoryApi* api, nint body, ReadOnlySpan<NativeCallArgument> arguments, nint result, nuint resultSize)
     {
         fixed (NativeCallArgument* values = arguments)
@@ -388,17 +425,7 @@ public static unsafe class NativeRawCall
                 _result = result,
                 _resultSize = resultSize,
             };
-            nint status;
-            try
-            {
-                status = NativeMemoryContext.InvokeCall(api, body, &frame);
-            }
-            catch (Exception exception) when (exception is PgException or PgQueryCanceledException)
-            {
-                NativeSubtransaction.RecordFailure(exception);
-                throw;
-            }
-
+            nint status = NativeMemoryContext.InvokeCall(api, body, &frame);
             if (status != 0)
             {
                 throw Rejected(status);

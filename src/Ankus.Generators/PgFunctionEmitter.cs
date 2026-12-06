@@ -78,13 +78,10 @@ internal static class PgFunctionEmitter
         source.AppendLine("        global::Ankus.CompilerServices.NativeValue* arguments, global::Ankus.CompilerServices.NativeValue* result,");
         source.AppendLine("        global::Ankus.CompilerServices.NativeCallError* error, nint execute, nint memory, nint functionCall)");
         source.AppendLine("    {");
-        source.AppendLine("        nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute);");
-        source.AppendLine("        nint previousMemory = 0;");
-        source.AppendLine("        bool memoryEntered = false;");
+        source.AppendLine("        global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;");
         source.AppendLine("        try");
         source.AppendLine("        {");
-        source.AppendLine("            previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);");
-        source.AppendLine("            memoryEntered = true;");
+        source.AppendLine("            callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(execute, memory);");
         if (hasRelationArguments || result.HasRelations)
         {
             source.AppendLine("            using var relationScope = new global::Ankus.CompilerServices.NativeRelationScope();");
@@ -127,11 +124,7 @@ internal static class PgFunctionEmitter
         source.AppendLine("        }");
         source.AppendLine("        finally");
         source.AppendLine("        {");
-        source.AppendLine("            if (memoryEntered)");
-        source.AppendLine("            {");
-        source.AppendLine("                global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);");
-        source.AppendLine("            }");
-        source.AppendLine("            global::Ankus.CompilerServices.NativeBackend.Exit(previous);");
+        source.AppendLine("            callbackScope.Exit();");
         source.AppendLine("        }");
         source.AppendLine("    }");
         source.AppendLine();

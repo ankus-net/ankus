@@ -223,6 +223,13 @@ internal static partial class NativeBindingRecordCSharp
                 Line("    [global::Ankus.CompilerServices.NativeUnsafeAccess]");
             }
 
+            if (frame.AllocationSize != 0 && !heap)
+            {
+                // Every byte the body reads is written first, and it copies its whole result, so zeroing the frame on
+                // each call is wasted work.
+                Line("    [global::System.Runtime.CompilerServices.SkipLocalsInit]");
+            }
+
             string signature = string.Join(", ", parameters.Skip(indirect ? 1 : 0).Select(static parameter => parameter.Value.Code + " @" + parameter.Name));
             // A call with a stack frame validates its binding in the call that runs it, which looks the body up only once
             // the binding is accepted. An indirect call first rejects a null target, and a heap frame is allocated only

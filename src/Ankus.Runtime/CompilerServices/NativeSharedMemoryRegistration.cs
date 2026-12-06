@@ -84,6 +84,45 @@ internal sealed unsafe class NativeSharedMemoryRegistration(string name, string 
     }
 
     /// <summary>
+    /// Gets the published shared address for the rest of this backend's life, without an admission.
+    /// </summary>
+    /// <returns>The value's address in this process.</returns>
+    /// <remarks>
+    /// A backend keeps PostgreSQL's shared memory mapped at one address until it exits, so the address needs no lease
+    /// there. The postmaster replaces the segment when it reinitializes shared memory after a crash, so it is refused.
+    /// </remarks>
+    internal nint BackendAddress()
+    {
+        nint location = Volatile.Read(ref _access);
+        if (location == 0)
+        {
+            throw new InvalidOperationException("Register the PostgreSQL shared descriptor during shared preload before accessing it.");
+        }
+
+        var access = (NativeSharedMemoryAccess*)location;
+        if (Volatile.Read(ref access->_processId) != Environment.ProcessId)
+        {
+            throw new InvalidOperationException("PostgreSQL shared storage has not attached in this process.");
+        }
+
+        if (Volatile.Read(ref access->_backend) == 0)
+        {
+            throw new InvalidOperationException(
+                "The postmaster replaces shared memory after a crash, so a shared value's lasting address is available only in a backend.");
+        }
+
+        if (Volatile.Read(ref access->_readers) < 0)
+        {
+            throw new InvalidOperationException("PostgreSQL shared storage is not initialized or is being retired.");
+        }
+
+        nint value = (nint)Volatile.Read(ref access->_address);
+        int alignment = kind == NativeSharedMemoryKind.Shared ? sizeof(long) : Math.Min(size, sizeof(long));
+        return value != 0 && (nuint)value % (nuint)alignment == 0 ? value
+            : throw new InvalidOperationException("PostgreSQL shared storage has an invalid value address.");
+    }
+
+    /// <summary>
     /// Borrows a published shared address without invoking PostgreSQL or requiring a backend thread.
     /// </summary>
     /// <returns>A bounded operation lease that prevents shared-memory retirement until disposal.</returns>

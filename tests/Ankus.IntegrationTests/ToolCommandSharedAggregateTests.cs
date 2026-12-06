@@ -65,6 +65,15 @@ public sealed partial class ToolCommandTests
         Assert.Contains("eight-byte alignment", packed.MessageText);
         Assert.AreEqual(107L, await PackageGucScalarAsync(first, "SELECT shared_count()"));
 
+        // A backend keeps one address for its life and uses it on any thread without a lease. The postmaster, which
+        // replaces the segment after a crash, is refused one.
+        Assert.AreEqual("107|True|211", await PackageGucScalarAsync(first, "SELECT shared_lasting(211)"));
+        Assert.AreEqual("211|True|213", await PackageGucScalarAsync(first, "SELECT shared_lasting(213)"));
+        Assert.AreEqual(213L, await PackageGucScalarAsync(second, "SELECT shared_acquire()"));
+        await ExecutePackageGucAsync(second, "SELECT shared_release(107)");
+        Assert.AreEqual(107L, await PackageGucScalarAsync(first, "SELECT shared_count()"));
+        Assert.AreEqual(1, await PackageGucScalarAsync(first, "SELECT shared_refusal()"));
+
         // FATAL exits from inside the read's PostgreSQL call, so the backend's own admission is never released.
         await using (NpgsqlConnection sleeper = await cluster.OpenConnectionAsync(token))
         {
@@ -107,6 +116,8 @@ public sealed partial class ToolCommandTests
         Assert.AreEqual("True|1", await PackageGucScalarAsync(recovered, "SELECT shared_worker_snapshot()"));
         await ExecutePackageGucAsync(recovered, "SELECT shared_work(10, false)");
         Assert.AreEqual(113L, await PackageGucScalarAsync(recovered, "SELECT shared_count()"));
+        Assert.AreEqual("113|True|113", await PackageGucScalarAsync(recovered, "SELECT shared_lasting(113)"));
+        Assert.AreEqual(1, await PackageGucScalarAsync(recovered, "SELECT shared_refusal()"));
         Assert.AreEqual(42, await PackageGucScalarAsync(recovered, "SELECT 42"));
         await ExecutePackageGucAsync(recovered, "SELECT shared_stop_worker()");
     }
@@ -132,6 +143,7 @@ public sealed partial class ToolCommandTests
             public readonly PgAtomicValue<long> Pulse;
             public readonly PgAtomicValue<int> WorkerEpoch;
             public readonly PgAtomicValue<bool> Stop;
+            public readonly PgAtomicValue<int> Refusal;
             public int Epoch { get; } = epoch;
             public Guid Identity { get; } = new("12345678-1234-5678-90ab-123456789abc");
             public Int128 Bound { get; } = Int128.MinValue + 73;
@@ -158,6 +170,7 @@ public sealed partial class ToolCommandTests
             private static readonly PgShared<long> Order = new("ankus_shared_probe.order");
             private static readonly PgShared<Packed> Unaligned = new("ankus_shared_probe.packed");
             private static int s_initializations;
+            private static nint s_lasting;
             private static Timer? s_worker;
 
             [PgGucBool("ankus_shared_probe.fail_startup", false, "Fail initialization")]
@@ -183,6 +196,20 @@ public sealed partial class ToolCommandTests
                 PgSharedMemory.Initialize(Order, () =>
                 {
                     StartWorker();
+                    int refusal = 3;
+                    try
+                    {
+                        unsafe
+                        {
+                            State.DangerousGetPointer();
+                        }
+                    }
+                    catch (InvalidOperationException exception)
+                    {
+                        refusal = exception.Message.Contains("only in a backend", StringComparison.Ordinal) ? 1 : 2;
+                    }
+
+                    State.Read((in SharedState value) => value.Refusal.Exchange(refusal));
                     return Task.Run(() => State.Read(static (in SharedState value) => value.Count.Value + 1)).GetAwaiter().GetResult();
                 });
                 PgSharedMemory.Initialize(Unaligned);
@@ -202,6 +229,28 @@ public sealed partial class ToolCommandTests
 
             [PgFunction]
             public static long SharedCompare(long replacement, long comparand) => State.Read((in SharedState value) => value.Count.CompareExchange(replacement, comparand));
+
+            [PgFunction]
+            public static unsafe string SharedLasting(long value)
+            {
+                nint address = (nint)State.DangerousGetPointer();
+                if (s_lasting == 0)
+                {
+                    s_lasting = address;
+                }
+
+                long previous = Task.Run(() => ((SharedState*)address)->Count.Exchange(value)).GetAwaiter().GetResult();
+                return string.Create(CultureInfo.InvariantCulture, $"{previous}|{address == s_lasting}|{((SharedState*)address)->Count.ReadAcquire()}");
+            }
+
+            [PgFunction]
+            public static unsafe long SharedAcquire() => State.DangerousGetPointer()->Count.ReadAcquire();
+
+            [PgFunction]
+            public static unsafe void SharedRelease(long value) => State.DangerousGetPointer()->Count.WriteRelease(value);
+
+            [PgFunction]
+            public static int SharedRefusal() => State.Read(static (in SharedState value) => value.Refusal.Value);
 
             [PgFunction]
             public static string SharedWorkerSnapshot() => State.Read(static (in SharedState value) => string.Create(CultureInfo.InvariantCulture, $"{value.Pulse.Value > 0}|{value.WorkerEpoch.Value}"));

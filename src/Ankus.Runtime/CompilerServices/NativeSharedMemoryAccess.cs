@@ -34,6 +34,12 @@ internal struct NativeSharedMemoryAccess
     /// exits without resuming it, so retirement during process exit cannot wait for these admissions.
     /// </remarks>
     internal int _backendReaders;
+
+    /// <summary>
+    /// Holds one when this process is a backend, which keeps shared memory mapped until it exits, and zero in the
+    /// postmaster, which replaces it after a crash.
+    /// </summary>
+    internal int _backend;
 }
 
 /// <summary>

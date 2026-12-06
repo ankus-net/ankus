@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -58,6 +59,23 @@ public static unsafe class NativeRawCallback
     public static void ValidateBinding<T>(ref nint accepted) where T : unmanaged, IPgNativeType
     {
         if (!NativeRawCall.Admits(accepted))
+        {
+            ValidateBinding<T>();
+            accepted = NativeMemoryContext.Provider;
+        }
+    }
+
+    /// <summary>
+    /// Validates the callback type's binding as <see cref="ValidateBinding{T}(ref nint)"/> does, reading the backend
+    /// state through the scope the dispatcher just entered.
+    /// </summary>
+    /// <typeparam name="T">The generated function-pointer representation.</typeparam>
+    /// <param name="scope">The dispatcher's entered callback scope.</param>
+    /// <param name="accepted">The dispatcher's cache of the provider that accepted its binding, or zero.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void ValidateBinding<T>(in NativeCallbackScope scope, ref nint accepted) where T : unmanaged, IPgNativeType
+    {
+        if (!NativeRawCall.Admits(scope.Thread, accepted))
         {
             ValidateBinding<T>();
             accepted = NativeMemoryContext.Provider;
@@ -124,18 +142,23 @@ public static unsafe class NativeRawCallback
     /// <param name="result">The native result destination.</param>
     /// <param name="resultSize">The exact destination size.</param>
     /// <param name="expectedResultSize">The native result size, or minus one for void.</param>
+    /// <remarks>
+    /// The checks are inlined into each generated callback, where the expected sizes are constants, and only a failure
+    /// calls out to throw.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void ValidateFrame(NativeCallArgument* arguments, nuint count, int expectedCount,
         nint result, nuint resultSize, int expectedResultSize)
     {
         if (expectedCount < 0 || count != (nuint)expectedCount || count != 0 && arguments is null)
         {
-            throw new InvalidOperationException("The native callback has an invalid argument frame.");
+            ThrowInvalid("The native callback has an invalid argument frame.");
         }
 
         if (expectedResultSize < -1 || (expectedResultSize == -1 ? result != 0 || resultSize != 0
             : result == 0 || resultSize != (nuint)expectedResultSize))
         {
-            throw new InvalidOperationException("The native callback has invalid result storage.");
+            ThrowInvalid("The native callback has invalid result storage.");
         }
     }
 
@@ -213,15 +236,20 @@ public static unsafe class NativeRawCallback
     public static void WriteNative<T>(nint result, nuint resultSize, T value) where T : unmanaged, IPgNativeType
         => Write(result, resultSize, value, NativeSize<T>());
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static T Read<T>(NativeCallArgument argument, int size) where T : unmanaged
     {
         if (argument.Address == 0 || argument.Size != (nuint)size)
         {
-            throw new InvalidOperationException("The native callback has invalid argument storage.");
+            ThrowInvalid("The native callback has invalid argument storage.");
         }
 
         return size == 0 ? default : Unsafe.ReadUnaligned<T>((void*)argument.Address);
     }
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowInvalid(string message) => throw new InvalidOperationException(message);
 
     private static void Write<T>(nint result, nuint resultSize, T value, int size) where T : unmanaged
     {

@@ -73,18 +73,18 @@ public sealed partial class PgFunctionGeneratorTests
         MethodDeclarationSyntax callback = Assert.IsInstanceOfType<MethodDeclarationSyntax>(TriggerCallback(compilation)
             .DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
         BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
-        Assert.AreEqual("nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute);", body.Statements[0].ToString());
-        TryStatementSyntax guarded = AssertMemoryCallbackScope(callback, "global::Ankus.CompilerServices.NativeBackend.Exit(previous);");
+        Assert.HasCount(2, body.Statements);
+        TryStatementSyntax guarded = AssertMemoryCallbackScope(callback, "execute, memory");
         CatchClauseSyntax error = Assert.ContainsSingle(guarded.Catches);
         Assert.AreEqual("global::System.Exception", error.Declaration!.Type.ToString());
         Assert.AreSequenceEqual(["global::Ankus.CompilerServices.NativeError.Write(exception, error);", "return 1;"],
             error.Block.Statements.Select(static statement => statement.ToString()));
-        Assert.Contains("new global::System.ReadOnlySpan<global::Ankus.CompilerServices.NativeValue>(arguments, 16)", guarded.Block.Statements[2].ToString());
-        Assert.AreEqual("global::Ankus.PgHeapTuple? value = global::Functions.@return(context);", guarded.Block.Statements[3].ToString());
-        IfStatementSyntax after = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[4]);
-        IfStatementSyntax statement = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[5]);
-        IfStatementSyntax skipped = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[6]);
-        IfStatementSyntax deleted = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[7]);
+        Assert.Contains("new global::System.ReadOnlySpan<global::Ankus.CompilerServices.NativeValue>(arguments, 16)", guarded.Block.Statements[1].ToString());
+        Assert.AreEqual("global::Ankus.PgHeapTuple? value = global::Functions.@return(context);", guarded.Block.Statements[2].ToString());
+        IfStatementSyntax after = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[3]);
+        IfStatementSyntax statement = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[4]);
+        IfStatementSyntax skipped = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[5]);
+        IfStatementSyntax deleted = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[6]);
         Assert.AreEqual("context.Timing == global::Ankus.PgTriggerTiming.After", after.Condition.ToString());
         Assert.AreEqual("context.Level == global::Ankus.PgTriggerLevel.Statement", statement.Condition.ToString());
         Assert.AreEqual("value is null", skipped.Condition.ToString());
@@ -103,13 +103,13 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.AreSequenceEqual(["result->IsNull = 1;", "return 0;"], statementBody.Statements.Skip(1).Select(static item => item.ToString()));
         Assert.AreSequenceEqual(["result->IsNull = 0;", "return 0;"],
             Assert.IsInstanceOfType<BlockSyntax>(deleted.Statement).Statements.Select(static item => item.ToString()));
-        IfStatementSyntax unchanged = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[8]);
+        IfStatementSyntax unchanged = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[7]);
         Assert.AreEqual("global::Ankus.CompilerServices.NativeValue.IsUnchangedTriggerRow(context, value)", unchanged.Condition.ToString());
         Assert.AreSequenceEqual(["result->IsNull = 0;", "return 0;"],
             Assert.IsInstanceOfType<BlockSyntax>(unchanged.Statement).Statements.Select(static item => item.ToString()));
         Assert.AreSequenceEqual(["*result = global::Ankus.CompilerServices.NativeValue.FromTriggerRow(context, value, " +
             "new global::System.ReadOnlySpan<global::Ankus.CompilerServices.NativeValue>(arguments, 16));", "return 0;"],
-            guarded.Block.Statements.Skip(9).Select(static item => item.ToString()));
+            guarded.Block.Statements.Skip(8).Select(static item => item.ToString()));
     }
 
     /// <summary>
