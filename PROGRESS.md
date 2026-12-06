@@ -753,6 +753,21 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   reinitialization. With both changes the full suite passed on Linux x64
   against the PGDG 18.7 package: 15,518 tests, with 60 skipped for other
   platforms.
+- Before 0.2.39, main at `d49564d0` passed PostgreSQL versions (47596754535),
+  Linux ARM64 (47596757490), platform versions for macOS ARM64 and Windows x64
+  on 13 through 19 (47596760143) and .NET versions (47596762485). A consumer
+  check in a fresh `ankus new` solution with shared preload added an
+  executor-run hook that counts its calls and chains to `standard_ExecutorRun`,
+  a test that times a PL/pgSQL loop of 1,000 row reads, and a function that
+  keeps a shared aggregate's address, writes through it on a managed thread and
+  reads it back with acquire ordering from a second session, against the PGDG
+  18.7 package on Linux x64. On 0.2.38 from nuget.org the eight tests without
+  the address function passed, and the function failed to build, since 0.2.38
+  has no `DangerousGetPointer`, `ReadAcquire` or `WriteRelease`. On a local
+  0.2.39 pack all nine passed, restoring runtime `10.0.15-ankus.4`. On an idle
+  host the median of each run's loop medians was 1.65 ms on 0.2.39 against
+  1.70 ms on 0.2.38, a gap inside the spread between runs, so callgrind's
+  counts above measure the change.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
