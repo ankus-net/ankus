@@ -176,6 +176,9 @@ have backend access.
 `[PgBackgroundWorker]` entry point. Worker transactions, signals and latches
 remain PostgreSQL operations. `PgLwLock<T>`, `PgAtomic<T>` and
 `PgSharedMemory.Initialize` provide shared state with explicit native ownership.
+`DangerousGetPointer()` gives the backend-lifetime address that `PgAtomic::get`
+returns, and `ReadAcquire()` and `WriteRelease(value)` load and store with
+`Ordering::Acquire` and `Ordering::Release`.
 See [background workers](/background-workers/) and [shared memory](/shared-memory/).
 
 GUC declarations use attributes on static partial properties:

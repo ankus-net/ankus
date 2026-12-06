@@ -57,12 +57,11 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.AreSequenceEqual(["arguments", "result", "error", "execute", "metadata", "metadataCount", "owner", "api", "memory"],
             callback.ParameterList.Parameters.Select(static parameter => parameter.Identifier.ValueText));
         BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
-        Assert.HasCount(4, body.Statements);
-        Assert.AreEqual("nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute);", body.Statements[0].ToString());
-        TryStatementSyntax outer = AssertMemoryCallbackScope(callback, "global::Ankus.CompilerServices.NativeBackend.Exit(previous);");
-        Assert.HasCount(4, outer.Block.Statements);
-        Assert.Contains("new global::System.ReadOnlySpan<global::Ankus.CompilerServices.NativeValue>(metadata, metadataCount), owner, api)", outer.Block.Statements[2].ToString());
-        TryStatementSyntax inner = Assert.IsInstanceOfType<TryStatementSyntax>(outer.Block.Statements[3]);
+        Assert.HasCount(2, body.Statements);
+        TryStatementSyntax outer = AssertMemoryCallbackScope(callback, "execute, memory");
+        Assert.HasCount(3, outer.Block.Statements);
+        Assert.Contains("new global::System.ReadOnlySpan<global::Ankus.CompilerServices.NativeValue>(metadata, metadataCount), owner, api)", outer.Block.Statements[1].ToString());
+        TryStatementSyntax inner = Assert.IsInstanceOfType<TryStatementSyntax>(outer.Block.Statements[2]);
         Assert.AreSequenceEqual([
             $"global::Ankus.PgAggregateState<global::Counter>? value = {callback.Identifier.ValueText}_invoke<global::Owned>(context, global::Ankus.CompilerServices.NativeAggregate.Read<global::Counter>(arguments[0]), (arguments[1].IsNull != 0 ? (int?)null : (int)arguments[1].Integral));",
             "*result = global::Ankus.CompilerServices.NativeAggregate.Write(value);",

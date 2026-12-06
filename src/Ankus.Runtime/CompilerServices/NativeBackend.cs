@@ -11,24 +11,10 @@ namespace Ankus.CompilerServices;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static unsafe partial class NativeBackend
 {
-    [ThreadStatic]
-    private static int s_callbackDepth;
-
-    [ThreadStatic]
-    private static int s_abortCleanupDepth;
-
-    [ThreadStatic]
-    private static SpiSession? s_session;
-
     /// <summary>
     /// Gets the stable guarded entry point for owned resource release from a later memory cleanup callback.
     /// </summary>
-    [field: ThreadStatic]
-    internal static nint CleanupBinding
-    {
-        get;
-        private set;
-    }
+    internal static nint CleanupBinding => NativeThread.Current?._execute ?? 0;
 
     /// <summary>
     /// Gets whether a SQL callback's backend binding is active on this thread.
@@ -38,7 +24,7 @@ public static unsafe partial class NativeBackend
     /// <summary>
     /// Gets whether the current thread is the backend thread inside a native callback scope, where PostgreSQL calls are permitted.
     /// </summary>
-    internal static bool InCallback => s_callbackDepth > 0;
+    internal static bool InCallback => NativeThread.Current is { _callbackDepth: > 0 };
 
     /// <summary>
     /// Enters a native callback scope, preserving the previous binding for recursive SPI calls.
@@ -54,12 +40,13 @@ public static unsafe partial class NativeBackend
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint Enter(nint execute, bool abortCleanup = false)
     {
-        nint previous = CleanupBinding;
-        CleanupBinding = execute;
-        s_callbackDepth++;
+        NativeThread thread = NativeThread.Get();
+        nint previous = thread._execute;
+        thread._execute = execute;
+        thread._callbackDepth++;
         if (abortCleanup)
         {
-            s_abortCleanupDepth++;
+            thread._abortCleanupDepth++;
         }
 
         return previous;
@@ -78,11 +65,12 @@ public static unsafe partial class NativeBackend
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Exit(nint previous, bool abortCleanup = false)
     {
-        CleanupBinding = previous;
-        s_callbackDepth--;
+        NativeThread thread = NativeThread.Get();
+        thread._execute = previous;
+        thread._callbackDepth--;
         if (abortCleanup)
         {
-            s_abortCleanupDepth--;
+            thread._abortCleanupDepth--;
         }
     }
 
@@ -96,13 +84,14 @@ public static unsafe partial class NativeBackend
     {
         ArgumentNullException.ThrowIfNull(action);
         CheckAccess();
-        var session = new SpiSession(CleanupBinding, s_callbackDepth);
-        SpiSession? previous = s_session;
+        NativeThread thread = NativeThread.Get();
+        var session = new SpiSession(thread._execute, thread._callbackDepth);
+        SpiSession? previous = thread._session;
         var request = new NativeSpiRequest { _operation = SpiOperation.OpenSession };
         NativeSpiResult result = default;
         Invoke(&request, &result);
         session.Identity = request._sessionId;
-        s_session = session;
+        thread._session = session;
         try
         {
             return action(session);
@@ -123,7 +112,7 @@ public static unsafe partial class NativeBackend
             finally
             {
                 session.Identity = 0;
-                s_session = previous;
+                thread._session = previous;
             }
         }
     }
@@ -135,7 +124,8 @@ public static unsafe partial class NativeBackend
     /// <param name="callbackDepth">The session's original dispatcher depth.</param>
     internal static void CheckSession(SpiSession session, int callbackDepth)
     {
-        if (s_session != session || s_callbackDepth != callbackDepth)
+        NativeThread? thread = NativeThread.Current;
+        if (thread is null || thread._session != session || thread._callbackDepth != callbackDepth)
         {
             throw new InvalidOperationException("SPI sessions require their owning callback and innermost active session scope.");
         }
@@ -252,7 +242,7 @@ public static unsafe partial class NativeBackend
     {
         NativeSubtransaction.CheckAccess();
         CheckDisposalAccess(owner);
-        if (s_abortCleanupDepth != 0)
+        if (NativeThread.Current is { _abortCleanupDepth: not 0 })
         {
             throw new InvalidOperationException("PostgreSQL queries are unavailable during aborted iterator cleanup.");
         }
@@ -264,7 +254,8 @@ public static unsafe partial class NativeBackend
     /// <param name="owner">The required native binding, or zero for any active binding.</param>
     internal static void CheckDisposalAccess(nint owner = 0)
     {
-        if (CleanupBinding == 0 || (owner != 0 && CleanupBinding != owner))
+        nint binding = CleanupBinding;
+        if (binding == 0 || (owner != 0 && binding != owner))
         {
             throw new InvalidOperationException("PostgreSQL APIs can only be used on the active PostgreSQL backend thread.");
         }
@@ -910,7 +901,8 @@ public static unsafe partial class NativeBackend
             NativeBorrowScope.CheckBackendAccess();
         }
 
-        if (s_abortCleanupDepth != 0 && !terminal)
+        NativeThread? thread = NativeThread.Current;
+        if (thread is { _abortCleanupDepth: not 0 } && !terminal)
         {
             bool relationRelease = request->_operation == SpiOperation.Relation && request->_scalarOperation == 0;
             if ((!relationRelease && request->_operation is not (SpiOperation.FreePlan or SpiOperation.CloseCursor)) || request->_sessionId != 0)
@@ -922,7 +914,7 @@ public static unsafe partial class NativeBackend
         }
 
         request->_recoverInput = NativeInputRecovery.IsActive ? (byte)1 : (byte)0;
-        var execute = (delegate* unmanaged[Cdecl]<NativeSpiRequest*, NativeSpiResult*, NativeCallError*, int>)CleanupBinding;
+        var execute = (delegate* unmanaged[Cdecl]<NativeSpiRequest*, NativeSpiResult*, NativeCallError*, int>)(thread?._execute ?? 0);
         NativeCallError error;
         NativeCallError* transport = &error;
         transport->Clear();

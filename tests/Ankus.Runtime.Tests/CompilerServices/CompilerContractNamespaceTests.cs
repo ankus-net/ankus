@@ -20,8 +20,8 @@ public sealed class CompilerContractNamespaceTests
             type.Name.StartsWith("Native", StringComparison.Ordinal)).OrderBy(static type => type.Name, StringComparer.Ordinal)];
         string[] expected =
         [
-            "NativeAggregate", "NativeBackend", "NativeCallArgument", "NativeCallError", "NativeCallbackContext", "NativeCustomScan",
-            "NativeCustomScanRequest", "NativeError", "NativeEventTrigger", "NativeFunctionPointerAttribute", "NativeGuc", "NativeGucText", "NativeLog",
+            "NativeAggregate", "NativeBackend", "NativeCallArgument", "NativeCallError", "NativeCallbackContext", "NativeCallbackScope",
+            "NativeCustomScan", "NativeCustomScanRequest", "NativeError", "NativeEventTrigger", "NativeFunctionPointerAttribute", "NativeGuc", "NativeGucText", "NativeLog",
             "NativeMemoryContext", "NativeRawCall", "NativeRawCallback", "NativeRelationScope", "NativeSet", "NativeUnsafeAccessAttribute",
             "NativeValue",
         ];

@@ -22,9 +22,11 @@ Type parameters:
 A primitive or enum type supported by [Interlocked](https://learn.microsoft.com/dotnet/api/system.threading.interlocked).
 
 Keep the descriptor in a static field and register it with [PgSharedMemory](/api/ankus.pgsharedmemory/) during
-shared preload. Operations use the strong ordering of .NET Interlocked and do not invoke
-PostgreSQL. Each operation protects its address against shared-memory retirement. Values
-survive transaction errors but are initialized again when PostgreSQL recreates shared memory.
+shared preload. [Value](/api/ankus.pgatomic-1/#member-5a4fe451882c1f3e), [Exchange(T)](/api/ankus.pgatomic-1/#member-794a72fa5040d2e2) and [CompareExchange(T, T)](/api/ankus.pgatomic-1/#member-5e2c54bb80e8be19) are full barriers, as
+.NET Interlocked operations are; [ReadAcquire()](/api/ankus.pgatomic-1/#member-7a9c7840720dcfd2) and [WriteRelease(T)](/api/ankus.pgatomic-1/#member-c677554d8260ceef) order one side, as
+[Volatile](https://learn.microsoft.com/dotnet/api/system.threading.volatile) reads and writes do. No operation invokes PostgreSQL, and each protects its address against
+shared-memory retirement. Values survive transaction errors but are initialized again when PostgreSQL recreates
+shared memory.
 
 Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -77,6 +79,32 @@ Returns: <code>T</code>
 
 The value before comparison, whether or not replacement occurred.
 
+<a id="member-44744464ceab47e7"></a>
+
+### DangerousGetPointer()
+
+Gets the scalar's shared-memory address for the rest of this backend's life.
+
+```csharp
+public T* DangerousGetPointer()
+```
+
+Returns: <code>T*</code>
+
+The aligned address of the scalar, for [Interlocked](https://learn.microsoft.com/dotnet/api/system.threading.interlocked) and [Volatile](https://learn.microsoft.com/dotnet/api/system.threading.volatile) operations.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The descriptor isn't registered, shared memory hasn't attached in this process or is being retired, or this is
+the postmaster.
+
+For code that PostgreSQL calls directly and often, such as an expression step or a hook's per-row work, where
+a lease for each access would cost more than the access, as pgrx's <code>PgAtomic::get</code> returns a reference
+that lasts as long as its static. A backend keeps PostgreSQL's shared memory mapped at one address until it
+exits, so the address can be kept in a static field and used on any of its threads without a lease. Retirement
+at exit doesn't wait for such use; work that must finish before then still takes a lease. The postmaster
+replaces shared memory when it reinitializes it after a crash, so there this throws.
+
 <a id="member-794a72fa5040d2e2"></a>
 
 ### Exchange(T)
@@ -96,6 +124,36 @@ The replacement value.
 Returns: <code>T</code>
 
 The value before replacement.
+
+<a id="member-7a9c7840720dcfd2"></a>
+
+### ReadAcquire()
+
+Gets the scalar atomically with acquire ordering: no later read or write moves before it.
+
+```csharp
+public T ReadAcquire()
+```
+
+Returns: <code>T</code>
+
+The current value.
+
+<a id="member-c677554d8260ceef"></a>
+
+### WriteRelease(T)
+
+Stores the scalar atomically with release ordering: no earlier read or write moves after it.
+
+```csharp
+public void WriteRelease(T value)
+```
+
+Parameters:
+
+`value` — <code>T</code>
+
+The value to store.
 
 
 ## Properties

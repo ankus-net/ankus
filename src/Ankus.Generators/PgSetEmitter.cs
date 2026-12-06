@@ -54,13 +54,10 @@ internal static class PgSetEmitter
         managed.AppendLine($"    private static int {callback}(int operation, nint* iterator, global::Ankus.CompilerServices.NativeValue* arguments,");
         managed.AppendLine("        global::Ankus.CompilerServices.NativeValue* columns, global::Ankus.CompilerServices.NativeCallError* error, nint execute, nint memory, nint functionCall)");
         managed.AppendLine("    {");
-        managed.AppendLine("        nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute, operation == 3);");
-        managed.AppendLine("        nint previousMemory = 0;");
-        managed.AppendLine("        bool memoryEntered = false;");
+        managed.AppendLine("        global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;");
         managed.AppendLine("        try");
         managed.AppendLine("        {");
-        managed.AppendLine("            previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);");
-        managed.AppendLine("            memoryEntered = true;");
+        managed.AppendLine("            callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(execute, memory, operation == 3);");
         managed.AppendLine("            if (operation is 2 or 3)");
         managed.AppendLine("            {");
         managed.AppendLine("                global::Ankus.CompilerServices.NativeSet.Dispose(ref *iterator);");
@@ -163,11 +160,7 @@ internal static class PgSetEmitter
         managed.AppendLine("        }");
         managed.AppendLine("        finally");
         managed.AppendLine("        {");
-        managed.AppendLine("            if (memoryEntered)");
-        managed.AppendLine("            {");
-        managed.AppendLine("                global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);");
-        managed.AppendLine("            }");
-        managed.AppendLine("            global::Ankus.CompilerServices.NativeBackend.Exit(previous, operation == 3);");
+        managed.AppendLine("            callbackScope.Exit();");
         managed.AppendLine("        }");
         managed.AppendLine("    }");
         managed.AppendLine();

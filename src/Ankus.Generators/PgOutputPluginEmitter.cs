@@ -28,15 +28,10 @@ internal static class PgOutputPluginEmitter
                         return 1;
                     }
 
-                    nint previousBackend = global::Ankus.CompilerServices.NativeBackend.Enter(context->Execute);
-                    nint previousRead = global::Ankus.CompilerServices.NativeGuc.Enter(context->Read);
-                    nint previousLog = global::Ankus.CompilerServices.NativeLog.Enter(context->Log);
-                    nint previousMemory = 0;
-                    bool memoryEntered = false;
+                    global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;
                     try
                     {
-                        previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(context->Memory);
-                        memoryEntered = true;
+                        callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(context->Execute, context->Read, context->Log, context->Memory);
                         global::Ankus.CompilerServices.NativeRawCallback.ValidateFrame(arguments, count, 1, result, resultSize, -1);
                         {{declaration.Target}}(global::Ankus.CompilerServices.NativeRawCallback.ReadRecordPointer<{{declaration.CallbacksType}}>(arguments[0]));
                         return 0;
@@ -48,14 +43,7 @@ internal static class PgOutputPluginEmitter
                     }
                     finally
                     {
-                        if (memoryEntered)
-                        {
-                            global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);
-                        }
-
-                        global::Ankus.CompilerServices.NativeLog.Exit(previousLog);
-                        global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);
-                        global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);
+                        callbackScope.Exit();
                     }
                 }
 

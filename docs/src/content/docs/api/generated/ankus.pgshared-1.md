@@ -46,22 +46,34 @@ Parameters:
 A nonempty, exact UTF-8 name without a zero byte.
 
 
-## Properties
+## Methods
 
-<a id="member-84be51f2ef0495ce"></a>
+<a id="member-e4eebda09924f98d"></a>
 
-### Name
+### DangerousGetPointer()
 
-Gets the exact cluster-wide shared-memory name.
+Gets the aggregate's shared-memory address for the rest of this backend's life.
 
 ```csharp
-public string Name { get; }
+public T* DangerousGetPointer()
 ```
 
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+Returns: <code>T*</code>
 
+The eight-byte-aligned address of the aggregate.
 
-## Methods
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The descriptor isn't registered, shared memory hasn't attached in this process or is being retired, or this is
+the postmaster.
+
+For code that PostgreSQL calls directly and often, such as an expression step or a hook's per-row work, where
+a lease for each access would cost more than the access, as pgrx's <code>PgAtomic::get</code> returns a reference
+that lasts as long as its static. A backend keeps PostgreSQL's shared memory mapped at one address until it
+exits, so the address can be kept in a static field and used on any of its threads without a lease. Retirement
+at exit doesn't wait for such use; work that must finish before then still takes a lease. The postmaster
+replaces shared memory when it reinitializes it after a crash, so there this throws.
+Inline spinlocks still require [Read&lt;TResult&gt;(PgSharedReader&lt;T, TResult&gt;)](/api/ankus.pgshared-1/#member-b660d7264fa552ac), which admits them only on the backend's callback thread.
 
 <a id="member-b660d7264fa552ac"></a>
 
@@ -94,3 +106,18 @@ field copies its state and subsequent updates affect that copy. Multiple atomic 
 form a single transaction. Keep callbacks finite; shutdown waits for admitted readers to finish.
 Access inline spinlocks directly through this reference on the backend callback thread. Guards
 are released before the read returns, including exceptional exits, and cannot escape its admission.
+
+
+## Properties
+
+<a id="member-84be51f2ef0495ce"></a>
+
+### Name
+
+Gets the exact cluster-wide shared-memory name.
+
+```csharp
+public string Name { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)

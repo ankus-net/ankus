@@ -27,13 +27,10 @@ internal static class PgEventTriggerEmitter
         managed.AppendLine("        global::Ankus.CompilerServices.NativeValue* arguments, global::Ankus.CompilerServices.NativeValue* result,");
         managed.AppendLine("        global::Ankus.CompilerServices.NativeCallError* error, nint execute, nint memory)");
         managed.AppendLine("    {");
-        managed.AppendLine("        nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute);");
-        managed.AppendLine("        nint previousMemory = 0;");
-        managed.AppendLine("        bool memoryEntered = false;");
+        managed.AppendLine("        global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;");
         managed.AppendLine("        try");
         managed.AppendLine("        {");
-        managed.AppendLine("            previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);");
-        managed.AppendLine("            memoryEntered = true;");
+        managed.AppendLine("            callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(execute, memory);");
         managed.AppendLine("            global::Ankus.PgEventTriggerContext context = global::Ankus.CompilerServices.NativeEventTrigger.Enter(");
         managed.AppendLine("                new global::System.ReadOnlySpan<global::Ankus.CompilerServices.NativeValue>(arguments, 2));");
         managed.AppendLine("            try");
@@ -53,11 +50,7 @@ internal static class PgEventTriggerEmitter
         managed.AppendLine("        }");
         managed.AppendLine("        finally");
         managed.AppendLine("        {");
-        managed.AppendLine("            if (memoryEntered)");
-        managed.AppendLine("            {");
-        managed.AppendLine("                global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);");
-        managed.AppendLine("            }");
-        managed.AppendLine("            global::Ankus.CompilerServices.NativeBackend.Exit(previous);");
+        managed.AppendLine("            callbackScope.Exit();");
         managed.AppendLine("        }");
         managed.AppendLine("    }");
         managed.AppendLine();

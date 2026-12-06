@@ -54,16 +54,9 @@ public sealed partial class PgFunctionGeneratorTests
         MethodDeclarationSyntax callback = Assert.IsInstanceOfType<MethodDeclarationSyntax>(InitializationCallback(compilation)
             .DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
         BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
-        Assert.HasCount(6, body.Statements);
-        Assert.AreSequenceEqual(
-        [
-            "nint previousBackend = global::Ankus.CompilerServices.NativeBackend.Enter(execute);",
-            "nint previousRead = global::Ankus.CompilerServices.NativeGuc.Enter(read);",
-            "nint previousLog = global::Ankus.CompilerServices.NativeLog.Enter(log);",
-        ], body.Statements.Take(3).Select(static statement => statement.ToString()));
-        TryStatementSyntax guarded = AssertMemoryCallbackScope(callback, "global::Ankus.CompilerServices.NativeLog.Exit(previousLog);",
-            "global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);", "global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);");
-        Assert.AreSequenceEqual(["global::Functions.@event();", "return 0;"], guarded.Block.Statements.Skip(2).Select(static statement => statement.ToString()));
+        Assert.HasCount(2, body.Statements);
+        TryStatementSyntax guarded = AssertMemoryCallbackScope(callback, "execute, read, log, memory");
+        Assert.AreSequenceEqual(["global::Functions.@event();", "return 0;"], guarded.Block.Statements.Skip(1).Select(static statement => statement.ToString()));
         CatchClauseSyntax failure = Assert.ContainsSingle(guarded.Catches);
         Assert.AreEqual("global::System.Exception", failure.Declaration!.Type.ToString());
         Assert.AreSequenceEqual(["global::Ankus.CompilerServices.NativeError.Write(exception, error);", "return 1;"],

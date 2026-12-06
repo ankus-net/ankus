@@ -153,6 +153,33 @@ public sealed unsafe class PgAtomicTests
     }
 
     /// <summary>
+    /// Ordered reads and writes keep exact bits and balance their admission, and a backend's lasting address is the
+    /// published one, taken without an admission and refused in the postmaster.
+    /// </summary>
+    [TestMethod]
+    public void AtomicOrderedOperationsAndLastingAddressUseThePublishedScalar()
+    {
+        using var fixture = new AtomicFixture();
+        PgAtomic<long> storage = fixture.Start(long.MinValue);
+        Assert.AreEqual(long.MinValue, storage.ReadAcquire());
+        storage.WriteRelease(0x7EDC_BA98_7654_3210);
+        Assert.AreEqual(0x7EDC_BA98_7654_3210, storage.Value);
+        Assert.AreEqual(0, fixture.Access->_readers);
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.DangerousGetPointer());
+        fixture.Access->_backend = 1;
+        long* value = storage.DangerousGetPointer();
+        Assert.AreEqual(fixture.Value, (nint)value);
+        Assert.AreEqual(0, fixture.Access->_readers);
+        Assert.AreEqual(0x7EDC_BA98_7654_3210, Interlocked.Exchange(ref *value, 91));
+        Assert.AreEqual(91L, storage.ReadAcquire());
+        Interlocked.Or(ref fixture.Access->_readers, int.MinValue);
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.DangerousGetPointer());
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.ReadAcquire());
+        Assert.ThrowsExactly<InvalidOperationException>(() => storage.WriteRelease(1));
+        Assert.AreEqual(91L, *value);
+    }
+
+    /// <summary>
     /// Malformed native registration output is rejected before dereferencing access memory.
     /// </summary>
     /// <param name="scenario">The malformed result field.</param>

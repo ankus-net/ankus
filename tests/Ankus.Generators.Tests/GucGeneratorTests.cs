@@ -206,14 +206,10 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.AreEqual("System.Runtime.CompilerServices.CallConvCdecl",
             Assert.IsInstanceOfType<ITypeSymbol>(Assert.ContainsSingle(entry.NamedArguments.Single(static argument => argument.Key == "CallConvs").Value.Values).Value).ToDisplayString());
         MethodDeclarationSyntax syntax = Assert.IsInstanceOfType<MethodDeclarationSyntax>(callback.DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
-        Assert.AreEqual("nint previousBackend = global::Ankus.CompilerServices.NativeBackend.Enter(execute);", syntax.Body!.Statements[0].ToString());
-        Assert.AreEqual("nint previousRead = global::Ankus.CompilerServices.NativeGuc.Enter(read);", syntax.Body.Statements[1].ToString());
-        Assert.AreEqual("nint previousLog = global::Ankus.CompilerServices.NativeLog.Enter(log);", syntax.Body.Statements[2].ToString());
-        TryStatementSyntax guarded = AssertMemoryCallbackScope(syntax, "global::Ankus.CompilerServices.NativeLog.Exit(previousLog);",
-            "global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);", "global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);");
+        TryStatementSyntax guarded = AssertMemoryCallbackScope(syntax, "execute, read, log, memory");
         CatchClauseSyntax error = Assert.ContainsSingle(guarded.Catches);
         Assert.AreSequenceEqual(["global::Ankus.CompilerServices.NativeError.Write(exception, error);", "return 1;"], error.Block.Statements.Select(static statement => statement.ToString()));
-        SwitchStatementSyntax phases = Assert.IsInstanceOfType<SwitchStatementSyntax>(guarded.Block.Statements[3]);
+        SwitchStatementSyntax phases = Assert.IsInstanceOfType<SwitchStatementSyntax>(guarded.Block.Statements[2]);
         Assert.AreSequenceEqual(["case 0:", "case 1:", "case 2:", "default:"], phases.Sections.Select(static section => section.Labels.Single().ToString()));
         Assert.Contains("global::Ankus.CompilerServices.NativeGuc.WriteCheckError(result.Error, error);", phases.Sections[0].ToString());
         Assert.Contains("return 2;", phases.Sections[0].ToString());

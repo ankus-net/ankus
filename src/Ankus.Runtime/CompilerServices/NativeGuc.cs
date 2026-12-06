@@ -25,11 +25,15 @@ public static unsafe class NativeGuc
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    [ThreadStatic]
-    private static nint s_read;
+    /// <summary>
+    /// Gets the innermost configuration scope's native read entry point, or zero.
+    /// </summary>
+    private static nint ReadBinding => NativeThread.Current?._gucRead ?? 0;
 
-    [ThreadStatic]
-    private static int s_scopeDepth;
+    /// <summary>
+    /// Gets how many configuration scopes are active on this thread.
+    /// </summary>
+    private static int ScopeDepth => NativeThread.Current?._gucDepth ?? 0;
 
     /// <summary>
     /// Enters a configuration hook's native read capability without enabling transaction-only PostgreSQL APIs.
@@ -44,9 +48,10 @@ public static unsafe class NativeGuc
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint Enter(nint read)
     {
-        nint previous = s_read;
-        s_read = read;
-        s_scopeDepth++;
+        NativeThread thread = NativeThread.Get();
+        nint previous = thread._gucRead;
+        thread._gucRead = read;
+        thread._gucDepth++;
         return previous;
     }
 
@@ -62,8 +67,9 @@ public static unsafe class NativeGuc
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Exit(nint previous)
     {
-        s_read = previous;
-        s_scopeDepth--;
+        NativeThread thread = NativeThread.Get();
+        thread._gucRead = previous;
+        thread._gucDepth--;
     }
 
     /// <summary>
@@ -432,14 +438,14 @@ public static unsafe class NativeGuc
             return variable;
         }
 
-        if (s_scopeDepth == 0)
+        if (ScopeDepth == 0)
         {
             NativeBackend.CheckAccess();
         }
         else
         {
             NativeBorrowScope.CheckBackendAccess();
-            if (s_read == 0)
+            if (ReadBinding == 0)
             {
                 throw new InvalidOperationException("Configuration reads are unavailable in this callback scope.");
             }
@@ -470,13 +476,13 @@ public static unsafe class NativeGuc
     internal static void Define(byte[] name, NativeGucDefinition* definition)
     {
         NativeBorrowScope.CheckBackendAccess();
-        if (s_scopeDepth == 0)
+        if (ScopeDepth == 0)
         {
             NativeBackend.DefineGuc(name, definition);
             return;
         }
 
-        if (s_read == 0)
+        if (ReadBinding == 0)
         {
             throw new InvalidOperationException("Configuration definitions are unavailable in this callback scope.");
         }
@@ -486,7 +492,7 @@ public static unsafe class NativeGuc
         {
             fixed (byte* text = name)
             {
-                var read = (delegate* unmanaged[Cdecl]<byte*, int, NativeValue*, NativeCallError*, int>)s_read;
+                var read = (delegate* unmanaged[Cdecl]<byte*, int, NativeValue*, NativeCallError*, int>)ReadBinding;
                 if (read(text, DefineKind, (NativeValue*)definition, &error) != 0)
                 {
                     throw error.ToManagedException();
@@ -502,12 +508,12 @@ public static unsafe class NativeGuc
     private static NativeValue Read(string name, int kind)
     {
         NativeBorrowScope.CheckBackendAccess();
-        if (s_scopeDepth == 0)
+        if (ScopeDepth == 0)
         {
             return NativeBackend.ReadGuc(name, kind);
         }
 
-        if (s_read == 0)
+        if (ReadBinding == 0)
         {
             throw new InvalidOperationException("Configuration reads are unavailable in this callback scope.");
         }
@@ -520,7 +526,7 @@ public static unsafe class NativeGuc
         {
             fixed (byte* text = bytes)
             {
-                var read = (delegate* unmanaged[Cdecl]<byte*, int, NativeValue*, NativeCallError*, int>)s_read;
+                var read = (delegate* unmanaged[Cdecl]<byte*, int, NativeValue*, NativeCallError*, int>)ReadBinding;
                 if (read(text, kind, &value, &error) != 0)
                 {
                     throw error.ToManagedException();

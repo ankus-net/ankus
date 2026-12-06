@@ -23,7 +23,11 @@ A primitive or enum type supported by Interlocked.
 
 Operate directly on a field of the readonly reference supplied by a shared reader. Copying this
 value snapshots its current storage into an independent value. Each value occupies eight bytes and must be
-eight-byte aligned; packed unaligned layouts are rejected. Operations use Interlocked ordering.
+eight-byte aligned; packed unaligned layouts are rejected. [Value](/api/ankus.pgatomicvalue-1/#member-b3e5396af6bae333), [Exchange(T)](/api/ankus.pgatomicvalue-1/#member-c12ea7863ede5590),
+[CompareExchange(T, T)](/api/ankus.pgatomicvalue-1/#member-d34b82c4a66e552c) and the updates in [PgAtomicValue](/api/ankus.pgatomicvalue/) are full barriers, as Interlocked
+operations are. [ReadAcquire()](/api/ankus.pgatomicvalue-1/#member-41f619c6af5c7477) and [WriteRelease(T)](/api/ankus.pgatomicvalue-1/#member-9d4093fb109137ff) order only one side, as
+[Read(ref readonly long)](https://learn.microsoft.com/dotnet/api/system.threading.volatile.read#system-threading-volatile-read(system-int64@)) and [Write(ref long, long)](https://learn.microsoft.com/dotnet/api/system.threading.volatile.write#system-threading-volatile-write(system-int64@-system-int64)) do, and match
+pgrx's <code>Ordering::Acquire</code> loads and <code>Ordering::Release</code> stores.
 
 ## Constructors
 
@@ -90,6 +94,42 @@ Returns: <code>T</code>
 
 The value before replacement.
 
+<a id="member-41f619c6af5c7477"></a>
+
+### ReadAcquire()
+
+Gets the scalar atomically with acquire ordering: no later read or write moves before it.
+
+```csharp
+public T ReadAcquire()
+```
+
+Returns: <code>T</code>
+
+The current value.
+
+Pair it with [WriteRelease(T)](/api/ankus.pgatomicvalue-1/#member-9d4093fb109137ff) when one writer publishes data that readers check, as PostgreSQL's
+<code>pg_atomic_read_u64</code> followed by <code>pg_read_barrier</code> does. On x64 it costs the same as an ordinary read.
+
+<a id="member-9d4093fb109137ff"></a>
+
+### WriteRelease(T)
+
+Stores the scalar atomically with release ordering: no earlier read or write moves after it.
+
+```csharp
+public void WriteRelease(T value)
+```
+
+Parameters:
+
+`value` — <code>T</code>
+
+The value to store.
+
+A later read on another processor can still see an older value until the store reaches it; use
+[Exchange(T)](/api/ankus.pgatomicvalue-1/#member-c12ea7863ede5590) when the store must be ordered before this processor's later reads.
+
 
 ## Properties
 
@@ -97,10 +137,12 @@ The value before replacement.
 
 ### Value
 
-Gets the scalar atomically without copying its containing storage.
+Gets the scalar atomically without copying its containing storage, after a full barrier.
 
 ```csharp
 public T Value { get; }
 ```
 
 Value: <code>T</code>
+
+The read doesn't write the storage, so processes reading the same value don't take its cache line from each other.

@@ -85,6 +85,19 @@ public sealed unsafe class PgAtomicValueTests
     }
 
     /// <summary>
+    /// Concurrent updates of every width lose no change, whether a single instruction or an exchange loop applies them.
+    /// </summary>
+    [TestMethod]
+    public void AtomicValuesApplyConcurrentUpdatesExactly()
+    {
+        CheckConcurrent<short>();
+        CheckConcurrent<int>();
+        CheckConcurrent<uint>();
+        CheckConcurrent<long>();
+        CheckConcurrent<ulong>();
+    }
+
+    /// <summary>
     /// Unsupported defaults and unaligned embedded fields fail before touching their bytes.
     /// </summary>
     [TestMethod]
@@ -103,6 +116,8 @@ public sealed unsafe class PgAtomicValueTests
             Assert.ThrowsExactly<InvalidOperationException>(() => unaligned->Exchange(73));
             Assert.ThrowsExactly<InvalidOperationException>(() => unaligned->CompareExchange(73, 0));
             Assert.ThrowsExactly<InvalidOperationException>(() => unaligned->Add(1));
+            Assert.ThrowsExactly<InvalidOperationException>(() => unaligned->ReadAcquire());
+            Assert.ThrowsExactly<InvalidOperationException>(() => unaligned->WriteRelease(73));
             Assert.AreEqual(-1, new ReadOnlySpan<byte>(bytes, 24).IndexOfAnyExcept((byte)0xA5));
         }
         finally
@@ -148,6 +163,12 @@ public sealed unsafe class PgAtomicValueTests
             CheckBits(next, cell.Value);
             CheckBits(next, cell.CompareExchange(initial, next));
             CheckBits(initial, cell.Value);
+            CheckBits(initial, cell.ReadAcquire());
+            cell.WriteRelease(next);
+            CheckBits(next, cell.ReadAcquire());
+            CheckBits(next, cell.Value);
+            cell.WriteRelease(initial);
+            CheckBits(initial, cell.Value);
             Assert.AreEqual(-1, new ReadOnlySpan<byte>(bytes, 8).IndexOfAnyExcept((byte)0xA5));
             Assert.AreEqual(-1, new ReadOnlySpan<byte>(bytes + 16, 8).IndexOfAnyExcept((byte)0xA5));
             Assert.AreEqual(-1, new ReadOnlySpan<byte>(bytes + 8 + sizeof(T), 8 - sizeof(T)).IndexOfAnyExcept((byte)0));
@@ -172,6 +193,10 @@ public sealed unsafe class PgAtomicValueTests
         Assert.AreEqual(T.CreateChecked(42), value.Value, typeof(T).Name);
         Assert.AreEqual(T.Zero, value.Subtract(T.CreateChecked(42)), typeof(T).Name);
         Assert.AreEqual(T.Zero, value.Value, typeof(T).Name);
+        value.Exchange(T.MinValue);
+        Assert.AreEqual(T.MaxValue, value.Subtract(T.One), typeof(T).Name);
+        Assert.AreEqual(T.MinValue, value.Add(T.One), typeof(T).Name);
+        Assert.AreEqual(T.MaxValue, value.Add(T.MaxValue - T.MinValue), typeof(T).Name);
         value.Exchange(T.CreateChecked(0x5A));
         Assert.AreEqual(T.CreateChecked(0x5A), value.And(T.CreateChecked(0x0F)), typeof(T).Name);
         Assert.AreEqual(T.CreateChecked(0x0A), value.Value, typeof(T).Name);
@@ -183,6 +208,42 @@ public sealed unsafe class PgAtomicValueTests
         Assert.AreEqual(T.CreateChecked(0x5C), value.Min(T.CreateChecked(0x10)), typeof(T).Name);
         Assert.AreEqual(T.CreateChecked(0x10), value.Max(T.CreateChecked(0x20)), typeof(T).Name);
         Assert.AreEqual(T.CreateChecked(0x20), value.Value, typeof(T).Name);
+    }
+
+    private static void CheckConcurrent<T>() where T : unmanaged, IBinaryInteger<T>
+    {
+        const int Threads = 4;
+        const int Updates = 20_000;
+        var counter = new Owner<T>();
+        using var start = new Barrier(Threads);
+        Thread[] workers = [.. Enumerable.Range(0, Threads).Select(index => new Thread(() =>
+        {
+            start.SignalAndWait();
+            for (int update = 0; update < Updates; update++)
+            {
+                _ = counter._value.Add(T.CreateTruncating(3));
+                _ = counter._value.Subtract(T.One);
+                _ = counter._bits.Or(T.One << (index * 2));
+            }
+        }))];
+        foreach (Thread worker in workers)
+        {
+            worker.Start();
+        }
+
+        foreach (Thread worker in workers)
+        {
+            worker.Join();
+        }
+
+        Assert.AreEqual(T.CreateTruncating(Threads * Updates * 2), counter._value.ReadAcquire(), typeof(T).Name);
+        Assert.AreEqual(T.CreateTruncating(0x55), counter._bits.Value, typeof(T).Name);
+    }
+
+    private sealed class Owner<T> where T : unmanaged
+    {
+        internal readonly PgAtomicValue<T> _value = new(default);
+        internal readonly PgAtomicValue<T> _bits = new(default);
     }
 
     private sealed class Owner

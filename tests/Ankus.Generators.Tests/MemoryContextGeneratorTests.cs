@@ -63,14 +63,13 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.AreEqual("System.Runtime.CompilerServices.CallConvCdecl",
             Assert.IsInstanceOfType<ITypeSymbol>(Assert.ContainsSingle(entry.NamedArguments.Single(static argument => argument.Key == "CallConvs").Value.Values).Value).ToDisplayString());
         MethodDeclarationSyntax syntax = Assert.IsInstanceOfType<MethodDeclarationSyntax>(callback.DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
-        string[] exits = callback.Parameters[0].Name switch
+        string bindings = callback.Parameters[0].Name switch
         {
-            "phase" => ["global::Ankus.CompilerServices.NativeLog.Exit(previousLog);", "global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);", "global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);"],
-            "operation" => ["global::Ankus.CompilerServices.NativeBackend.Exit(previous, operation == 3);"],
-            "error" => ["global::Ankus.CompilerServices.NativeLog.Exit(previousLog);", "global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);", "global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);"],
-            _ => ["global::Ankus.CompilerServices.NativeBackend.Exit(previous);"],
+            "phase" or "error" => "execute, read, log, memory",
+            "operation" => "execute, memory, operation == 3",
+            _ => "execute, memory",
         };
-        AssertMemoryCallbackScope(syntax, exits);
+        AssertMemoryCallbackScope(syntax, bindings);
         string native = ManifestValue(compilation, "Ankus.NativeSource");
         Assert.Contains($"extern int {callback.Name}({nativeParameters});", native);
         Assert.Contains("ankus_memory_initialize(&memory);", native);
@@ -107,17 +106,16 @@ public sealed partial class PgFunctionGeneratorTests
         IMethodSymbol callback = Assert.ContainsSingle(compilation.GetTypeByMetadataName("Ankus.Generated.ExtensionDispatchers")!
             .GetMembers().OfType<IMethodSymbol>());
         MethodDeclarationSyntax syntax = Assert.IsInstanceOfType<MethodDeclarationSyntax>(callback.DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
-        Assert.AreEqual("nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute, operation == 3);", syntax.Body!.Statements[0].ToString());
-        TryStatementSyntax guarded = AssertMemoryCallbackScope(syntax, "global::Ankus.CompilerServices.NativeBackend.Exit(previous, operation == 3);");
-        IfStatementSyntax dispose = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[2]);
+        TryStatementSyntax guarded = AssertMemoryCallbackScope(syntax, "execute, memory, operation == 3");
+        IfStatementSyntax dispose = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[1]);
         Assert.AreEqual("operation is 2 or 3", dispose.Condition.ToString());
         Assert.AreSequenceEqual(["global::Ankus.CompilerServices.NativeSet.Dispose(ref *iterator);", "return 0;"],
             Assert.IsInstanceOfType<BlockSyntax>(dispose.Statement).Statements.Select(static statement => statement.ToString()));
-        IfStatementSyntax create = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[3]);
+        IfStatementSyntax create = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[2]);
         Assert.AreEqual("operation == 0", create.Condition.ToString());
         Assert.AreSequenceEqual(["*iterator = global::Ankus.CompilerServices.NativeSet.Create<int>(global::Functions.@Rows());", "return 0;"],
             Assert.IsInstanceOfType<BlockSyntax>(create.Statement).Statements.Select(static statement => statement.ToString()));
-        IfStatementSyntax next = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[4]);
+        IfStatementSyntax next = Assert.IsInstanceOfType<IfStatementSyntax>(guarded.Block.Statements[3]);
         Assert.AreEqual("!global::Ankus.CompilerServices.NativeSet.MoveNext<int>(*iterator, out int value)", next.Condition.ToString());
         Assert.AreEqual("return 2;", Assert.ContainsSingle(Assert.IsInstanceOfType<BlockSyntax>(next.Statement).Statements).ToString());
     }
@@ -178,12 +176,13 @@ public sealed partial class PgFunctionGeneratorTests
     }
 
     /// <summary>
-    /// Verifies memory entry precedes conversion and user code while every guarded exit restores the enclosing capabilities in reverse order.
+    /// Verifies that one callback scope enters every capability inside the exception boundary, before conversion and
+    /// user code, and that the finally block leaves it on every path.
     /// </summary>
     /// <param name="callback">The generated unmanaged callback.</param>
-    /// <param name="remainingExits">The surrounding capability exits after memory restoration.</param>
+    /// <param name="bindings">The scope entry's exact arguments.</param>
     /// <returns>The guarded body for callback-specific semantic assertions.</returns>
-    private static TryStatementSyntax AssertMemoryCallbackScope(MethodDeclarationSyntax callback, params string[] remainingExits)
+    private static TryStatementSyntax AssertMemoryCallbackScope(MethodDeclarationSyntax callback, string bindings)
     {
         ParameterSyntax memory = callback.ParameterList.Parameters.Single(static parameter => parameter.Identifier.ValueText == "memory");
         Assert.AreEqual("memory", memory.Identifier.ValueText);
@@ -191,25 +190,23 @@ public sealed partial class PgFunctionGeneratorTests
         BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
         TryStatementSyntax guarded = Assert.ContainsSingle(body.Statements.OfType<TryStatementSyntax>());
         Assert.AreSame(guarded, body.Statements.Last());
-        Assert.AreSequenceEqual(["nint previousMemory = 0;", "bool memoryEntered = false;"],
-            body.Statements.SkipLast(1).TakeLast(2).Select(static statement => statement.ToString()));
-        Assert.AreSequenceEqual(["previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);", "memoryEntered = true;"],
-            guarded.Block.Statements.Take(2).Select(static statement => statement.ToString()));
-        Assert.HasCount(1, body.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(static invocation =>
-            invocation.Expression.ToString() == "global::Ankus.CompilerServices.NativeMemoryContext.Enter"));
-        Assert.HasCount(1, body.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(static invocation =>
-            invocation.Expression.ToString() == "global::Ankus.CompilerServices.NativeMemoryContext.Exit"));
+        Assert.AreSequenceEqual(["global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;"],
+            body.Statements.SkipLast(1).Select(static statement => statement.ToString()));
+        Assert.AreEqual($"callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter({bindings});", guarded.Block.Statements[0].ToString());
+        string[] invoked = [.. body.DescendantNodes().OfType<InvocationExpressionSyntax>().Select(static invocation => invocation.Expression.ToString())];
+        Assert.HasCount(1, invoked.Where(static expression => expression == "global::Ankus.CompilerServices.NativeCallbackScope.Enter"));
+        Assert.HasCount(1, invoked.Where(static expression => expression == "callbackScope.Exit"));
+        Assert.DoesNotContain(static expression => expression is
+            "global::Ankus.CompilerServices.NativeBackend.Enter" or "global::Ankus.CompilerServices.NativeBackend.Exit" or
+            "global::Ankus.CompilerServices.NativeGuc.Enter" or "global::Ankus.CompilerServices.NativeGuc.Exit" or
+            "global::Ankus.CompilerServices.NativeLog.Enter" or "global::Ankus.CompilerServices.NativeLog.Exit" or
+            "global::Ankus.CompilerServices.NativeMemoryContext.Enter" or "global::Ankus.CompilerServices.NativeMemoryContext.Exit", invoked);
         CatchClauseSyntax failure = Assert.ContainsSingle(guarded.Catches);
         Assert.AreEqual("global::System.Exception", failure.Declaration!.Type.ToString());
         Assert.AreSequenceEqual(["global::Ankus.CompilerServices.NativeError.Write(exception, error);", "return 1;"],
             failure.Block.Statements.Select(static statement => statement.ToString()));
         FinallyClauseSyntax cleanup = Assert.IsInstanceOfType<FinallyClauseSyntax>(guarded.Finally);
-        IfStatementSyntax restore = Assert.IsInstanceOfType<IfStatementSyntax>(cleanup.Block.Statements[0]);
-        Assert.AreEqual("memoryEntered", restore.Condition.ToString());
-        Assert.IsNull(restore.Else);
-        Assert.AreEqual("global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);",
-            Assert.ContainsSingle(Assert.IsInstanceOfType<BlockSyntax>(restore.Statement).Statements).ToString());
-        Assert.AreSequenceEqual(remainingExits, cleanup.Block.Statements.Skip(1).Select(static statement => statement.ToString()));
+        Assert.AreEqual("callbackScope.Exit();", Assert.ContainsSingle(cleanup.Block.Statements).ToString());
         return guarded;
     }
 

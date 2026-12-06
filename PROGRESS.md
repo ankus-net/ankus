@@ -717,6 +717,42 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   7 minutes after it finished. The same check from nuget.org, with the tool
   reporting that commit, passed all eight tests, and the preloaded loop took
   2.81-2.88 ms at the fastest.
+- A callback into an extension and each call it made back into PostgreSQL
+  still cost about 880 and 450 instructions in Ankus, which worf's cost tests
+  count on every statement. Each managed entry looked up seven thread-locals,
+  each through `__tls_get_addr` in a shared library. The dispatcher set a jump
+  buffer even for a call that succeeded, cleared its error's field slots and
+  walked the caller's memory contexts looking for `ErrorContext`. A raw call
+  made four calls to check its admission and walked every recovery frame for a
+  failed one. Generated callbacks now enter one `NativeCallbackScope`, which
+  reads the thread's state once and restores it on exit without another
+  lookup. The dispatcher sets a jump buffer only to raise a failure, leaves its
+  error for the managed callback to write when it fails, and walks memory
+  contexts only when `ErrorContext` has children. A raw call checks its
+  admission inline, the recovery bridge counts failed frames, the pending-error
+  check runs inline and generated bindings no longer zero their argument
+  frames. Under callgrind the hooks sample's executor-run hook, which chains to
+  `standard_ExecutorRun`, went from 1,488 to 912 instructions a statement on
+  the PGDG 18.7 release package on Linux x64: about 500 for the callback and
+  390 for the call back, with five thread-local lookups against 13.
+- Code that PostgreSQL calls directly couldn't reach a shared aggregate without
+  a lease, while pgrx's `PgAtomic::get` returns a reference that lasts as long
+  as its static, and atomic fields offered only full barriers.
+  `PgShared<T>.DangerousGetPointer()` and `PgAtomic<T>.DangerousGetPointer()`
+  return the value's address for the backend's life. The postmaster, which
+  replaces shared memory after a crash, is refused one. `ReadAcquire()` and
+  `WriteRelease(value)` on `PgAtomic<T>` and `PgAtomicValue<T>` load and store
+  as pgrx's `Ordering::Acquire` and `Ordering::Release` do. `Value` now reads
+  after a full barrier without taking the cache line for writing, as the
+  compare-exchange it replaces did, and four- and eight-byte `Add`, `Subtract`,
+  `And` and `Or` use `Interlocked` directly. Runtime tests cover each ordering,
+  the unaligned and other-process refusals and 80,000 concurrent updates from
+  four threads. The shared aggregate and atomic backend tests write through the
+  address on a managed thread, read it with acquire ordering from another
+  backend, and check the postmaster's refusal before and after crash
+  reinitialization. With both changes the full suite passed on Linux x64
+  against the PGDG 18.7 package: 15,518 tests, with 60 skipped for other
+  platforms.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four

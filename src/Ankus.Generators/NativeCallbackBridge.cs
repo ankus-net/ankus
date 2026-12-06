@@ -60,43 +60,45 @@ internal static class NativeCallbackBridge
              * callbacks enter from ErrorContext, which a recursive ERROR can reset before
              * the dispatcher releases its owned diagnostics, and an allocation per call
              * cost more than the rest of the dispatch on servers that randomize each
-             * allocation. Only the header and field slots are cleared, since zeroing the
-             * whole message cost more than the rest of the dispatch too. */
+             * allocation. It isn't cleared: the managed callback writes all of it when it
+             * fails, a failed recovery frame replaces all of it, and nothing reads it
+             * otherwise. Clearing its field slots cost a sixth of the dispatch. */
             AnkusError error_buffer;
             AnkusError *error = &error_buffer;
-            ankus_error_clear(error);
             AnkusNativeCallbackContext context = { error,
                 IsTransactionState() && !ankus_worker_restore_in_progress() ? ankus_spi_execute : NULL,
                 &memory, ankus_read_guc, ankus_initialization_log };
-            volatile bool entered = false;
-            /* Diagnostics are written only with a failing status, so a call that succeeds has no
-             * buffers to release. */
-            volatile int status = 0;
+            int status;
+            /* Nothing from the depth increment to the end of the managed call raises ERROR: signal
+             * routing, whose first setup can, is ready beforehand, the runtime host's entry reports
+             * FATAL, which exits without unwinding, and the managed call contains every exception. A
+             * jump buffer is set only to raise a failure, so a callback that succeeds sets none. Both
+             * paths leave the depth, memory context and runtime host in the order a guard around the
+             * whole call would. */
+            ANKUS_SIGNAL_ROUTING_READY();
             ankus_native_callback_depth++;
+            ankus_fork_host_enter();
+            ANKUS_MANAGED_INVOKE(status, error, callback(arguments, count, result, result_size, &context));
+            if (likely(status == 0))
+            {
+                ankus_native_callback_depth--;
+                ANKUS_FINALLY_RESTORE(caller_identity != 0 && ankus_memory_context_by_id(caller_identity) == NULL
+                    ? recovery : caller);
+                ankus_fork_host_exit();
+                return;
+            }
+
             PG_TRY();
             {
-                ankus_fork_host_enter();
-                entered = true;
-                ANKUS_MANAGED_INVOKE(status, error, callback(arguments, count, result, result_size, &context));
-                if (status != 0)
-                {
-                    ankus_raise_error(error);
-                }
+                ankus_raise_error(error);
             }
             PG_FINALLY();
             {
                 ankus_native_callback_depth--;
                 ANKUS_FINALLY_RESTORE(caller_identity != 0 && ankus_memory_context_by_id(caller_identity) == NULL
                     ? recovery : caller);
-                if (status != 0)
-                {
-                    ankus_release_error(error);
-                }
-
-                if (entered)
-                {
-                    ankus_fork_host_exit();
-                }
+                ankus_release_error(error);
+                ankus_fork_host_exit();
             }
             PG_END_TRY();
         }

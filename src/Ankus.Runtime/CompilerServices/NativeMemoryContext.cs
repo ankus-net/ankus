@@ -240,6 +240,7 @@ public static unsafe class NativeMemoryContext
     /// <param name="body">The native generated C body address.</param>
     /// <param name="frame">The pinned call frame.</param>
     /// <returns>The body's storage status, zero when it accepted its frame.</returns>
+    /// <exception cref="PgException">PostgreSQL raised an error in the body, which the enclosing guarded scope records.</exception>
     /// <remarks>
     /// A callback that publishes its native call entry writes the error only when the call fails, so the error buffer
     /// is neither zeroed nor cleared on the way in.
@@ -255,8 +256,16 @@ public static unsafe class NativeMemoryContext
                 _pointer = body,
                 _data = (nint)frame,
             };
-            Invoke(ref request, out NativeMemoryResult response);
-            return response._value;
+            try
+            {
+                Invoke(ref request, out NativeMemoryResult response);
+                return response._value;
+            }
+            catch (Exception failure) when (failure is PgException or PgQueryCanceledException)
+            {
+                NativeSubtransaction.RecordFailure(failure);
+                throw;
+            }
         }
 
         NativeCallError error;
@@ -275,6 +284,11 @@ public static unsafe class NativeMemoryContext
         finally
         {
             transport->Release();
+        }
+
+        if (exception is PgException or PgQueryCanceledException)
+        {
+            NativeSubtransaction.RecordFailure(exception);
         }
 
         throw exception;

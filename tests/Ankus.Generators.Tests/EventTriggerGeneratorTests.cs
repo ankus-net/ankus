@@ -57,18 +57,17 @@ public sealed partial class PgFunctionGeneratorTests
         MethodDeclarationSyntax callback = Assert.IsInstanceOfType<MethodDeclarationSyntax>(EventTriggerCallback(compilation)
             .DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
         BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
-        Assert.HasCount(4, body.Statements);
-        Assert.AreEqual("nint previous = global::Ankus.CompilerServices.NativeBackend.Enter(execute);", body.Statements[0].ToString());
-        TryStatementSyntax guarded = AssertMemoryCallbackScope(callback, "global::Ankus.CompilerServices.NativeBackend.Exit(previous);");
-        Assert.HasCount(4, guarded.Block.Statements);
-        LocalDeclarationStatementSyntax entry = Assert.IsInstanceOfType<LocalDeclarationStatementSyntax>(guarded.Block.Statements[2]);
+        Assert.HasCount(2, body.Statements);
+        TryStatementSyntax guarded = AssertMemoryCallbackScope(callback, "execute, memory");
+        Assert.HasCount(3, guarded.Block.Statements);
+        LocalDeclarationStatementSyntax entry = Assert.IsInstanceOfType<LocalDeclarationStatementSyntax>(guarded.Block.Statements[1]);
         Assert.AreEqual("global::Ankus.PgEventTriggerContext", entry.Declaration.Type.ToString());
         VariableDeclaratorSyntax variable = Assert.ContainsSingle(entry.Declaration.Variables);
         Assert.AreEqual("context", variable.Identifier.ValueText);
         InvocationExpressionSyntax enter = Assert.IsInstanceOfType<InvocationExpressionSyntax>(variable.Initializer!.Value);
         Assert.AreEqual("global::Ankus.CompilerServices.NativeEventTrigger.Enter", enter.Expression.ToString());
         Assert.AreEqual("new global::System.ReadOnlySpan<global::Ankus.CompilerServices.NativeValue>(arguments, 2)", Assert.ContainsSingle(enter.ArgumentList.Arguments).ToString());
-        TryStatementSyntax active = Assert.IsInstanceOfType<TryStatementSyntax>(guarded.Block.Statements[3]);
+        TryStatementSyntax active = Assert.IsInstanceOfType<TryStatementSyntax>(guarded.Block.Statements[2]);
         Assert.IsEmpty(active.Catches);
         Assert.AreSequenceEqual(["global::Functions.@event(context);", "return 0;"], active.Block.Statements.Select(static statement => statement.ToString()));
         Assert.AreEqual("global::Ankus.CompilerServices.NativeEventTrigger.Exit(context);", Assert.ContainsSingle(active.Finally!.Block.Statements).ToString());

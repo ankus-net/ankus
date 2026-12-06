@@ -217,15 +217,10 @@ internal static class PgInitializeEmitter
                         CallConvs = new[] { typeof(global::System.Runtime.CompilerServices.CallConvCdecl) })]
                     private static int {{callback}}(global::Ankus.CompilerServices.NativeCallError* error, nint read, nint execute, nint log, nint memory)
                     {
-                        nint previousBackend = global::Ankus.CompilerServices.NativeBackend.Enter(execute);
-                        nint previousRead = global::Ankus.CompilerServices.NativeGuc.Enter(read);
-                        nint previousLog = global::Ankus.CompilerServices.NativeLog.Enter(log);
-                        nint previousMemory = 0;
-                        bool memoryEntered = false;
+                        global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;
                         try
                         {
-                            previousMemory = global::Ankus.CompilerServices.NativeMemoryContext.Enter(memory);
-                            memoryEntered = true;
+                            callbackScope = global::Ankus.CompilerServices.NativeCallbackScope.Enter(execute, read, log, memory);
                             {{target}}();
                             return 0;
                         }
@@ -236,14 +231,7 @@ internal static class PgInitializeEmitter
                         }
                         finally
                         {
-                            if (memoryEntered)
-                            {
-                                global::Ankus.CompilerServices.NativeMemoryContext.Exit(previousMemory);
-                            }
-
-                            global::Ankus.CompilerServices.NativeLog.Exit(previousLog);
-                            global::Ankus.CompilerServices.NativeGuc.Exit(previousRead);
-                            global::Ankus.CompilerServices.NativeBackend.Exit(previousBackend);
+                            callbackScope.Exit();
                         }
                     }
 

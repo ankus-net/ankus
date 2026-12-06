@@ -77,6 +77,25 @@ public sealed class PgShared<T> where T : unmanaged
     }
 
     /// <summary>
+    /// Gets the aggregate's shared-memory address for the rest of this backend's life.
+    /// </summary>
+    /// <returns>The eight-byte-aligned address of the aggregate.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The descriptor isn't registered, shared memory hasn't attached in this process or is being retired, or this is
+    /// the postmaster.
+    /// </exception>
+    /// <remarks>
+    /// For code that PostgreSQL calls directly and often, such as an expression step or a hook's per-row work, where
+    /// a lease for each access would cost more than the access, as pgrx's <c>PgAtomic::get</c> returns a reference
+    /// that lasts as long as its static. A backend keeps PostgreSQL's shared memory mapped at one address until it
+    /// exits, so the address can be kept in a static field and used on any of its threads without a lease. Retirement
+    /// at exit doesn't wait for such use; work that must finish before then still takes a lease. The postmaster
+    /// replaces shared memory when it reinitializes it after a crash, so there this throws.
+    /// Inline spinlocks still require <see cref="Read"/>, which admits them only on the backend's callback thread.
+    /// </remarks>
+    public unsafe T* DangerousGetPointer() => (T*)_registration.BackendAddress();
+
+    /// <summary>
     /// Registers the exact aggregate layout and deferred initializer.
     /// </summary>
     /// <param name="initializer">Writes the initial value into checked native storage.</param>

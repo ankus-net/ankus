@@ -41,7 +41,7 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.Contains(emission.ReplaceLineEndings("\n"), CallbackProperties(driver)!);
         Assert.Contains("global::Functions.@Handle(argument0, argument1)", emission);
         Assert.Contains("global::Ankus.CompilerServices.NativeRawCallback.ValidateBinding<global::Hook>()", emission);
-        Assert.Contains("global::Ankus.CompilerServices.NativeRawCallback.ValidateBinding<global::Hook>(ref s_accepted)", emission);
+        Assert.Contains("global::Ankus.CompilerServices.NativeRawCallback.ValidateBinding<global::Hook>(in callbackScope, ref s_accepted)", emission);
         AssertCallbackCompiles(second);
     }
 

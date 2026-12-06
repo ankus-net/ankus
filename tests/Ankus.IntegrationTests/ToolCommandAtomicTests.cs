@@ -69,6 +69,15 @@ public sealed partial class ToolCommandTests
 
         await ExecutePackageGucAsync(first, "BEGIN; SELECT atomic_compare(107, 102); ROLLBACK");
         Assert.AreEqual("107|74|1", await PackageGucScalarAsync(second, "SELECT atomic_snapshot()"));
+
+        // A backend keeps one address for its life and uses it on any thread without a lease. The postmaster, which
+        // replaces the segment after a crash, is refused one.
+        Assert.AreEqual("107|True|211", await PackageGucScalarAsync(first, "SELECT atomic_lasting(211)"));
+        Assert.AreEqual("211|True|213", await PackageGucScalarAsync(first, "SELECT atomic_lasting(213)"));
+        Assert.AreEqual(213L, await PackageGucScalarAsync(second, "SELECT atomic_acquire()"));
+        await ExecutePackageGucAsync(second, "SELECT atomic_release(107)");
+        Assert.AreEqual("107|74|1", await PackageGucScalarAsync(first, "SELECT atomic_snapshot()"));
+        Assert.AreEqual(1, await PackageGucScalarAsync(first, "SELECT atomic_refusal()"));
         int logLength = cluster.ReadServerLog().Length;
         using (Process backend = Process.GetProcessById(first.ProcessID))
         {
@@ -88,6 +97,8 @@ public sealed partial class ToolCommandTests
             "The original postmaster worker must update the replacement segment without being recreated.");
         await ExecutePackageGucAsync(recovered, "SELECT atomic_work(10, false)");
         Assert.AreEqual("113|74|2", await PackageGucScalarAsync(recovered, "SELECT atomic_snapshot()"));
+        Assert.AreEqual("113|True|113", await PackageGucScalarAsync(recovered, "SELECT atomic_lasting(113)"));
+        Assert.AreEqual(1, await PackageGucScalarAsync(recovered, "SELECT atomic_refusal()"));
         Assert.AreEqual(42, await PackageGucScalarAsync(recovered, "SELECT 42"));
         await ExecutePackageGucAsync(recovered, "SELECT atomic_stop_worker()");
     }
@@ -127,7 +138,9 @@ public sealed partial class ToolCommandTests
             private static readonly PgAtomic<Marker> Tag = new("ankus_atomic_probe.tag");
             private static readonly PgAtomic<double> DoubleValue = new("ankus_atomic_probe.double");
             private static readonly PgAtomic<float> SingleValue = new("ankus_atomic_probe.single");
+            private static readonly PgAtomic<int> Refusal = new("ankus_atomic_probe.refusal");
             private static int s_initializations;
+            private static nint s_lasting;
             private static Timer? s_worker;
 
             [PgGucBool("ankus_atomic_probe.fail_startup", false, "Fail initialization")]
@@ -145,9 +158,24 @@ public sealed partial class ToolCommandTests
                 PgSharedMemory.Initialize(Pulse);
                 PgSharedMemory.Initialize(WorkerEpoch);
                 PgSharedMemory.Initialize(Stop);
+                PgSharedMemory.Initialize(Refusal);
                 PgSharedMemory.Initialize(Order, () =>
                 {
                     StartWorker();
+                    try
+                    {
+                        unsafe
+                        {
+                            Count.DangerousGetPointer();
+                        }
+
+                        Refusal.Value = 3;
+                    }
+                    catch (InvalidOperationException exception)
+                    {
+                        Refusal.Value = exception.Message.Contains("only in a backend", StringComparison.Ordinal) ? 1 : 2;
+                    }
+
                     return Task.Run(() => Count.Value + 1).GetAwaiter().GetResult();
                 });
                 PgSharedMemory.Initialize(Gate);
@@ -237,6 +265,28 @@ public sealed partial class ToolCommandTests
 
             [PgFunction]
             public static long AtomicCompare(long value, long comparand) => Count.CompareExchange(value, comparand);
+
+            [PgFunction]
+            public static unsafe string AtomicLasting(long value)
+            {
+                nint address = (nint)Count.DangerousGetPointer();
+                if (s_lasting == 0)
+                {
+                    s_lasting = address;
+                }
+
+                long previous = Task.Run(() => Interlocked.Exchange(ref *(long*)address, value)).GetAwaiter().GetResult();
+                return string.Create(CultureInfo.InvariantCulture, $"{previous}|{address == s_lasting}|{Count.ReadAcquire()}");
+            }
+
+            [PgFunction]
+            public static long AtomicAcquire() => Count.ReadAcquire();
+
+            [PgFunction]
+            public static void AtomicRelease(long value) => Count.WriteRelease(value);
+
+            [PgFunction]
+            public static int AtomicRefusal() => Refusal.Value;
 
             [PgFunction]
             public static void AtomicFail(bool native, long value)

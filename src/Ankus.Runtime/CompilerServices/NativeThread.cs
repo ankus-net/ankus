@@ -3,14 +3,61 @@ using System;
 namespace Ankus.CompilerServices;
 
 /// <summary>
-/// Holds the backend state that every raw native call checks, so a call finds all of it with one thread-static read.
+/// Holds the backend state that callbacks bind and raw native calls check, so either finds all of it with one
+/// thread-static read.
 /// </summary>
 /// <remarks>
-/// Each thread-static field costs a lookup of its own, and a raw call used to make four of them before it entered
-/// PostgreSQL. The callback's capability, the innermost failed scope and the held lock leases now share this object.
+/// Each thread-static field costs a lookup of its own, which in a Native AOT shared library is a call into the C
+/// library's thread-local storage. A generated callback used to make seven of them to bind its backend, configuration,
+/// logging and memory capabilities and restore them, and a raw call four before it entered PostgreSQL.
 /// </remarks>
 internal sealed class NativeThread
 {
+    /// <summary>
+    /// The innermost callback's guarded backend entry point, or zero outside a callback.
+    /// </summary>
+    internal nint _execute;
+
+    /// <summary>
+    /// How many callbacks with a backend binding are active on this thread.
+    /// </summary>
+    internal int _callbackDepth;
+
+    /// <summary>
+    /// How many of those callbacks may only release resources while a query aborts.
+    /// </summary>
+    internal int _abortCleanupDepth;
+
+    /// <summary>
+    /// The innermost open SPI session, or null.
+    /// </summary>
+    internal SpiSession? _session;
+
+    /// <summary>
+    /// The innermost configuration scope's native read entry point, or zero.
+    /// </summary>
+    internal nint _gucRead;
+
+    /// <summary>
+    /// How many configuration scopes are active on this thread.
+    /// </summary>
+    internal int _gucDepth;
+
+    /// <summary>
+    /// The innermost logging scope's native entry point, or zero.
+    /// </summary>
+    internal nint _log;
+
+    /// <summary>
+    /// How many logging scopes are active on this thread.
+    /// </summary>
+    internal int _logDepth;
+
+    /// <summary>
+    /// The logging depth whose cleanup callback carries terminal diagnostics through its memory capability.
+    /// </summary>
+    internal int _memoryTerminalLogDepth;
+
     /// <summary>
     /// The active callback's native capability, or zero outside a callback.
     /// </summary>
@@ -65,10 +112,4 @@ internal sealed class NativeThread
     /// therefore applies only at the callback depth where the scope started.
     /// </remarks>
     internal Exception? ScopeFailure => _invocation is { Failure: { } failure } invocation && invocation.Depth == _depth ? failure : null;
-
-    /// <summary>
-    /// Gets whether a raw call may enter PostgreSQL without the checks that would otherwise refuse it: no guarded scope
-    /// has failed and no spinlock guard or lightweight-lock access is held.
-    /// </summary>
-    internal bool AdmitsBackendCalls => ScopeFailure is null && _spinLease is null && _sharedBorrows == 0;
 }

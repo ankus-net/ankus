@@ -178,17 +178,14 @@ internal static class NativeErrorBridge
          * call that catches its own error there would discard the caller's, and the caller's
          * re-throw would report "errstart was not called". Copy such an error first, so it
          * can be pushed back once the guarded failure has been flushed. */
-        static AnkusPendingError *
-        ankus_pending_error_save(void)
+        static pg_noinline AnkusPendingError *
+        ankus_pending_error_copy(void)
         {
             /* Every flush resets ErrorContext, and a pending error keeps its text there, so an
              * empty ErrorContext proves that none is pending without raising a probe error. An
              * ERROR inside a critical section, with ExitOnAnyError or during process exit
-             * would escalate, and none may be raised while ErrorContext itself is being reset,
-             * so those callers are left unprotected. */
-            /* A reset context with no children holds nothing, which every raw call finds without a function call. */
-            if (ankus_memory_error_cleanup || (ErrorContext->isReset && ErrorContext->firstchild == NULL) ||
-                MemoryContextIsEmpty(ErrorContext) || CritSectionCount > 0 || ExitOnAnyError || proc_exit_inprogress)
+             * would escalate, so those callers are left unprotected. */
+            if (MemoryContextIsEmpty(ErrorContext) || CritSectionCount > 0 || ExitOnAnyError || proc_exit_inprogress)
                 return NULL;
 
             MemoryContext caller = CurrentMemoryContext;
@@ -245,6 +242,19 @@ internal static class NativeErrorBridge
             pending->context = context;
             pending->data = data;
             return pending;
+        }
+
+        /* Saves a pending error with ankus_pending_error_copy. No error may be raised while
+         * ErrorContext itself is being reset, so that caller is left unprotected too. A reset
+         * context with no children holds nothing, which every raw call finds here, inline, as
+         * the copy's frame cost a raw call as much again as the check. */
+        static inline AnkusPendingError *
+        ankus_pending_error_save(void)
+        {
+            if (ankus_memory_error_cleanup || (ErrorContext->isReset && ErrorContext->firstchild == NULL))
+                return NULL;
+
+            return ankus_pending_error_copy();
         }
 
         /* Pushes a saved error back after the guarded failure that caught it was flushed. */
@@ -835,8 +845,9 @@ internal static class NativeErrorBridge
             MemoryContextDelete((MemoryContext) context);
         }
 
-        static MemoryContext
-        ankus_error_recovery_context(MemoryContext caller)
+        /* Kept out of line, where its loop variable lives across no caller's setjmp. */
+        static pg_noinline MemoryContext
+        ankus_error_recovery_ancestor(MemoryContext caller)
         {
             for (MemoryContext ancestor = caller; ancestor != NULL; ancestor = MemoryContextGetParent(ancestor))
             {
@@ -847,6 +858,20 @@ internal static class NativeErrorBridge
             }
 
             return caller;
+        }
+
+        static inline MemoryContext
+        ankus_error_recovery_context(MemoryContext caller)
+        {
+            /* Only ErrorContext and its descendants are beneath it, so with no children it is the
+             * only one. That's the usual case, and finding it costs no walk through the caller's
+             * ancestors, which cost a callback about 45 instructions. */
+            if (caller != ErrorContext && ErrorContext != NULL && ErrorContext->firstchild == NULL)
+            {
+                return caller;
+            }
+
+            return ankus_error_recovery_ancestor(caller);
         }
 
         static void

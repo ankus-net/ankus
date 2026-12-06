@@ -193,23 +193,27 @@ internal static class NativeMemoryBridge
         {
             ankus_memory_completion_ensure();
             ankus_shared_prepare();
-            memset(memory, 0, sizeof(*memory));
-            memory->provider = (intptr_t) &ankus_memory_provider;
-            memory->current = CurrentMemoryContext;
-            memory->invoke = ankus_memory_invoke;
-            memory->result_context = CurrentMemoryContext;
-            memory->interrupt_pending = &InterruptPending;
-            memory->failed_frames = &ankus_recovery_failed_frames;
+            /* One initializer stores every field directly; a memset first cost about as much as the
+             * remaining stores. Fields it doesn't name are zero. */
+            *memory = (AnkusMemoryApi)
+            {
+                .provider = (intptr_t) &ankus_memory_provider,
+                .current = CurrentMemoryContext,
+                .invoke = ankus_memory_invoke,
+                .result_context = CurrentMemoryContext,
+                .interrupt_pending = &InterruptPending,
+                .failed_frames = &ankus_recovery_failed_frames,
         #ifdef WIN32
-            memory->signal_queue = &pg_signal_queue;
-            memory->signal_mask = &pg_signal_mask;
+                .signal_queue = &pg_signal_queue,
+                .signal_mask = &pg_signal_mask,
         #endif
-            /* Lets managed code read flat values in place: bytes always, and text when the database
-             * encoding needs no conversion to UTF-8. */
-            memory->direct_reads = GetDatabaseEncoding() == PG_UTF8 ? 2 : 1;
-            /* With failed_frames, lets managed code repeat a binding check it already passed without entering here. */
-            memory->error_cleanup = &ankus_memory_error_cleanup;
-            memory->call = ankus_memory_call;
+                /* Lets managed code read flat values in place: bytes always, and text when the database
+                 * encoding needs no conversion to UTF-8. */
+                .direct_reads = GetDatabaseEncoding() == PG_UTF8 ? 2 : 1,
+                /* With failed_frames, lets managed code repeat a binding check it already passed without entering here. */
+                .error_cleanup = &ankus_memory_error_cleanup,
+                .call = ankus_memory_call,
+            };
         }
 
         typedef struct AnkusMemoryAllocation AnkusMemoryAllocation;

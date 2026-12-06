@@ -81,6 +81,10 @@ internal static class NativeRecoveryBridge
         static bool
         ankus_recovery_failed(AnkusError *error)
         {
+            /* The count covers every failed frame, so the usual answer needs no walk. */
+            if (ankus_recovery_failed_frames == 0)
+                return false;
+
             for (AnkusRecoveryFrame *frame = ankus_recovery_frame; frame != NULL; frame = frame->previous)
             {
                 if (!frame->failed)
@@ -126,7 +130,11 @@ internal static class NativeRecoveryBridge
                 if (ANKUS_LOG_LEVEL_TERMINAL(frame->failure.report_level - 1))
                     ankus_recovery_store(frame->previous, &frame->failure);
 
-                ankus_release_error(error);
+                /* Diagnostics are written only with a failing status, so an error a call that
+                 * succeeded never wrote, which a caller need not clear, owns nothing. */
+                if (status != 0)
+                    ankus_release_error(error);
+
                 *error = frame->failure;
                 memset(&frame->failure, 0, sizeof(frame->failure));
                 return 1;
