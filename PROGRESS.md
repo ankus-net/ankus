@@ -767,7 +767,10 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   0.2.39 pack all nine passed, restoring runtime `10.0.15-ankus.4`. On an idle
   host the median of each run's loop medians was 1.65 ms on 0.2.39 against
   1.70 ms on 0.2.38, a gap inside the spread between runs, so callgrind's
-  counts above measure the change.
+  counts above measure the change. 0.2.39 shipped from `8ad8c42c` (release run
+  47617544477), and nuget.org listed its seven packages about 9 minutes after
+  it finished. The same check from nuget.org, with the tool and
+  `Ankus.Runtime` reporting that commit, passed all nine tests.
 
 - A power outage on 2026-11-23 cut CI run 45292881030 for #225: the Linux and
   Windows runners restarted mid-suite, and the MacBook lost DNS for about four
