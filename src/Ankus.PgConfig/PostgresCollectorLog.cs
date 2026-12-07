@@ -152,9 +152,8 @@ internal sealed class PostgresCollectorLog(string dataDirectory, string nativeFi
     private static List<(string Destination, string Path)> ReadCurrentFiles(string dataDirectory)
     {
         var files = new List<(string Destination, string Path)>();
-        foreach (string entry in ReadFrom(Path.Join(dataDirectory, "current_logfiles"), 0).Split('\n'))
+        foreach (string line in ReadFrom(Path.Join(dataDirectory, "current_logfiles"), 0).ReplaceLineEndings("\n").Split('\n'))
         {
-            string line = entry.TrimEnd('\r');
             int space = line.IndexOf(' ', StringComparison.Ordinal);
             if (space > 0 && space < line.Length - 1)
             {
