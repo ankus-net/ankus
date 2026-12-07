@@ -389,12 +389,12 @@ Use `AnkusUpgradeScript` items to select SQL upgrades. See
 [upgrading an extension](/getting-started/publishing/#upgrade-an-existing-extension)
 for file naming, tokens, and native library versioning.
 
-Pin the SDK version in the project (`Ankus.Sdk/0.2.39`) or centrally in `global.json`:
+Pin the SDK version in the project (`Ankus.Sdk/0.2.40`) or centrally in `global.json`:
 
 ```json
 {
   "msbuild-sdks": {
-    "Ankus.Sdk": "0.2.39"
+    "Ankus.Sdk": "0.2.40"
   }
 }
 ```

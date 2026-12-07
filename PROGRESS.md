@@ -818,8 +818,15 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   prints its bind failure once, and the cluster starts once the port is free.
   Unit tests cover a late `current_logfiles`, csvlog-only output, a log
   directory outside the data directory, and files the snapshot never saw or
-  rotation emptied. On Linux x64 with PostgreSQL 18.7 the new test, the
-  collector rotation test and the startup recovery test pass.
+  rotation emptied. #280's CI (47921747696) passed on Linux x64 and macOS ARM64
+  with PostgreSQL 18 and on Windows x64 with 17, each job running all 15,586
+  tests with none failed, and the full suite passed on Linux x64 against the
+  PGDG 18.7 package. Before 0.2.40, a consumer check on Linux x64 with PGDG
+  18.7 started a cluster in a new home, added `logging_collector = 'on'` to
+  its `postgresql.auto.conf`, stopped it, held its port with another listener
+  and started it again. 0.2.39 from nuget.org printed only the hand-off. A
+  local 0.2.40 pack printed the collector's file with the bind failure, and
+  both started once the port was free.
 - Scheduled platform versions run 44559769049 lost one Windows/PostgreSQL 16.15
   case before its test body ran. One second after `initdb` shut the new cluster
   down, the server started, and its checkpointer exited with `FATAL: incorrect
