@@ -478,7 +478,8 @@ every start. To have PostgreSQL write and rotate its own log files, pass
 `--postgresql-conf logging_collector=on` with any of PostgreSQL's other logging
 settings. The file above then only receives output from before the collector
 starts, and `current_logfiles` in the data directory names PostgreSQL's current
-file.
+file. When a start fails after the collector takes over, as when another server
+holds the port, Ankus also prints what the collector wrote during that start.
 
 Choose a different port or pass literal PostgreSQL settings when starting:
 

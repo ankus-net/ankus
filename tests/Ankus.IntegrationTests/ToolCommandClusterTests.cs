@@ -266,6 +266,61 @@ public sealed partial class ToolCommandTests
     }
 
     /// <summary>
+    /// A start that fails after PostgreSQL's logging collector takes over the server's output reports the collector's
+    /// error, whether <c>--postgresql-conf</c> or <c>postgresql.auto.conf</c>, as <c>ALTER SYSTEM</c> and log tools
+    /// write it, turns the collector on. Each failure reports only its own messages from a file the collector appends to,
+    /// and the cluster starts once the port is free.
+    /// </summary>
+    [TestMethod]
+    public async Task CollectorStartupErrorsReachTheCaller()
+    {
+        CancellationToken token = context.CancellationToken;
+        string home = CreateDirectory();
+        var cluster = new PostgresDevelopmentCluster(s_installation, home);
+        using PortReservation reservation = PortReservation.Create();
+        string[] start = ["start", "--home", home, "--pg", MajorText(), "--pg-config", s_installation.PgConfigPath,
+            "--port", reservation.Port.ToString(CultureInfo.InvariantCulture)];
+        try
+        {
+            ProcessResult option = await InvokeAsync([.. start, "--postgresql-conf", "logging_collector=on",
+                "--postgresql-conf", "log_filename=postgresql-%a.log"], token).WaitAsync(TimeSpan.FromMinutes(2), token);
+            AssertCollectorBindFailure(option);
+            await File.AppendAllTextAsync(Path.Join(cluster.DataDirectory, "postgresql.auto.conf"),
+                "logging_collector = 'on'\nlog_filename = 'postgresql-%a.log'\n", token);
+            ProcessResult altered = await InvokeAsync(start, token).WaitAsync(TimeSpan.FromMinutes(2), token);
+            AssertCollectorBindFailure(altered);
+            reservation.Dispose();
+            ProcessResult started = await InvokeAsync(start, token).WaitAsync(TimeSpan.FromMinutes(2), token);
+            Assert.AreEqual(0, started.ExitCode, started.StandardError);
+            await using NpgsqlConnection connection = await OpenDevelopmentConnectionAsync(reservation.Port, token);
+            await using var collector = new NpgsqlCommand("SHOW logging_collector", connection);
+            Assert.AreEqual("on", await collector.ExecuteScalarAsync(token));
+        }
+        finally
+        {
+            await cluster.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Checks that a failed start's error names the collector's file and its bind failure, once, after the server's
+    /// stderr, which holds only the collector's hand-off.
+    /// </summary>
+    /// <param name="result">The failed <c>ankus start</c>.</param>
+    private static void AssertCollectorBindFailure(ProcessResult result)
+    {
+        Assert.AreNotEqual(0, result.ExitCode, result.StandardOutput);
+        const string Failure = "FATAL:  could not create any TCP/IP sockets";
+        int collector = result.StandardError.IndexOf("PostgreSQL's logging collector wrote to ", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, collector, result.StandardError);
+        string collected = result.StandardError[collector..];
+        Assert.AreEqual(1, collected.Split(Failure).Length - 1, result.StandardError);
+        Assert.Contains("database system is shut down", collected);
+        Assert.DoesNotContain(Failure, result.StandardError[..collector]);
+        Assert.Contains("redirecting log output to logging collector process", result.StandardError[..collector]);
+    }
+
+    /// <summary>
     /// Reads the stderr file PostgreSQL's logging collector names in <c>current_logfiles</c>.
     /// </summary>
     // pg_rotate_logfile only asks the collector to rotate, so the message can still reach the file before the one

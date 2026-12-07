@@ -32,6 +32,11 @@ public sealed partial class PostgresDevelopmentCluster
     private static readonly TimeSpan s_statusRetryDelay = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
+    /// Bounds the wait for PostgreSQL's logging collector to write a failed start's messages.
+    /// </summary>
+    private static readonly TimeSpan s_collectorWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// Lists the libpq variables pg_regress removes from its temporary instance's environment.
     /// </summary>
     private static readonly string[] s_clearedClientVariables = ["PGCHANNELBINDING", "PGCLIENTENCODING", "PGCONNECT_TIMEOUT",
@@ -152,6 +157,7 @@ public sealed partial class PostgresDevelopmentCluster
         // reproducing Ankus's naming, which differs on Windows. The .ankus-cluster marker stays the label alone,
         // which every Ankus version checks before it uses a cluster.
         await ReplaceFileAsync(Path.Join(DataDirectory, ".ankus-log"), _log.NativeFilePath + "\n", cancellationToken).ConfigureAwait(false);
+        PostgresCollectorLog collector = PostgresCollectorLog.Capture(DataDirectory, _log.NativeFilePath);
         try
         {
             string[] arguments = ["start", "-l", _log.NativeFilePath, "-w", "-t",
@@ -238,6 +244,15 @@ public sealed partial class PostgresDevelopmentCluster
             try
             {
                 diagnostics = ReadServerLog(CancellationToken.None);
+                if (startupError is not OperationCanceledException)
+                {
+                    // With the logging collector on, the error that ended the start is in the collector's file.
+                    string collected = await collector.ReadAsync(s_collectorWait, CancellationToken.None).ConfigureAwait(false);
+                    if (collected.Length != 0)
+                    {
+                        diagnostics += (diagnostics.Length == 0 || diagnostics.EndsWith('\n') ? string.Empty : "\n") + collected;
+                    }
+                }
             }
             // codeql[cs/catch-of-all-exceptions] A startup failure is reported together with any cleanup or log failure that followed it.
             catch (Exception logError)
