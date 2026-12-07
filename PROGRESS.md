@@ -802,6 +802,24 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   diagnostics tests. #225's CI (45297252927) passed on Linux x64, Windows x64
   and macOS ARM64, each job running all 1,415 build and 5,642 integration
   tests with none failed.
+- A development cluster start that failed after PostgreSQL handed its output to
+  the logging collector reported only `redirecting log output to logging
+  collector process`. The error itself, such as another server holding the
+  port, went to the file `current_logfiles` names. It showed up on Windows
+  after a log tool turned the collector on in `postgresql.auto.conf` while
+  another Ankus home's cluster held the same port. A start now records the
+  collector's files first, and a failed start reports the text the collector
+  added during it. The collector's own process can name its file after the
+  postmaster exits, so when that start's stderr shows the hand-off the report
+  waits up to 10 seconds for the postmaster's last message. A new test fails
+  `ankus start` on a held port with the collector turned on by
+  `--postgresql-conf` and then by `postgresql.auto.conf`, both appending to one
+  day-named file. Before the change each printed only the hand-off; now each
+  prints its bind failure once, and the cluster starts once the port is free.
+  Unit tests cover a late `current_logfiles`, csvlog-only output, a log
+  directory outside the data directory, and files the snapshot never saw or
+  rotation emptied. On Linux x64 with PostgreSQL 18.7 the new test, the
+  collector rotation test and the startup recovery test pass.
 - Scheduled platform versions run 44559769049 lost one Windows/PostgreSQL 16.15
   case before its test body ran. One second after `initdb` shut the new cluster
   down, the server started, and its checkpointer exited with `FATAL: incorrect
