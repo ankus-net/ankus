@@ -826,7 +826,12 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   its `postgresql.auto.conf`, stopped it, held its port with another listener
   and started it again. 0.2.39 from nuget.org printed only the hand-off. A
   local 0.2.40 pack printed the collector's file with the bind failure, and
-  both started once the port was free.
+  both started once the port was free. 0.2.40 shipped from `e9ba8ade` (release
+  run 47943314397), and nuget.org listed its seven packages about 7 minutes
+  after it finished. From nuget.org, with the tool reporting that commit, the
+  same check printed the bind failure on Linux x64, and on Windows x64 with
+  PostgreSQL 18.6 a second Ankus home whose cluster held the same port made
+  the first home's start print the collector's bind failure.
 - Scheduled platform versions run 44559769049 lost one Windows/PostgreSQL 16.15
   case before its test body ran. One second after `initdb` shut the new cluster
   down, the server started, and its checkpointer exited with `FATAL: incorrect
