@@ -34,36 +34,43 @@ The repository and generated projects select SDK 10.0.400 or a later stable
 installs the latest stable 10.0 SDK. This selection must remain separate from the
 runtime included in published extensions.
 
-`eng/Ankus.Ci.cs` pins upstream 10.0.15 as shipped (dotnet/dotnet
-`8e0f8ed2312954727f8919d7d1c2f78b483b4ee7`, whose `src/runtime` is dotnet/runtime
-`a3788b71495457354b64ca8040b6ded5ff6ca4f9` plus the release's security changes),
-fork commit `ff1963c8697a214ba1bee975e6993d8b935f57b5`, runtime and compiler-host packages
-`10.0.15-ankus.4`, and ILCompiler targets/framework packs `10.0.15`. The fork's
-last commit records in the child fork handler that a forked process isn't the
+`eng/Ankus.Ci.cs` pins upstream 10.0.16 as shipped (dotnet/dotnet
+`70751fcf866e05a69b085a8d9e233b5da81aef80`, whose `src/runtime` is dotnet/runtime
+`e90aefe1c96f1632dd6892fb72fc179ef60d64a6` plus the release's security changes),
+fork commit `6be58479339546f0154891d7ab99b2a127f99dc6` on `ankus/runtime-10.0.16`,
+runtime and compiler-host packages `10.0.16-ankus.1`, and ILCompiler
+targets/framework packs `10.0.16`. The fork's patches carry over from the 10.0.15
+line unchanged. The newest records in the child fork handler that a forked process isn't the
 fork host, so entering and leaving a managed callback no longer calls `getpid`.
 glibc doesn't cache the process ID, and those two system calls cost a PostgreSQL
-backend about 160 ns on every hook and callback. The two commits before it read
+backend about 160 ns on every hook and callback. The two before it read
 the lock spin settings without class construction and add a probe for it. Those settings are read when a lock is first contended, which can
 happen inside UTF8Encoding's class constructor, and reading them through
 `Environment`, `AppContext` and `short.Parse` needed that constructor's result, so
-the process aborted without a message. The three commits before them stop fork support from
+the process aborted without a message. The three before them stop fork support from
 failing the process when a runtime thread is slow to run: each wait reports what
 it waits for after 10 seconds and then every minute. They also keep a finalizer
 that exits during host retirement from allocating thread statics, and count only
 live threads in the fork probes.
-10.0.15 fixes
+10.0.16 fixes CVE-2026-128145 in the JSON and CBOR readers, CVE-2026-133284 and
+CVE-2026-133301 in TLS authentication on Linux, CVE-2026-133285 in the ZIP reader,
+CVE-2026-133293 in asynchronous sockets on Windows and CVE-2026-136570 in
+System.Text.Json, all in library code that Native AOT compiles into an extension
+that uses it. 10.0.15 fixed
 the runtime denial of service in CVE-2026-109475 (GHSA-3g4v-f5gv-c7xf), and 10.0.14
 fixed the Brotli decoder in GHSA-p3jp-9v83-76w9, for which NuGet audit rejects the
 earlier ILCompiler and Native AOT packs. `Ankus.Runtime` references
-System.Formats.Cbor 10.0.15, which fixes CVE-2026-118747 in the reader behind
-serialized types. The fork keeps upstream's fix for dotnet/runtime#135912, which
-10.0.15 still lacks: on Unix x64 a GC suspension in a
+System.Formats.Cbor 10.0.16, which fixes CVE-2026-128145 and CVE-2026-118747 in the reader behind
+serialized types. Upstream 10.0.16 downloads NuGet.Packaging for its build tasks
+without restoring its dependencies, so the fork no longer references a patched
+Pkcs package there. The fork keeps upstream's fix for dotnet/runtime#135912, which
+10.0.16 still lacks: on Unix x64 a GC suspension in a
 self-recursive tail call's epilogue hijacked a slot of the caller's frame instead
 of the return address. A runtime fix changes every extension's embedded runtime
 and the compiler, so it needs a new package version; a release skips a runtime
 version that nuget.org already has. The SDK target and per-RID package properties
 carry matching target runtime and host compiler identities. Framework runtime
-packs also use 10.0.15 instead of following the installed SDK's default patch. Check
+packs also use 10.0.16 instead of following the installed SDK's default patch. Check
 `PROGRESS.md` for completed platform evidence and recheck upstream servicing
 before each release.
 
@@ -139,16 +146,21 @@ design-time build test's data rows, which see RC2's preview notice (NETSDK1057);
 a release SDK does not print it. That test now ignores the notice, which the SDK
 prints for every project on a preview.
 
-The `net11.0` line builds on .NET 11.0.0 as shipped (dotnet/dotnet
-`297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f`, whose `src/runtime` is dotnet/runtime
-`deae2e32bf0e018e09d64597b7c59b62b73bb3ce` plus the release's version changes),
-fork commit `8a72b6f1dc0fc329e59f0dd3bfde9f29e5cd9b8c` on
-`ankus/runtime-11.0.0`, runtime and compiler-host packages `11.0.0-ankus.4`, and
-ILCompiler and framework packs `11.0.0`. Its last six commits are the 10.0.15
-line's fork-host, lock-statics and fork-support changes. The fork branch imports the shipped
-`src/runtime` as a commit on the dotnet/runtime commit and merges it over the
-RC3 port; the five conflicts were upstream changes between RC3 and 11.0.0, and
-the build tasks keep the patched Pkcs package. Generated `net11.0` solutions pin
+The `net11.0` line builds on .NET 11.0.1 as shipped (dotnet/dotnet
+`d203efbcc95e6e682202de9bfe890a1bfd20a3f9`, whose `src/runtime` is dotnet/runtime
+`ee358105ac01d75539f3b08a5afd8230664af4ff` plus the release's security changes),
+fork commit `8f31f8a0551ae27243edcab3755639d7f2430b5a` on
+`ankus/runtime-11.0.1`, runtime and compiler-host packages `11.0.1-ankus.1`, and
+ILCompiler and framework packs `11.0.1`. It carries the same security fixes as
+10.0.16, and its fork-host, lock-statics and fork-support changes match the
+10.0 line's. Each servicing release imports the shipped `src/runtime` as a commit
+on the dotnet/runtime commit and merges it over the previous fork branch. For
+11.0.1 the conflicts were all in files the two shipped versions changed, and the
+fork's patches carry over unchanged. The build tasks reference the SDK's
+NuGet.Packaging, so the line no longer pins a Pkcs package. CI builds the line
+with SDK 11.0.101, which ships the 11.0.1 runtime. CVE-2026-136567, in the NuGet
+client, affects only the .NET 10 SDKs before 10.0.405, and CI installs the latest
+10.0 SDK. Generated `net11.0` solutions pin
 SDK 11.0.100 with `latestFeature` and no prerelease SDKs. SDK 11.0.100 no longer
 loses the documentation file in an optimized Native AOT publish, but Ankus keeps
 `UseOptimizedPublish` off so extensions publish through the full build.

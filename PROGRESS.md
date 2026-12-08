@@ -129,7 +129,7 @@ version jobs instead of four, and the rerun passed.
 | Runtime line | Evidence and remaining requirements |
 | --- | --- |
 | .NET 10 LTS | Patched runtime **10.0.13-ankus.1** passes complete suites for every supported PostgreSQL major on Linux x64, macOS ARM64, Windows x64 and Intel macOS. A release rehearsal on the commit to be released remains before 0.1.0. |
-| .NET 11 STS | Supported since 0.2.27. The `net11.0` line (fork `ffd1737f` on .NET 11.0.0, packages `11.0.0-ankus.1`) is selected by `Ankus.Sdk`, offered by `ankus new --framework net11.0`, and built by CI and releases. On 11.0.0 its runtime passes the fork probes on Linux x64, and the complete suite with every repository extension on `net11.0` passes for PostgreSQL 13–19 on Linux x64, macOS ARM64, Windows x64 and Intel macOS, and for 18 on Linux ARM64. |
+| .NET 11 STS | Supported since 0.2.27. The `net11.0` line (fork `8f31f8a0` on .NET 11.0.1, packages `11.0.1-ankus.1`) is selected by `Ankus.Sdk`, offered by `ankus new --framework net11.0`, and built by CI and releases. On 11.0.0 its runtime passes the fork probes on Linux x64, and the complete suite with every repository extension on `net11.0` passes for PostgreSQL 13–19 on Linux x64, macOS ARM64, Windows x64 and Intel macOS, and for 18 on Linux ARM64. |
 | Later LTS/STS releases | Repeat explicit compiler/runtime/RID and packed-consumer acceptance, following upstream support lifecycles and servicing supported majors. |
 
 See the [public support policy](docs/src/content/docs/reference/dotnet-support.md)
@@ -832,6 +832,25 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   same check printed the bind failure on Linux x64, and on Windows x64 with
   PostgreSQL 18.6 a second Ankus home whose cluster held the same port made
   the first home's start print the collector's bind failure.
+- .NET 10.0.16 and 11.0.1 shipped on 2026-12-08 as security releases. Six of
+  their fixes are in library code Native AOT compiles into an extension that
+  uses it: CVE-2026-128145 in the JSON and CBOR readers, CVE-2026-133284 and
+  CVE-2026-133301 in TLS authentication on Linux, CVE-2026-133285 in the ZIP
+  reader, CVE-2026-133293 in asynchronous sockets on Windows and
+  CVE-2026-136570 in System.Text.Json. Both lines move to them. The fork
+  branches `ankus/runtime-10.0.16` and `ankus/runtime-11.0.1` import
+  dotnet/dotnet's shipped `src/runtime` (10.0.16: tree `0305c2f7`, dotnet/runtime
+  `e90aefe1` plus 82 files of release changes; 11.0.1: tree `994a200e`,
+  dotnet/runtime `ee358105` plus 68 files) and merge it over the previous fork
+  branch. Every conflict was in a file the two shipped versions changed, so
+  each took the new release's side, and the fork's patch set, compared line by
+  line, is identical before and after. The one exception is the patched Pkcs
+  package the build tasks referenced: upstream now downloads NuGet.Packaging
+  without restoring its dependencies on 10.0 and uses the SDK's on 11.0, so the
+  fork drops it. Runtime and compiler-host packages become `10.0.16-ankus.1`
+  and `11.0.1-ankus.1` with ILCompiler 10.0.16 and 11.0.1, `Ankus.Runtime`'s
+  System.Formats.Cbor and `Ankus.PgConfig`'s System.Diagnostics.EventLog move
+  to 10.0.16, and CI builds the `net11.0` line with SDK 11.0.101.
 - Scheduled platform versions run 44559769049 lost one Windows/PostgreSQL 16.15
   case before its test body ran. One second after `initdb` shut the new cluster
   down, the server started, and its checkpointer exited with `FATAL: incorrect
