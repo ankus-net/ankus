@@ -850,7 +850,23 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   fork drops it. Runtime and compiler-host packages become `10.0.16-ankus.1`
   and `11.0.1-ankus.1` with ILCompiler 10.0.16 and 11.0.1, `Ankus.Runtime`'s
   System.Formats.Cbor and `Ankus.PgConfig`'s System.Diagnostics.EventLog move
-  to 10.0.16, and CI builds the `net11.0` line with SDK 11.0.101.
+  to 10.0.16, and CI builds the `net11.0` line with SDK 11.0.101. On Linux x64
+  with Clang 23.1.2, every documented fork probe case passes on both branches
+  on its first run: 50 on 10.0.16 and 47 on 11.0.1, which has no debug-header
+  probe. They cover the retained-service and descendant checks under the
+  workstation collector and under server GC with fixed and dynamic heap counts,
+  active-GC with both collectors, host shutdown, signal masks, host signals,
+  lock statics, delayed threads, debug headers and every diagnostics script,
+  and `dotnet-trace report` opens all five traces. #285's CI (48184854672)
+  built both runtimes on Linux x64, macOS ARM64 and Windows x64 with SDK
+  10.0.405, and each test job ran all 15,586 tests with none failed. On main
+  `dc830dac`, the PostgreSQL versions run (48190248310) passed Linux x64 13
+  through 17 and 19, the platform versions run (48190252367) passed macOS
+  ARM64 13 through 17 and 19 and Windows x64 13 through 16, 18 and 19, the
+  .NET versions run (48190256433) passed the `net11.0` line on Linux x64,
+  macOS ARM64 and Windows x64, and Linux ARM64 (48190260539) passed both
+  lines with PostgreSQL 18. Each of those 23 jobs ran all 15,586 tests with
+  none failed.
 - Scheduled platform versions run 44559769049 lost one Windows/PostgreSQL 16.15
   case before its test body ran. One second after `initdb` shut the new cluster
   down, the server started, and its checkpointer exited with `FATAL: incorrect
