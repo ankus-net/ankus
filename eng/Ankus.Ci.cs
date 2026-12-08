@@ -533,7 +533,7 @@ static void WriteOutput(string name, string value)
 }
 
 // The runtime repository restores from dnceng staging feeds, which carry builds of official package versions, such as
-// Microsoft.NETCore.App.Runtime 10.0.15, before or beside nuget.org's signed copies. Its build and probes therefore get
+// Microsoft.NETCore.App.Runtime 10.0.16, before or beside nuget.org's signed copies. Its build and probes therefore get
 // their own package folder, so no consumer restore on the runner finds a staging copy in the shared cache.
 static void IsolateRuntimeBuildPackages(string repositoryRoot)
 {
@@ -2315,8 +2315,8 @@ internal sealed record RuntimeLine(string TargetFramework, string Base, string C
     /// <summary>
     /// Gets the line for net10.0, which commands use when no line is named.
     /// </summary>
-    internal static RuntimeLine Default { get; } = new("net10.0", "v10.0.15", "ff1963c8697a214ba1bee975e6993d8b935f57b5",
-        "10.0.15-ankus.4", "10.0.15");
+    internal static RuntimeLine Default { get; } = new("net10.0", "v10.0.16", "6be58479339546f0154891d7ab99b2a127f99dc6",
+        "10.0.16-ankus.1", "10.0.16");
 
     /// <summary>
     /// Gets every supported line.
@@ -2324,7 +2324,7 @@ internal sealed record RuntimeLine(string TargetFramework, string Base, string C
     internal static IReadOnlyList<RuntimeLine> All { get; } =
     [
         Default,
-        new("net11.0", "v11.0.0", "8a72b6f1dc0fc329e59f0dd3bfde9f29e5cd9b8c", "11.0.0-ankus.4", "11.0.0"),
+        new("net11.0", "v11.0.1", "8f31f8a0551ae27243edcab3755639d7f2430b5a", "11.0.1-ankus.1", "11.0.1"),
     ];
 
     /// <summary>
