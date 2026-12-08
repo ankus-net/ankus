@@ -16,7 +16,7 @@
     <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
     <PackageVersion Include="System.Diagnostics.EventLog" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Build" Version="18.9.6" />
-    <PackageVersion Include="Docfx.App" Version="2.81.0" />
+    <PackageVersion Include="Docfx.App" Version="2.82.0" />
   </ItemGroup>
 
 </Project>
