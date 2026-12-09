@@ -27,16 +27,6 @@ PostgreSQL's catalog cache context.
 Cache = 5
 ```
 
-<a id="member-5673ff0b820a97e5"></a>
-
-### CurTransaction
-
-The active subtransaction context, when one exists.
-
-```csharp
-CurTransaction = 8
-```
-
 <a id="member-22a06a12683b2e2e"></a>
 
 ### Current
@@ -45,6 +35,16 @@ The context that is current at the native callback boundary.
 
 ```csharp
 Current = 0
+```
+
+<a id="member-5673ff0b820a97e5"></a>
+
+### CurTransaction
+
+The active subtransaction context, when one exists.
+
+```csharp
+CurTransaction = 8
 ```
 
 <a id="member-d9bdbda919f09364"></a>

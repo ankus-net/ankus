@@ -39,7 +39,7 @@ The project.
 `targetVersion` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 The version to upgrade to, or null for the extension's version when it is newer than every
-            script in <code>sql/</code>, or else the next patch.
+script in <code>sql/</code>, or else the next patch.
 
 `previousVersion` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 

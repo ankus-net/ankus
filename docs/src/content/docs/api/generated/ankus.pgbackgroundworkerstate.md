@@ -105,33 +105,6 @@ public override string ToString()
 Returns: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 
-## Properties
-
-<a id="member-9ce0face00cfdf98"></a>
-
-### ProcessId
-
-The running process identifier, or null when no running process was observed.
-
-```csharp
-public int? ProcessId { get; init; }
-```
-
-Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
-
-<a id="member-9ac11fc0eed9d6ce"></a>
-
-### Status
-
-The observed state.
-
-```csharp
-public PgBackgroundWorkerStatus Status { get; init; }
-```
-
-Value: [PgBackgroundWorkerStatus](/api/ankus.pgbackgroundworkerstatus/)
-
-
 ## Operators
 
 <a id="member-00e4626f4627a040"></a>
@@ -165,3 +138,30 @@ Parameters:
 `right` — [PgBackgroundWorkerState](/api/ankus.pgbackgroundworkerstate/)
 
 Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+
+## Properties
+
+<a id="member-9ce0face00cfdf98"></a>
+
+### ProcessId
+
+The running process identifier, or null when no running process was observed.
+
+```csharp
+public int? ProcessId { get; init; }
+```
+
+Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="member-9ac11fc0eed9d6ce"></a>
+
+### Status
+
+The observed state.
+
+```csharp
+public PgBackgroundWorkerStatus Status { get; init; }
+```
+
+Value: [PgBackgroundWorkerStatus](/api/ankus.pgbackgroundworkerstatus/)

@@ -33,22 +33,6 @@ Implements: [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposa
 
 ## Constructors
 
-<a id="member-f9d2707ee7c4f118"></a>
-
-### PgVarlena(PgMemoryContext?)
-
-Creates a zero-initialized native varlena in the selected context.
-
-```csharp
-public PgVarlena(PgMemoryContext? context = null)
-```
-
-Parameters:
-
-`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
-
-The owner, or the current context when omitted.
-
 <a id="member-9cf50f8690a3d2c2"></a>
 
 ### PgVarlena(T, PgMemoryContext?)
@@ -64,6 +48,22 @@ Parameters:
 `value` — <code>T</code>
 
 The complete native payload.
+
+`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
+
+The owner, or the current context when omitted.
+
+<a id="member-f9d2707ee7c4f118"></a>
+
+### PgVarlena(PgMemoryContext?)
+
+Creates a zero-initialized native varlena in the selected context.
+
+```csharp
+public PgVarlena(PgMemoryContext? context = null)
+```
+
+Parameters:
 
 `context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
 

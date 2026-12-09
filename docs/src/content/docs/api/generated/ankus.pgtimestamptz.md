@@ -617,20 +617,6 @@ Returns: <code>PgTime?</code>
 
 The local time, or null when no finite time exists.
 
-<a id="member-7f719cdee1b6314c"></a>
-
-### ToTimeTz()
-
-Extracts local time and offset in the session timezone, or null for infinity.
-
-```csharp
-public PgTimeTz? ToTimeTz()
-```
-
-Returns: <code>PgTimeTz?</code>
-
-The local time and offset.
-
 <a id="member-2fac885d3f27cfff"></a>
 
 ### ToTimestamp()
@@ -644,6 +630,20 @@ public PgTimestamp ToTimestamp()
 Returns: [PgTimestamp](/api/ankus.pgtimestamp/)
 
 The local timestamp.
+
+<a id="member-7f719cdee1b6314c"></a>
+
+### ToTimeTz()
+
+Extracts local time and offset in the session timezone, or null for infinity.
+
+```csharp
+public PgTimeTz? ToTimeTz()
+```
+
+Returns: <code>PgTimeTz?</code>
+
+The local time and offset.
 
 <a id="member-36890a4f75e20e89"></a>
 

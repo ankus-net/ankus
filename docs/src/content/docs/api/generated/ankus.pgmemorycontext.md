@@ -59,6 +59,40 @@ Native allocator restrictions apply. Slab requires its configured chunk size. Bu
 allocation but reclaims storage only through context reset or deletion, rejecting individual
 disposal and resizing. Prefer context-owned values when individual release is unavailable.
 
+<a id="member-c9e104c8d262fd65"></a>
+
+### Allocate&lt;T&gt;(nuint, PgAllocationOptions, nuint)
+
+Allocates enough native bytes for a checked number of unmanaged values.
+
+```csharp
+public PgAllocation Allocate<T>(nuint count = 1, PgAllocationOptions options = PgAllocationOptions.None, nuint alignment = 0) where T : unmanaged
+```
+
+Type parameters:
+
+`T`
+
+The unmanaged value type; no catalog or C struct layout is inferred.
+
+Parameters:
+
+`count` — [nuint](https://learn.microsoft.com/dotnet/api/system.uintptr)
+
+The number of values.
+
+`options` — [PgAllocationOptions](/api/ankus.pgallocationoptions/)
+
+The initialization and native size policies.
+
+`alignment` — [nuint](https://learn.microsoft.com/dotnet/api/system.uintptr)
+
+A power of two below 128 MiB, or zero for PostgreSQL's default alignment.
+
+Returns: [PgAllocation](/api/ankus.pgallocation/)
+
+The byte-addressed checked allocation.
+
 <a id="member-e440ead89d439e76"></a>
 
 ### AllocateUtf8String(string)
@@ -109,36 +143,6 @@ Returns: [PgAllocation](/api/ankus.pgallocation/)
 
 The checked zeroed allocation.
 
-<a id="member-efc3a99ba4dcd717"></a>
-
-### AllocateZeroedBox&lt;T&gt;(PgAllocationOptions, nuint)
-
-Allocates an individually owned value whose entire representation is zeroed without running a constructor.
-
-```csharp
-public PgNativeBox<T> AllocateZeroedBox<T>(PgAllocationOptions options = PgAllocationOptions.None, nuint alignment = 0) where T : unmanaged
-```
-
-Type parameters:
-
-`T`
-
-The unmanaged representation.
-
-Parameters:
-
-`options` — [PgAllocationOptions](/api/ankus.pgallocationoptions/)
-
-Additional native size policies.
-
-`alignment` — [nuint](https://learn.microsoft.com/dotnet/api/system.uintptr)
-
-The requested explicit alignment, or zero for the server default.
-
-Returns: <code>PgNativeBox&lt;T&gt;</code>
-
-The individually disposable zeroed owner.
-
 <a id="member-37671cf61d386cdd"></a>
 
 ### AllocateZeroed&lt;T&gt;(nuint, PgAllocationOptions, nuint)
@@ -173,39 +177,35 @@ Returns: [PgAllocation](/api/ankus.pgallocation/)
 
 The byte-addressed checked zeroed allocation.
 
-<a id="member-c9e104c8d262fd65"></a>
+<a id="member-efc3a99ba4dcd717"></a>
 
-### Allocate&lt;T&gt;(nuint, PgAllocationOptions, nuint)
+### AllocateZeroedBox&lt;T&gt;(PgAllocationOptions, nuint)
 
-Allocates enough native bytes for a checked number of unmanaged values.
+Allocates an individually owned value whose entire representation is zeroed without running a constructor.
 
 ```csharp
-public PgAllocation Allocate<T>(nuint count = 1, PgAllocationOptions options = PgAllocationOptions.None, nuint alignment = 0) where T : unmanaged
+public PgNativeBox<T> AllocateZeroedBox<T>(PgAllocationOptions options = PgAllocationOptions.None, nuint alignment = 0) where T : unmanaged
 ```
 
 Type parameters:
 
 `T`
 
-The unmanaged value type; no catalog or C struct layout is inferred.
+The unmanaged representation.
 
 Parameters:
 
-`count` — [nuint](https://learn.microsoft.com/dotnet/api/system.uintptr)
-
-The number of values.
-
 `options` — [PgAllocationOptions](/api/ankus.pgallocationoptions/)
 
-The initialization and native size policies.
+Additional native size policies.
 
 `alignment` — [nuint](https://learn.microsoft.com/dotnet/api/system.uintptr)
 
-A power of two below 128 MiB, or zero for PostgreSQL's default alignment.
+The requested explicit alignment, or zero for the server default.
 
-Returns: [PgAllocation](/api/ankus.pgallocation/)
+Returns: <code>PgNativeBox&lt;T&gt;</code>
 
-The byte-addressed checked allocation.
+The individually disposable zeroed owner.
 
 <a id="member-6ab564dbbad2a59c"></a>
 
@@ -759,6 +759,32 @@ Parameters:
 
 The callback that runs with this context current.
 
+<a id="member-df4e51886665ac13"></a>
+
+### Run&lt;TResult&gt;(Func&lt;TResult&gt;)
+
+Executes a synchronous callback with this context current and restores the previous context on every exit path.
+
+```csharp
+public TResult Run<TResult>(Func<TResult> func)
+```
+
+Type parameters:
+
+`TResult`
+
+The callback result type.
+
+Parameters:
+
+`func` — [Func&lt;TResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
+
+The callback that runs with this context current.
+
+Returns: <code>TResult</code>
+
+The callback result.
+
 <a id="member-069c1c42a0703b38"></a>
 
 ### RunTransient(string, Action&lt;PgMemoryContext&gt;, PgMemoryContext?, PgMemoryContextOptions?)
@@ -831,32 +857,6 @@ deletion failures are preserved together. If native cleanup fails, the context r
 by its parent until cleanup is retried.
 Recover actual PostgreSQL errors with [RunInSubtransaction(Action)](/api/ankus.pgtransaction/#member-341f2ab35f47ed4e)
 before retrying cleanup or performing further backend work.
-
-<a id="member-df4e51886665ac13"></a>
-
-### Run&lt;TResult&gt;(Func&lt;TResult&gt;)
-
-Executes a synchronous callback with this context current and restores the previous context on every exit path.
-
-```csharp
-public TResult Run<TResult>(Func<TResult> func)
-```
-
-Type parameters:
-
-`TResult`
-
-The callback result type.
-
-Parameters:
-
-`func` — [Func&lt;TResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
-
-The callback that runs with this context current.
-
-Returns: <code>TResult</code>
-
-The callback result.
 
 <a id="member-da8ebbc185dfcfa3"></a>
 

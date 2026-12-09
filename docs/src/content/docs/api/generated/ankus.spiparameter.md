@@ -66,6 +66,33 @@ Exceptions:
 
 - [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The descriptor has no PostgreSQL row type.
 
+<a id="member-5df5f7c60ee052be"></a>
+
+### Create&lt;T&gt;(T)
+
+Creates a positional parameter using the declared CLR type, including nullable types.
+Parameters appear in SQL as $1, $2, and so on.
+
+```csharp
+public static SpiParameter Create<T>(T value)
+```
+
+Type parameters:
+
+`T`
+
+The managed parameter type.
+
+Parameters:
+
+`value` — <code>T</code>
+
+The parameter value.
+
+Returns: [SpiParameter](/api/ankus.spiparameter/)
+
+A typed parameter.
+
 <a id="member-77b8e7441997796f"></a>
 
 ### CreateArray(PgArray&lt;PgHeapTuple?&gt;?, PgTupleDescriptor)
@@ -94,33 +121,6 @@ The typed array parameter.
 Exceptions:
 
 - [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The descriptor has no PostgreSQL row type.
-
-<a id="member-5df5f7c60ee052be"></a>
-
-### Create&lt;T&gt;(T)
-
-Creates a positional parameter using the declared CLR type, including nullable types.
-Parameters appear in SQL as $1, $2, and so on.
-
-```csharp
-public static SpiParameter Create<T>(T value)
-```
-
-Type parameters:
-
-`T`
-
-The managed parameter type.
-
-Parameters:
-
-`value` — <code>T</code>
-
-The parameter value.
-
-Returns: [SpiParameter](/api/ankus.spiparameter/)
-
-A typed parameter.
 
 
 ## Properties

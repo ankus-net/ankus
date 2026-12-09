@@ -25,22 +25,6 @@ Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 ## Constructors
 
-<a id="member-a9564da90a8d36e1"></a>
-
-### PgGucCheckResult(PgGucCheckError)
-
-Rejects the proposed value with owned diagnostics.
-
-```csharp
-public PgGucCheckResult(PgGucCheckError error)
-```
-
-Parameters:
-
-`error` — [PgGucCheckError](/api/ankus.pgguccheckerror/)
-
-The rejection diagnostics.
-
 <a id="member-34f3ab8babf47822"></a>
 
 ### PgGucCheckResult(T, PgGucExtra?)
@@ -60,6 +44,22 @@ The accepted value.
 `extra` — [PgGucExtra](/api/ankus.pggucextra/)
 
 The owned extra bytes, or null when absent.
+
+<a id="member-a9564da90a8d36e1"></a>
+
+### PgGucCheckResult(PgGucCheckError)
+
+Rejects the proposed value with owned diagnostics.
+
+```csharp
+public PgGucCheckResult(PgGucCheckError error)
+```
+
+Parameters:
+
+`error` — [PgGucCheckError](/api/ankus.pgguccheckerror/)
+
+The rejection diagnostics.
 
 
 ## Properties

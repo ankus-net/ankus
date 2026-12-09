@@ -105,33 +105,6 @@ public override string ToString()
 Returns: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 
-## Properties
-
-<a id="member-25e5b0a1dbb2df8f"></a>
-
-### Position
-
-The word's position in the document, from 1 to 16383.
-
-```csharp
-public ushort Position { get; init; }
-```
-
-Value: [ushort](https://learn.microsoft.com/dotnet/api/system.uint16)
-
-<a id="member-4783db666e267b28"></a>
-
-### Weight
-
-The position's label.
-
-```csharp
-public PgTsWeight Weight { get; init; }
-```
-
-Value: [PgTsWeight](/api/ankus.pgtsweight/)
-
-
 ## Operators
 
 <a id="member-873e96ce1a7949d8"></a>
@@ -165,3 +138,30 @@ Parameters:
 `right` — [PgTsPosition](/api/ankus.pgtsposition/)
 
 Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+
+## Properties
+
+<a id="member-25e5b0a1dbb2df8f"></a>
+
+### Position
+
+The word's position in the document, from 1 to 16383.
+
+```csharp
+public ushort Position { get; init; }
+```
+
+Value: [ushort](https://learn.microsoft.com/dotnet/api/system.uint16)
+
+<a id="member-4783db666e267b28"></a>
+
+### Weight
+
+The position's label.
+
+```csharp
+public PgTsWeight Weight { get; init; }
+```
+
+Value: [PgTsWeight](/api/ankus.pgtsweight/)

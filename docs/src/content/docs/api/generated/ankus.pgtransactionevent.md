@@ -77,16 +77,6 @@ Runs immediately before the transaction commits.
 PreCommit = 2
 ```
 
-<a id="member-e6c18d832a8056ea"></a>
-
-### PrePrepare
-
-Runs immediately before a transaction is prepared for two-phase commit.
-
-```csharp
-PrePrepare = 7
-```
-
 <a id="member-4c01d19b59214b52"></a>
 
 ### Prepare
@@ -95,4 +85,14 @@ Runs after a transaction has been prepared for two-phase commit.
 
 ```csharp
 Prepare = 6
+```
+
+<a id="member-e6c18d832a8056ea"></a>
+
+### PrePrepare
+
+Runs immediately before a transaction is prepared for two-phase commit.
+
+```csharp
+PrePrepare = 7
 ```

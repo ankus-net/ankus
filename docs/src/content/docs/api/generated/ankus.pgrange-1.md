@@ -83,26 +83,6 @@ Returns: [PgRange&lt;T&gt;](/api/ankus.pgrange-1/)
 
 The canonical range, which can be empty even when this instance is not.
 
-<a id="member-f8ad24aa6204e0ee"></a>
-
-### Contains(PgRange&lt;T&gt;)
-
-Tests whether this range contains another range on the active backend.
-
-```csharp
-public bool Contains(PgRange<T> other)
-```
-
-Parameters:
-
-`other` — [PgRange&lt;T&gt;](/api/ankus.pgrange-1/)
-
-The candidate range.
-
-Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
-Whether it is contained.
-
 <a id="member-082303cc30f1d07b"></a>
 
 ### Contains(T)
@@ -122,6 +102,26 @@ The candidate value.
 Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 Whether the range contains the value.
+
+<a id="member-f8ad24aa6204e0ee"></a>
+
+### Contains(PgRange&lt;T&gt;)
+
+Tests whether this range contains another range on the active backend.
+
+```csharp
+public bool Contains(PgRange<T> other)
+```
+
+Parameters:
+
+`other` — [PgRange&lt;T&gt;](/api/ankus.pgrange-1/)
+
+The candidate range.
+
+Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+Whether it is contained.
 
 <a id="member-a38a4c1caa178a7e"></a>
 

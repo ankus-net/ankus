@@ -84,7 +84,7 @@ Parameters:
 `sqlState` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 The server's five-character SQLSTATE, or null when the server's version does not report
-            it to PostgreSQL 13.
+it to PostgreSQL 13.
 
 `message` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 

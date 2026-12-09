@@ -64,7 +64,7 @@ The extension's fragment settings.
 `baseReference` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 A Git revision: only fragments changed since it are checked, and released scripts it has must
-            be unchanged.
+be unchanged.
 
 `upstream` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -73,7 +73,7 @@ A Git revision every fragment must exist on, byte for byte.
 `denyMixedObjects` — [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 Whether to reject a fragment that mixes released and unreleased objects, or unreleased objects of
-            several prerequisites.
+several prerequisites.
 
 `token` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 

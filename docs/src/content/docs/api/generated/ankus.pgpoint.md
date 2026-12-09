@@ -224,33 +224,6 @@ roll back an internal subtransaction. Before PostgreSQL 16, transaction callback
 that rollback; native errors there remain pending and throw PgException.
 
 
-## Properties
-
-<a id="member-ed876db1c640ce90"></a>
-
-### X
-
-The horizontal coordinate.
-
-```csharp
-public double X { get; init; }
-```
-
-Value: [double](https://learn.microsoft.com/dotnet/api/system.double)
-
-<a id="member-7187fd589015bfcb"></a>
-
-### Y
-
-The vertical coordinate.
-
-```csharp
-public double Y { get; init; }
-```
-
-Value: [double](https://learn.microsoft.com/dotnet/api/system.double)
-
-
 ## Operators
 
 <a id="member-fea3c6a59ed1b3ff"></a>
@@ -284,3 +257,30 @@ Parameters:
 `right` — [PgPoint](/api/ankus.pgpoint/)
 
 Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+
+## Properties
+
+<a id="member-ed876db1c640ce90"></a>
+
+### X
+
+The horizontal coordinate.
+
+```csharp
+public double X { get; init; }
+```
+
+Value: [double](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="member-7187fd589015bfcb"></a>
+
+### Y
+
+The vertical coordinate.
+
+```csharp
+public double Y { get; init; }
+```
+
+Value: [double](https://learn.microsoft.com/dotnet/api/system.double)

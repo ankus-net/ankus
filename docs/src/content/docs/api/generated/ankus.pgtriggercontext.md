@@ -239,19 +239,6 @@ public uint TriggerOid { get; }
 
 Value: [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
 
-<a id="member-bd1e27c7e3a550e9"></a>
-
-### UpdateOfColumns
-
-Gets the zero-based ordinals of the columns named by the trigger's <code>UPDATE OF</code> list, or an empty list when the
-trigger is not column-specific.
-
-```csharp
-public IReadOnlyList<int> UpdateOfColumns { get; }
-```
-
-Value: [IReadOnlyList&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
 <a id="member-846d23b3bac7dce7"></a>
 
 ### UpdatedColumns
@@ -261,6 +248,19 @@ A column can be assigned its current value; compare [Old](/api/ankus.pgtriggerco
 
 ```csharp
 public IReadOnlyList<int>? UpdatedColumns { get; }
+```
+
+Value: [IReadOnlyList&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="member-bd1e27c7e3a550e9"></a>
+
+### UpdateOfColumns
+
+Gets the zero-based ordinals of the columns named by the trigger's <code>UPDATE OF</code> list, or an empty list when the
+trigger is not column-specific.
+
+```csharp
+public IReadOnlyList<int> UpdateOfColumns { get; }
 ```
 
 Value: [IReadOnlyList&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)

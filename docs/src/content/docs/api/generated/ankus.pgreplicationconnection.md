@@ -47,7 +47,7 @@ A libpq connection string naming the server and database.
 `applicationName` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 The name the server shows for this connection, such as in
-            <code>pg_stat_replication</code>.
+<code>pg_stat_replication</code>.
 
 Returns: [PgReplicationConnection](/api/ankus.pgreplicationconnection/)
 
@@ -76,12 +76,12 @@ A libpq connection string naming the server and database.
 `applicationName` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 The name the server shows for this connection, such as in
-            <code>pg_stat_activity</code>.
+<code>pg_stat_activity</code>.
 
 `replication` — [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 Whether to open a logical replication connection. An ordinary connection needs no
-            <code>REPLICATION</code> attribute and no WAL sender; it runs SQL and <code>COPY</code> but not replication commands.
+<code>REPLICATION</code> attribute and no WAL sender; it runs SQL and <code>COPY</code> but not replication commands.
 
 Returns: [PgReplicationConnection](/api/ankus.pgreplicationconnection/)
 
@@ -186,7 +186,7 @@ Parameters:
 `query` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 The query text, such as <code>SELECT</code>, <code>IDENTIFY_SYSTEM</code> or
-            <code>CREATE_REPLICATION_SLOT</code>.
+<code>CREATE_REPLICATION_SLOT</code>.
 
 `columns` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
@@ -220,7 +220,7 @@ Parameters:
 `timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
 How long to wait, [Zero](https://learn.microsoft.com/dotnet/api/system.timespan.zero) to only check, or
-            [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan) to wait until a message arrives or the latch is set.
+[InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan) to wait until a message arrives or the latch is set.
 
 `message` — [ReadOnlySpan&lt;byte&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
 

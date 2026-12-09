@@ -46,6 +46,28 @@ Parameters:
 
 The synchronous work to measure.
 
+<a id="member-46ab01e796590703"></a>
+
+### Iterate&lt;TResult&gt;(Func&lt;TResult&gt;)
+
+Registers a timing loop that reuses its captured inputs and consumes its result.
+
+```csharp
+public void Iterate<TResult>(Func<TResult> routine)
+```
+
+Type parameters:
+
+`TResult`
+
+The result type.
+
+Parameters:
+
+`routine` — [Func&lt;TResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
+
+The synchronous work to measure.
+
 <a id="member-0f485bfc7f68ad3c"></a>
 
 ### IterateBatched&lt;TInput&gt;(Func&lt;TInput&gt;, Action&lt;TInput&gt;, PgBenchmarkBatchSize)
@@ -111,25 +133,3 @@ The synchronous work to measure.
 `batchSize` — [PgBenchmarkBatchSize](/api/ankus.pgbenchmarkbatchsize/)
 
 The input batching strategy.
-
-<a id="member-46ab01e796590703"></a>
-
-### Iterate&lt;TResult&gt;(Func&lt;TResult&gt;)
-
-Registers a timing loop that reuses its captured inputs and consumes its result.
-
-```csharp
-public void Iterate<TResult>(Func<TResult> routine)
-```
-
-Type parameters:
-
-`TResult`
-
-The result type.
-
-Parameters:
-
-`routine` — [Func&lt;TResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
-
-The synchronous work to measure.

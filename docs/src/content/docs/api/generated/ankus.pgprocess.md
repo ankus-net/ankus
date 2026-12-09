@@ -34,7 +34,7 @@ Parameters:
 `callback` — [Action&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
 The callback, given the exit code: zero for a normal exit, nonzero after a FATAL error
-            or a termination request.
+or a termination request.
 
 Returns: [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
 
