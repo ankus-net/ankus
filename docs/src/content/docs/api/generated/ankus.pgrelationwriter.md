@@ -111,7 +111,7 @@ Whether a matching row was found and deleted.
 Exceptions:
 
 - [PgException](/api/ankus.pgexception/): A key value is not valid for its type, or a trigger or foreign key rejects the
-            delete.
+delete.
 
 <a id="member-e3eff925b745c94a"></a>
 
@@ -186,7 +186,7 @@ The row about to be inserted.
 Returns: [PgFoundRow](/api/ankus.pgfoundrow/)
 
 The conflicting row, the index it was found through and the transaction that wrote it, or null when no
-            row conflicts.
+row conflicts.
 
 The search tries the replica identity index, then each other valid unique index without expressions or a
 predicate. A NULL matches only in an index whose NULLs are not distinct. A conflict in an index the search
@@ -212,7 +212,7 @@ The row about to be inserted.
 Returns: [PgFoundRow](/api/ankus.pgfoundrow/)
 
 The conflicting row, the index it was found through and the transaction that wrote it, or null when no
-            row conflicts.
+row conflicts.
 
 The search tries the replica identity index, then each other valid unique index without expressions or a
 predicate. Columns the row does not send count as NULL, and a NULL matches only in an index whose NULLs are
@@ -267,7 +267,7 @@ The row.
 Exceptions:
 
 - [PgException](/api/ankus.pgexception/): A value is not valid for its type, a constraint or unique index rejects the row,
-            or a trigger fails.
+or a trigger fails.
 
 <a id="member-59dc40b774f654c5"></a>
 
@@ -335,7 +335,7 @@ The writer.
 Exceptions:
 
 - [PgException](/api/ankus.pgexception/): There is no transaction, the table does not exist or is not an ordinary
-            table.
+table.
 
 <a id="member-00544fcaa789c003"></a>
 
@@ -393,7 +393,7 @@ Whether a matching row was found and updated.
 Exceptions:
 
 - [PgException](/api/ankus.pgexception/): A value is not valid for its type, a constraint or unique index rejects the new
-            row, or a trigger fails.
+row, or a trigger fails.
 
 
 ## Properties

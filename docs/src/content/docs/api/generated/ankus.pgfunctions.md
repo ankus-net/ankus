@@ -115,126 +115,6 @@ The nonzero function OID.
 
 The declared argument list.
 
-<a id="member-320afdbe69020161"></a>
-
-### CallRaw(string, PgMemoryContext, PgFunctionCallOptions, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
-
-Calls a named scalar function with options and copies its exact native result into a selected context.
-
-```csharp
-public static PgDatum CallRaw(string name, PgMemoryContext context, PgFunctionCallOptions options, params ReadOnlySpan<PgFunctionArgument> arguments)
-```
-
-Parameters:
-
-`name` — [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-The SQL function identifier.
-
-`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
-
-The result owner.
-
-`options` — [PgFunctionCallOptions](/api/ankus.pgfunctioncalloptions/)
-
-The call options.
-
-`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
-
-The typed arguments.
-
-Returns: [PgDatum](/api/ankus.pgdatum/)
-
-The context-owned result.
-
-<a id="member-b89093a87374e460"></a>
-
-### CallRaw(string, PgMemoryContext, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
-
-Calls a named scalar function and copies its exact native result into a selected memory context.
-
-```csharp
-public static PgDatum CallRaw(string name, PgMemoryContext context, params ReadOnlySpan<PgFunctionArgument> arguments)
-```
-
-Parameters:
-
-`name` — [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-The SQL function identifier.
-
-`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
-
-The owner of the returned native value.
-
-`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
-
-The typed arguments.
-
-Returns: [PgDatum](/api/ankus.pgdatum/)
-
-A checked datum preserving the actual result type and SQL NULL.
-
-<a id="member-fef5e8a4be750378"></a>
-
-### CallRaw(uint, PgMemoryContext, PgFunctionCallOptions, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
-
-Calls a scalar function by catalog OID with options and copies its result into a selected context.
-
-```csharp
-public static PgDatum CallRaw(uint functionOid, PgMemoryContext context, PgFunctionCallOptions options, params ReadOnlySpan<PgFunctionArgument> arguments)
-```
-
-Parameters:
-
-`functionOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
-
-The nonzero function OID.
-
-`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
-
-The result owner.
-
-`options` — [PgFunctionCallOptions](/api/ankus.pgfunctioncalloptions/)
-
-The call options.
-
-`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
-
-The declared argument list.
-
-Returns: [PgDatum](/api/ankus.pgdatum/)
-
-The context-owned result with exact type identity.
-
-<a id="member-59ed453f70e2d8fa"></a>
-
-### CallRaw(uint, PgMemoryContext, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
-
-Calls a scalar function by catalog OID and copies its result into a selected memory context.
-
-```csharp
-public static PgDatum CallRaw(uint functionOid, PgMemoryContext context, params ReadOnlySpan<PgFunctionArgument> arguments)
-```
-
-Parameters:
-
-`functionOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
-
-The nonzero function OID.
-
-`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
-
-The result owner.
-
-`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
-
-The declared argument list.
-
-Returns: [PgDatum](/api/ankus.pgdatum/)
-
-The context-owned result with exact type identity.
-
 <a id="member-74a603d0bb077c78"></a>
 
 ### Call&lt;T&gt;(string, PgFunctionCallOptions, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
@@ -363,45 +243,125 @@ Returns: <code>T</code>
 
 An independent managed copy or callback-owned polymorphic result.
 
-<a id="member-d68c51a8ef1c5b50"></a>
+<a id="member-320afdbe69020161"></a>
 
-### DangerousCallRaw(nint, uint, PgMemoryContext, uint, params ReadOnlySpan&lt;PgDatum&gt;)
+### CallRaw(string, PgMemoryContext, PgFunctionCallOptions, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
 
-Calls a native PostgreSQL version-1 entry point and copies its raw result to a selected owner.
+Calls a named scalar function with options and copies its exact native result into a selected context.
 
 ```csharp
-[NativeUnsafeAccess]
-public static PgDatum DangerousCallRaw(nint function, uint resultTypeOid, PgMemoryContext context, uint collationOid, params ReadOnlySpan<PgDatum> arguments)
+public static PgDatum CallRaw(string name, PgMemoryContext context, PgFunctionCallOptions options, params ReadOnlySpan<PgFunctionArgument> arguments)
 ```
 
 Parameters:
 
-`function` — [nint](https://learn.microsoft.com/dotnet/api/system.intptr)
+`name` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-The valid native entry-point address.
-
-`resultTypeOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
-
-The actual PostgreSQL return type.
+The SQL function identifier.
 
 `context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
 
-The returned datum's owner.
+The result owner.
 
-`collationOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
+`options` — [PgFunctionCallOptions](/api/ankus.pgfunctioncalloptions/)
 
-The input collation, or zero for none.
+The call options.
 
-`arguments` — [ReadOnlySpan&lt;PgDatum&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
 
-The exact raw arguments and SQL NULL flags.
+The typed arguments.
 
 Returns: [PgDatum](/api/ankus.pgdatum/)
 
-A checked copy of the returned datum.
+The context-owned result.
 
-The caller owns ABI correctness and pointer validity. FmgrInfo, context, and resultinfo are null.
-Pointer-bearing types such as internal retain their bits; copying them does not clone their pointees.
+<a id="member-b89093a87374e460"></a>
+
+### CallRaw(string, PgMemoryContext, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
+
+Calls a named scalar function and copies its exact native result into a selected memory context.
+
+```csharp
+public static PgDatum CallRaw(string name, PgMemoryContext context, params ReadOnlySpan<PgFunctionArgument> arguments)
+```
+
+Parameters:
+
+`name` — [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The SQL function identifier.
+
+`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
+
+The owner of the returned native value.
+
+`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The typed arguments.
+
+Returns: [PgDatum](/api/ankus.pgdatum/)
+
+A checked datum preserving the actual result type and SQL NULL.
+
+<a id="member-fef5e8a4be750378"></a>
+
+### CallRaw(uint, PgMemoryContext, PgFunctionCallOptions, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
+
+Calls a scalar function by catalog OID with options and copies its result into a selected context.
+
+```csharp
+public static PgDatum CallRaw(uint functionOid, PgMemoryContext context, PgFunctionCallOptions options, params ReadOnlySpan<PgFunctionArgument> arguments)
+```
+
+Parameters:
+
+`functionOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
+
+The nonzero function OID.
+
+`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
+
+The result owner.
+
+`options` — [PgFunctionCallOptions](/api/ankus.pgfunctioncalloptions/)
+
+The call options.
+
+`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The declared argument list.
+
+Returns: [PgDatum](/api/ankus.pgdatum/)
+
+The context-owned result with exact type identity.
+
+<a id="member-59ed453f70e2d8fa"></a>
+
+### CallRaw(uint, PgMemoryContext, params ReadOnlySpan&lt;PgFunctionArgument&gt;)
+
+Calls a scalar function by catalog OID and copies its result into a selected memory context.
+
+```csharp
+public static PgDatum CallRaw(uint functionOid, PgMemoryContext context, params ReadOnlySpan<PgFunctionArgument> arguments)
+```
+
+Parameters:
+
+`functionOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
+
+The nonzero function OID.
+
+`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
+
+The result owner.
+
+`arguments` — [ReadOnlySpan&lt;PgFunctionArgument&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The declared argument list.
+
+Returns: [PgDatum](/api/ankus.pgdatum/)
+
+The context-owned result with exact type identity.
 
 <a id="member-79c9cd0a88de213c"></a>
 
@@ -444,6 +404,46 @@ Registered scalar and array readers return independent managed data before tempo
 Their current mapped type is the caller's result contract; the address supplies no catalog return declaration.
 A PgArrayView&lt;T&gt; result uses the array type of T as that asserted contract and retains callback-owned storage.
 PostgreSQL errors remain guarded, but invalid pointers or ABI contracts can crash the backend.
+
+<a id="member-d68c51a8ef1c5b50"></a>
+
+### DangerousCallRaw(nint, uint, PgMemoryContext, uint, params ReadOnlySpan&lt;PgDatum&gt;)
+
+Calls a native PostgreSQL version-1 entry point and copies its raw result to a selected owner.
+
+```csharp
+[NativeUnsafeAccess]
+public static PgDatum DangerousCallRaw(nint function, uint resultTypeOid, PgMemoryContext context, uint collationOid, params ReadOnlySpan<PgDatum> arguments)
+```
+
+Parameters:
+
+`function` — [nint](https://learn.microsoft.com/dotnet/api/system.intptr)
+
+The valid native entry-point address.
+
+`resultTypeOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
+
+The actual PostgreSQL return type.
+
+`context` — [PgMemoryContext](/api/ankus.pgmemorycontext/)
+
+The returned datum's owner.
+
+`collationOid` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
+
+The input collation, or zero for none.
+
+`arguments` — [ReadOnlySpan&lt;PgDatum&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The exact raw arguments and SQL NULL flags.
+
+Returns: [PgDatum](/api/ankus.pgdatum/)
+
+A checked copy of the returned datum.
+
+The caller owns ABI correctness and pointer validity. FmgrInfo, context, and resultinfo are null.
+Pointer-bearing types such as internal retain their bits; copying them does not clone their pointees.
 
 <a id="member-1004392c4b1a898e"></a>
 

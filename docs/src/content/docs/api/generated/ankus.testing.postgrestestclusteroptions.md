@@ -30,6 +30,18 @@ public PostgresTestClusterOptions()
 
 ## Properties
 
+<a id="member-cbe39bd1ba729128"></a>
+
+### DatabaseName
+
+Gets or sets the database created for extension tests.
+
+```csharp
+public string DatabaseName { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="member-adcdeabae203aa11"></a>
 
 ### DataDirectoryBase
@@ -40,18 +52,6 @@ or temporary storage otherwise, so it can clean up aborted hosts.
 
 ```csharp
 public string DataDirectoryBase { get; init; }
-```
-
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="member-cbe39bd1ba729128"></a>
-
-### DatabaseName
-
-Gets or sets the database created for extension tests.
-
-```csharp
-public string DatabaseName { get; init; }
 ```
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
@@ -185,6 +185,20 @@ Value: [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 The default is 180 seconds, the default timeout of PostgreSQL's own TAP test framework
 (<code>PG_TEST_TIMEOUT_DEFAULT</code>), because these steps share one budget on hosts whose disks may be busy.
 
+<a id="member-b3f57f2ddf9a1372"></a>
+
+### UserName
+
+Gets the bootstrap database superuser name, independent of the operating system account name. The default,
+<code>postgres</code>, matches the clusters <code>ankus start</code> creates, PostgreSQL's installers and its official
+container image.
+
+```csharp
+public string UserName { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="member-298fce8165470b13"></a>
 
 ### UseValgrind
@@ -200,17 +214,3 @@ Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 This corresponds to pgrx's <code>USE_VALGRIND</code> and <code>ankus test --valgrind</code>. Valgrind must be on <code>PATH</code>, and
 Windows is not supported. Memory errors appear in the server log between <code>VALGRINDERROR-BEGIN</code> and
 <code>VALGRINDERROR-END</code> markers. Startup gets an extra minute beyond [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427).
-
-<a id="member-b3f57f2ddf9a1372"></a>
-
-### UserName
-
-Gets the bootstrap database superuser name, independent of the operating system account name. The default,
-<code>postgres</code>, matches the clusters <code>ankus start</code> creates, PostgreSQL's installers and its official
-container image.
-
-```csharp
-public string UserName { get; init; }
-```
-
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)

@@ -30,6 +30,32 @@ Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 ## Methods
 
+<a id="member-35d58d9f353acbe9"></a>
+
+### Select&lt;TResult&gt;(Func&lt;T, TResult&gt;)
+
+Projects each generated value.
+
+```csharp
+public PgGenerator<TResult> Select<TResult>(Func<T, TResult> selector)
+```
+
+Type parameters:
+
+`TResult`
+
+The projected value.
+
+Parameters:
+
+`selector` — [Func&lt;T, TResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+The projection.
+
+Returns: <code>PgGenerator&lt;TResult&gt;</code>
+
+A generator of projected values, which shrink as their sources do.
+
 <a id="member-0acdc12c6da3ec09"></a>
 
 ### SelectMany&lt;TResult&gt;(Func&lt;T, PgGenerator&lt;TResult&gt;&gt;)
@@ -90,32 +116,6 @@ Combines both values.
 Returns: <code>PgGenerator&lt;TResult&gt;</code>
 
 A generator of combined values.
-
-<a id="member-35d58d9f353acbe9"></a>
-
-### Select&lt;TResult&gt;(Func&lt;T, TResult&gt;)
-
-Projects each generated value.
-
-```csharp
-public PgGenerator<TResult> Select<TResult>(Func<T, TResult> selector)
-```
-
-Type parameters:
-
-`TResult`
-
-The projected value.
-
-Parameters:
-
-`selector` — [Func&lt;T, TResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
-
-The projection.
-
-Returns: <code>PgGenerator&lt;TResult&gt;</code>
-
-A generator of projected values, which shrink as their sources do.
 
 <a id="member-273c9f3f3b1d45c8"></a>
 

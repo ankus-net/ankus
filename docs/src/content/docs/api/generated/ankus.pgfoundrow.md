@@ -42,12 +42,12 @@ The row's values.
 `CommitOrigin` — [ushort](https://learn.microsoft.com/dotnet/api/system.uint16)
 
 The replication origin of the transaction that wrote the row, or zero when it was
-            written locally or PostgreSQL does not track commit timestamps.
+written locally or PostgreSQL does not track commit timestamps.
 
 `CommitTime` — <code>PgTimestampTz?</code>
 
 The time that transaction committed, or null when <code>track_commit_timestamp</code> is off or
-            the time is no longer known.
+the time is no longer known.
 
 `TransactionId` — [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
 
@@ -61,7 +61,7 @@ The ID of that transaction.
 ### CommitOrigin
 
 The replication origin of the transaction that wrote the row, or zero when it was
-            written locally or PostgreSQL does not track commit timestamps.
+written locally or PostgreSQL does not track commit timestamps.
 
 ```csharp
 public ushort CommitOrigin { get; init; }
@@ -74,7 +74,7 @@ Value: [ushort](https://learn.microsoft.com/dotnet/api/system.uint16)
 ### CommitTime
 
 The time that transaction committed, or null when <code>track_commit_timestamp</code> is off or
-            the time is no longer known.
+the time is no longer known.
 
 ```csharp
 public PgTimestampTz? CommitTime { get; init; }

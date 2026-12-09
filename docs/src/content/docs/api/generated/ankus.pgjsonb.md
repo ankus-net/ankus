@@ -173,21 +173,6 @@ Returns: [string](https://learn.microsoft.com/dotnet/api/system.string)
 The JSON text.
 
 
-## Properties
-
-<a id="member-22f59ee6b4a43dd6"></a>
-
-### Text
-
-Gets the JSON text. Values read from PostgreSQL use PostgreSQL's normalized jsonb output format.
-
-```csharp
-public string Text { get; }
-```
-
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-
 ## Operators
 
 <a id="member-7901489f17db6347"></a>
@@ -221,3 +206,18 @@ Parameters:
 `right` — [PgJsonb](/api/ankus.pgjsonb/)
 
 Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+
+## Properties
+
+<a id="member-22f59ee6b4a43dd6"></a>
+
+### Text
+
+Gets the JSON text. Values read from PostgreSQL use PostgreSQL's normalized jsonb output format.
+
+```csharp
+public string Text { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)

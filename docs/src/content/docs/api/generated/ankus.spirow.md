@@ -77,6 +77,62 @@ The managed cell or null for SQL NULL.
 
 ## Methods
 
+<a id="member-49f0ceb726601f2a"></a>
+
+### Get&lt;T&gt;(int)
+
+Gets a typed cell without implicit numeric or textual conversion. Temporal cells also accept exact .NET conversions.
+SQL NULL is accepted for nullable value types and reference types.
+A [PgDatumTypeAttribute](/api/ankus.pgdatumtypeattribute/) type, or an array of one, uses its reader when the cell has exactly the mapped
+PostgreSQL type. [PgDatum](/api/ankus.pgdatum/) rebuilds the cell, including SQL NULL, as a datum of its type owned by the
+current callback. Reading PgRelation or its arrays opens fresh references that the caller must dispose.
+
+```csharp
+public T Get<T>(int ordinal)
+```
+
+Type parameters:
+
+`T`
+
+The expected managed type.
+
+Parameters:
+
+`ordinal` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+The zero-based column ordinal.
+
+Returns: <code>T</code>
+
+The cell value.
+
+<a id="member-0edcd84ef1800d94"></a>
+
+### Get&lt;T&gt;(string)
+
+Gets a typed cell by an exact, case-sensitive column name. Duplicate names resolve to the first column.
+
+```csharp
+public T Get<T>(string name)
+```
+
+Type parameters:
+
+`T`
+
+The expected managed type.
+
+Parameters:
+
+`name` — [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The column name.
+
+Returns: <code>T</code>
+
+The cell value.
+
 <a id="member-a24ae4f8cc7cf2fd"></a>
 
 ### GetOrdinal(string)
@@ -136,62 +192,6 @@ The column name.
 Returns: [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
 
 The cell's current type OID.
-
-<a id="member-49f0ceb726601f2a"></a>
-
-### Get&lt;T&gt;(int)
-
-Gets a typed cell without implicit numeric or textual conversion. Temporal cells also accept exact .NET conversions.
-SQL NULL is accepted for nullable value types and reference types.
-A [PgDatumTypeAttribute](/api/ankus.pgdatumtypeattribute/) type, or an array of one, uses its reader when the cell has exactly the mapped
-PostgreSQL type. [PgDatum](/api/ankus.pgdatum/) rebuilds the cell, including SQL NULL, as a datum of its type owned by the
-current callback. Reading PgRelation or its arrays opens fresh references that the caller must dispose.
-
-```csharp
-public T Get<T>(int ordinal)
-```
-
-Type parameters:
-
-`T`
-
-The expected managed type.
-
-Parameters:
-
-`ordinal` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
-
-The zero-based column ordinal.
-
-Returns: <code>T</code>
-
-The cell value.
-
-<a id="member-0edcd84ef1800d94"></a>
-
-### Get&lt;T&gt;(string)
-
-Gets a typed cell by an exact, case-sensitive column name. Duplicate names resolve to the first column.
-
-```csharp
-public T Get<T>(string name)
-```
-
-Type parameters:
-
-`T`
-
-The expected managed type.
-
-Parameters:
-
-`name` — [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-The column name.
-
-Returns: <code>T</code>
-
-The cell value.
 
 <a id="member-2c9b2706c25da6f3"></a>
 

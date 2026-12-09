@@ -45,9 +45,9 @@ The workers the path plans for, at most PostgreSQL's <code>max_parallel_workers_
 Exceptions:
 
 - [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The provider does not implement
-            [IPgParallelCustomScan&lt;TState, TShared&gt;](/api/ankus.ipgparallelcustomscan-2/).
+[IPgParallelCustomScan&lt;TState, TShared&gt;](/api/ankus.ipgparallelcustomscan-2/).
 - [ArgumentOutOfRangeException](https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception): <code class="paramref">workers</code> is less than one, or the path is invalid
-            as for [AddPath(PgCustomScanPath)](/api/ankus.pgcustomscanplanner/#member-246b7dff9fbfbfd2).
+as for [AddPath(PgCustomScanPath)](/api/ankus.pgcustomscanplanner/#member-246b7dff9fbfbfd2).
 - [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): A sort key names a dropped column.
 
 PostgreSQL considers the path only for a table and query that can run in parallel, and only when the scan's
@@ -73,7 +73,7 @@ The path's costs, optional row estimate, data and sort keys.
 Exceptions:
 
 - [ArgumentOutOfRangeException](https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception): A cost or row estimate is negative or not finite, the total cost
-            is below the startup cost, or a sort key is not a column of the table.
+is below the startup cost, or a sort key is not a column of the table.
 - [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): A sort key names a dropped column.
 
 <a id="member-c0b8a89d8b26d59e"></a>
@@ -140,7 +140,7 @@ public PgTupleDescriptor Descriptor { get; }
 Value: [PgTupleDescriptor](/api/ankus.pgtupledescriptor/)
 
 The descriptor is loaded from the catalog on first use, so a provider that ignores a table does not
-            pay for it.
+pay for it.
 
 <a id="member-e4f01ac83af91a02"></a>
 

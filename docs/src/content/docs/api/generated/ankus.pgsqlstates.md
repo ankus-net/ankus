@@ -324,6 +324,18 @@ public const string CrashShutdown = "57P02"
 
 PostgreSQL macro <code>ERRCODE_CRASH_SHUTDOWN</code>.
 
+<a id="member-af4b3e6a7027e459"></a>
+
+### DatabaseDropped
+
+The PostgreSQL <code>database_dropped</code> SQLSTATE (<code>57P04</code>).
+
+```csharp
+public const string DatabaseDropped = "57P04"
+```
+
+PostgreSQL macro <code>ERRCODE_DATABASE_DROPPED</code>.
+
 <a id="member-a8c37506aef7b81e"></a>
 
 ### DataCorrupted
@@ -347,18 +359,6 @@ public const string DataException = "22000"
 ```
 
 PostgreSQL macro <code>ERRCODE_DATA_EXCEPTION</code>.
-
-<a id="member-af4b3e6a7027e459"></a>
-
-### DatabaseDropped
-
-The PostgreSQL <code>database_dropped</code> SQLSTATE (<code>57P04</code>).
-
-```csharp
-public const string DatabaseDropped = "57P04"
-```
-
-PostgreSQL macro <code>ERRCODE_DATABASE_DROPPED</code>.
 
 <a id="member-9bb92cbda733dfae"></a>
 
@@ -1212,18 +1212,6 @@ public const string IdleSessionTimeout = "57P05"
 
 PostgreSQL macro <code>ERRCODE_IDLE_SESSION_TIMEOUT</code>. Present in the PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7, 19.0 source catalogs.
 
-<a id="member-91808915b66a361b"></a>
-
-### InFailedSqlTransaction
-
-The PostgreSQL <code>in_failed_sql_transaction</code> SQLSTATE (<code>25P02</code>).
-
-```csharp
-public const string InFailedSqlTransaction = "25P02"
-```
-
-PostgreSQL macro <code>ERRCODE_IN_FAILED_SQL_TRANSACTION</code>.
-
 <a id="member-2e8f3387b4a7dc5a"></a>
 
 ### InappropriateAccessModeForBranchTransaction
@@ -1295,6 +1283,18 @@ public const string IndicatorOverflow = "22022"
 ```
 
 PostgreSQL macro <code>ERRCODE_INDICATOR_OVERFLOW</code>.
+
+<a id="member-91808915b66a361b"></a>
+
+### InFailedSqlTransaction
+
+The PostgreSQL <code>in_failed_sql_transaction</code> SQLSTATE (<code>25P02</code>).
+
+```csharp
+public const string InFailedSqlTransaction = "25P02"
+```
+
+PostgreSQL macro <code>ERRCODE_IN_FAILED_SQL_TRANSACTION</code>.
 
 <a id="member-ec8ee08654ca6571"></a>
 
@@ -2184,18 +2184,6 @@ public const string NoDataFound = "P0002"
 
 PostgreSQL macro <code>ERRCODE_NO_DATA_FOUND</code>.
 
-<a id="member-193b7e86e0a97b83"></a>
-
-### NoSqlJsonItem
-
-The PostgreSQL <code>no_sql_json_item</code> SQLSTATE (<code>22035</code>).
-
-```csharp
-public const string NoSqlJsonItem = "22035"
-```
-
-PostgreSQL macro <code>ERRCODE_NO_SQL_JSON_ITEM</code>.
-
 <a id="member-9558c3bc3b7d8939"></a>
 
 ### NonNumericSqlJsonItem
@@ -2207,6 +2195,18 @@ public const string NonNumericSqlJsonItem = "22036"
 ```
 
 PostgreSQL macro <code>ERRCODE_NON_NUMERIC_SQL_JSON_ITEM</code>.
+
+<a id="member-f6dab47bed3c386f"></a>
+
+### NonstandardUseOfEscapeCharacter
+
+The PostgreSQL <code>nonstandard_use_of_escape_character</code> SQLSTATE (<code>22P06</code>).
+
+```csharp
+public const string NonstandardUseOfEscapeCharacter = "22P06"
+```
+
+PostgreSQL macro <code>ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER</code>.
 
 <a id="member-75c9e57d5601a0ba"></a>
 
@@ -2220,17 +2220,17 @@ public const string NonUniqueKeysInAJsonObject = "22037"
 
 PostgreSQL macro <code>ERRCODE_NON_UNIQUE_KEYS_IN_A_JSON_OBJECT</code>.
 
-<a id="member-f6dab47bed3c386f"></a>
+<a id="member-193b7e86e0a97b83"></a>
 
-### NonstandardUseOfEscapeCharacter
+### NoSqlJsonItem
 
-The PostgreSQL <code>nonstandard_use_of_escape_character</code> SQLSTATE (<code>22P06</code>).
+The PostgreSQL <code>no_sql_json_item</code> SQLSTATE (<code>22035</code>).
 
 ```csharp
-public const string NonstandardUseOfEscapeCharacter = "22P06"
+public const string NoSqlJsonItem = "22035"
 ```
 
-PostgreSQL macro <code>ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER</code>.
+PostgreSQL macro <code>ERRCODE_NO_SQL_JSON_ITEM</code>.
 
 <a id="member-1ab46e08ed5c3cf0"></a>
 

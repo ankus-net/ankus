@@ -227,18 +227,6 @@ public PgParallelSafety ParallelSafety { get; }
 
 Value: [PgParallelSafety](/api/ankus.pgparallelsafety/)
 
-<a id="member-b5ffdc4b1f7f2ce5"></a>
-
-### ReturnTypeOid
-
-Gets the declared return type OID.
-
-```csharp
-public uint ReturnTypeOid { get; }
-```
-
-Value: [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
-
 <a id="member-0806e19a5267cc2e"></a>
 
 ### ReturnsSet
@@ -250,6 +238,18 @@ public bool ReturnsSet { get; }
 ```
 
 Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="member-b5ffdc4b1f7f2ce5"></a>
+
+### ReturnTypeOid
+
+Gets the declared return type OID.
+
+```csharp
+public uint ReturnTypeOid { get; }
+```
+
+Value: [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
 
 <a id="member-11c81029d164de8b"></a>
 

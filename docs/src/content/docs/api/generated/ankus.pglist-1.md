@@ -127,26 +127,6 @@ Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 Whether a matching cell exists.
 
-<a id="member-de247f3d3b468f83"></a>
-
-### CopyTo(Span&lt;T&gt;, int)
-
-Copies an exact native cell range into caller-owned managed storage.
-
-```csharp
-public void CopyTo(Span<T> destination, int sourceIndex = 0)
-```
-
-Parameters:
-
-`destination` — [Span&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.span-1)
-
-The destination span; its length selects the number of cells.
-
-`sourceIndex` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
-
-The first source cell.
-
 <a id="member-05d41cbb062076de"></a>
 
 ### CopyTo(T[], int)
@@ -166,6 +146,26 @@ The destination array.
 `arrayIndex` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
 The first destination index.
+
+<a id="member-de247f3d3b468f83"></a>
+
+### CopyTo(Span&lt;T&gt;, int)
+
+Copies an exact native cell range into caller-owned managed storage.
+
+```csharp
+public void CopyTo(Span<T> destination, int sourceIndex = 0)
+```
+
+Parameters:
+
+`destination` — [Span&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.span-1)
+
+The destination span; its length selects the number of cells.
+
+`sourceIndex` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+The first source cell.
 
 <a id="member-84047faf5b3e9e68"></a>
 

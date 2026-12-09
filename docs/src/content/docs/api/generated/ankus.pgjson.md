@@ -173,21 +173,6 @@ Returns: [string](https://learn.microsoft.com/dotnet/api/system.string)
 The JSON text.
 
 
-## Properties
-
-<a id="member-104f99f06a204581"></a>
-
-### Text
-
-Gets the original JSON text, or null's JSON spelling for the default value.
-
-```csharp
-public string Text { get; }
-```
-
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-
 ## Operators
 
 <a id="member-0284abe70f94582a"></a>
@@ -221,3 +206,18 @@ Parameters:
 `right` — [PgJson](/api/ankus.pgjson/)
 
 Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+
+## Properties
+
+<a id="member-104f99f06a204581"></a>
+
+### Text
+
+Gets the original JSON text, or null's JSON spelling for the default value.
+
+```csharp
+public string Text { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)

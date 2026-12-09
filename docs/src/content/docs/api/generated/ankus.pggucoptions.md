@@ -58,6 +58,16 @@ Limits a string setting to PostgreSQL's identifier length.
 IsName = 32
 ```
 
+<a id="member-575f9b48a907a009"></a>
+
+### None
+
+Uses the ordinary configuration behavior.
+
+```csharp
+None = 0
+```
+
 <a id="member-bd7b35d8dee88c00"></a>
 
 ### NoResetAll
@@ -76,16 +86,6 @@ Omits the setting from SHOW ALL and generated sample configuration.
 
 ```csharp
 NoShowAll = 1
-```
-
-<a id="member-575f9b48a907a009"></a>
-
-### None
-
-Uses the ordinary configuration behavior.
-
-```csharp
-None = 0
 ```
 
 <a id="member-63e9c248e5329416"></a>

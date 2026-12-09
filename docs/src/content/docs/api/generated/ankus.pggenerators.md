@@ -152,32 +152,6 @@ Exceptions:
 
 - [NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception): <code class="typeparamref">T</code> is another floating-point type.
 
-<a id="member-e61b9a43dd96128b"></a>
-
-### NullableReference&lt;T&gt;(PgGenerator&lt;T&gt;)
-
-Produces SQL NULL as <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for one value in eight, otherwise a generated reference.
-
-```csharp
-public static PgGenerator<T?> NullableReference<T>(PgGenerator<T> value) where T : class
-```
-
-Type parameters:
-
-`T`
-
-The reference type.
-
-Parameters:
-
-`value` — <code>PgGenerator&lt;T&gt;</code>
-
-The value generator.
-
-Returns: <code>PgGenerator&lt;T&gt;</code>
-
-The generator.
-
 <a id="member-2f2573b5230ad208"></a>
 
 ### Nullable&lt;T&gt;(PgGenerator&lt;T&gt;)
@@ -201,6 +175,32 @@ Parameters:
 The value generator.
 
 Returns: <code>PgGenerator&lt;T?&gt;</code>
+
+The generator.
+
+<a id="member-e61b9a43dd96128b"></a>
+
+### NullableReference&lt;T&gt;(PgGenerator&lt;T&gt;)
+
+Produces SQL NULL as <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for one value in eight, otherwise a generated reference.
+
+```csharp
+public static PgGenerator<T?> NullableReference<T>(PgGenerator<T> value) where T : class
+```
+
+Type parameters:
+
+`T`
+
+The reference type.
+
+Parameters:
+
+`value` — <code>PgGenerator&lt;T&gt;</code>
+
+The value generator.
+
+Returns: <code>PgGenerator&lt;T&gt;</code>
 
 The generator.
 
