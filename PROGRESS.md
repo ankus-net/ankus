@@ -866,7 +866,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   .NET versions run (48190256433) passed the `net11.0` line on Linux x64,
   macOS ARM64 and Windows x64, and Linux ARM64 (48190260539) passed both
   lines with PostgreSQL 18. Each of those 23 jobs ran all 15,586 tests with
-  none failed.
+  none failed. 0.2.41 shipped from `cc66c27f` (release run 48223116775), which
+  built both runtime lines for all five runtime identifiers, and nuget.org
+  listed its 27 packages about 23 minutes after it finished. A consumer check
+  on Linux x64 with PGDG 18 used its own tool path, package folder, HTTP cache
+  and Ankus home. With 0.2.40 from nuget.org, new `net10.0` and `net11.0`
+  solutions restored runtimes `10.0.15-ankus.4` and `11.0.0-ankus.4` with
+  System.Formats.Cbor 10.0.15 and passed their 7 tests each. After the tool
+  update to 0.2.41, which reported `cc66c27f`, and `ankus upgrade`, they
+  restored `10.0.16-ankus.1` and `11.0.1-ankus.1` with System.Formats.Cbor
+  10.0.16 and passed the same tests.
 - Scheduled platform versions run 44559769049 lost one Windows/PostgreSQL 16.15
   case before its test body ran. One second after `initdb` shut the new cluster
   down, the server started, and its checkpointer exited with `FATAL: incorrect
