@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Composition;
+using Ankus.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -43,7 +44,8 @@ public sealed class NativeUnsafeAccessCodeFixProvider : CodeFixProvider
         SyntaxNode? root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         SemanticModel? model = await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         if (root is null || model is null || model.Compilation.Options is not CSharpCompilationOptions { AllowUnsafe: true } ||
-            CreateEdit(root, model, context.Span, context.CancellationToken) is null)
+            CreateEdit(root, model, context.Span, MemorySafetyRules.AreUpdated(root.SyntaxTree,
+                context.Document.Project.AnalyzerOptions.AnalyzerConfigOptionsProvider), context.CancellationToken) is null)
         {
             return;
         }
@@ -65,19 +67,18 @@ public sealed class NativeUnsafeAccessCodeFixProvider : CodeFixProvider
     /// <param name="root">The current document root.</param>
     /// <param name="model">The current bound source.</param>
     /// <param name="span">The diagnosed runtime reference.</param>
+    /// <param name="updated">Whether the document uses the updated memory safety rules, under which only an unsafe block counts.</param>
     /// <param name="cancellationToken">Cancels semantic inspection.</param>
     /// <returns>The exact immutable edit, or null when an automatic correction cannot preserve the contract.</returns>
     private static (SyntaxNode Target, ImmutableArray<SyntaxNode> Replacements)? CreateEdit(SyntaxNode root, SemanticModel model,
-        Microsoft.CodeAnalysis.Text.TextSpan span, CancellationToken cancellationToken)
+        Microsoft.CodeAnalysis.Text.TextSpan span, bool updated, CancellationToken cancellationToken)
     {
         SyntaxNode expression = root.FindNode(span, getInnermostNodeForTie: true);
         ISymbol? symbol = model.GetSymbolInfo(expression, cancellationToken).Symbol;
         INamedTypeSymbol? attribute = model.Compilation.GetTypeByMetadataName("Ankus.CompilerServices.NativeUnsafeAccessAttribute");
         if (attribute?.ContainingAssembly.Name != "Ankus.Runtime" || symbol is null ||
             !symbol.GetAttributes().Any(candidate => SymbolEqualityComparer.Default.Equals(candidate.AttributeClass, attribute)) ||
-            expression.AncestorsAndSelf().Any(static node => node is UnsafeStatementSyntax ||
-                node is MemberDeclarationSyntax member && member.Modifiers.Any(SyntaxKind.UnsafeKeyword) ||
-                node is LocalFunctionStatementSyntax local && local.Modifiers.Any(SyntaxKind.UnsafeKeyword)) ||
+            MemorySafetyRules.InUnsafeContext(expression, updated) ||
             IsMetadataReference(model.GetOperation(expression, cancellationToken)))
         {
             return null;
@@ -313,9 +314,10 @@ public sealed class NativeUnsafeAccessCodeFixProvider : CodeFixProvider
                 continue;
             }
 
+            bool updated = MemorySafetyRules.AreUpdated(root.SyntaxTree, project.AnalyzerOptions.AnalyzerConfigOptionsProvider);
             (SyntaxNode Target, ImmutableArray<SyntaxNode> Replacements)[] edits = [.. values
                 .Where(static diagnostic => diagnostic.Id == "ANKUS129")
-                .Select(diagnostic => CreateEdit(root, model, diagnostic.Location.SourceSpan, cancellationToken))
+                .Select(diagnostic => CreateEdit(root, model, diagnostic.Location.SourceSpan, updated, cancellationToken))
                 .Where(static edit => edit.HasValue).Select(static edit => edit!.Value)
                 .GroupBy(static edit => edit.Target).Select(static group => group.First())];
             edits = [.. edits.Where(edit => !edits.Any(other => !ReferenceEquals(edit.Target, other.Target) &&

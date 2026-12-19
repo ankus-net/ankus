@@ -72,7 +72,7 @@ public sealed partial class PgFunctionGeneratorTests
         AssertTriggerCompilationSucceeds(compilation, diagnostics);
         MethodDeclarationSyntax callback = Assert.IsInstanceOfType<MethodDeclarationSyntax>(TriggerCallback(compilation)
             .DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
-        BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
+        BlockSyntax body = UnsafeBody(callback.Body);
         Assert.HasCount(2, body.Statements);
         TryStatementSyntax guarded = AssertMemoryCallbackScope(callback, "execute, memory");
         CatchClauseSyntax error = Assert.ContainsSingle(guarded.Catches);

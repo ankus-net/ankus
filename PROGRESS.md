@@ -138,8 +138,12 @@ declared .NET major must have actual evidence; SDK or package configuration is
 not runtime support proof.
 The .NET 11 plan also requires compiler memory-safety acceptance for raw calls,
 globals, callbacks and checked managed APIs. Typed pointer contracts and explicit
-scalar-call unsafe contexts pass the current complete .NET 10 compositions;
-that evidence does not establish the future .NET 11 contract.
+scalar-call unsafe contexts pass the current complete .NET 10 compositions.
+C#'s updated memory safety rules, a preview in .NET 11 that .NET 12 plans to
+make the default, now have that acceptance for generated code and ANKUS129
+([#296](https://github.com/ankus-net/ankus/issues/296)); see the active work below.
+Moving `Ankus.Runtime` itself to those rules waits for .NET 12
+([#295](https://github.com/ankus-net/ankus/issues/295)).
 
 ## Beyond pgrx: logical replication toolkit
 
@@ -275,6 +279,27 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
 
 ## Active validation and work
 
+- C#'s updated memory safety rules reject `unsafe` on a type and make only an
+  `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
+  failed to build with them on, 857 of 1,076 errors in generated code
+  ([#296](https://github.com/ankus-net/ankus/issues/296)). Generated types are no
+  longer `unsafe`. Generated members with pointers in their signatures and
+  `extern` members are `unsafe`, and every generated body keeps its statements in
+  an `unsafe` block, a form both rule sets accept. ANKUS129 and its fix accept
+  only an `unsafe` block when the `updated-memory-safety-rules` feature or the
+  `MemorySafetyRulesVersion` property turns the rules on, and `Ankus.Sdk` makes
+  that property visible to analyzers. Every generator test now also compiles its
+  generated source under the updated rules and fails on any error they add, and
+  integration tests build both templates with the rules on, checking a pointer
+  dereference that only the original rules accept and ANKUS129 through both
+  switches. The samples, the test extensions and the guides' examples use the
+  same form. With SDK 10.0.405 for PostgreSQL 18, 55 of the 56 sample and test
+  extensions compile under both rule sets, and the samples with version
+  branches also do for PostgreSQL 13 and 15; with SDK 11.0.101, all 46 samples
+  compile under the updated rules. `Ankus.TestExtension` stays on the original
+  rules, because its explicit-layout fields and a non-pointer extern need an
+  `unsafe` under the updated rules that the repository's IDE0380 rejects under
+  the original ones.
 - Native binding inputs for PostgreSQL 15 through 19 now come from pgrx 0.20.1
   (`357d7580`); 13 and 14, which pgrx 0.20 dropped, stay on 0.19.3. The
   catalogs gain 68–94 functions and 640–690 reference constants per major, the

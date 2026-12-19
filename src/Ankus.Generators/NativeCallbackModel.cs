@@ -43,7 +43,7 @@ internal sealed record NativeCallbackModel(string Namespace, EquatableArray<stri
         {
             string kind = type.TypeKind == TypeKind.Struct ? "struct" : "class";
             containers.Push(PgNativeCallbackEmitter.Access(type.DeclaredAccessibility) + " " +
-                (type.IsStatic ? "static " : string.Empty) + "unsafe partial " +
+                (type.IsStatic ? "static " : string.Empty) + "partial " +
                 (type.IsRecord ? "record " : string.Empty) + kind + " @" + type.Name);
         }
 

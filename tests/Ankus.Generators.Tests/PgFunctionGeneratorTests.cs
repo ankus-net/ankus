@@ -288,6 +288,42 @@ public sealed partial class PgFunctionGeneratorTests(TestContext context)
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new PgFunctionGenerator().AsSourceGenerator()], additionalTexts: files, optionsProvider: options);
         driver.RunGeneratorsAndUpdateCompilation(
             compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics, context.CancellationToken);
+        AssertUpdatedMemorySafetyRulesAccept(compilation, output, files, options);
         return (output, diagnostics);
     }
+
+    /// <summary>
+    /// Generates the same source under C#'s updated memory safety rules and requires that the generated files gain no error.
+    /// </summary>
+    /// <param name="compilation">The extension compilation under the original rules.</param>
+    /// <param name="output">The generated compilation under the original rules.</param>
+    /// <param name="files">The extension's additional files.</param>
+    /// <param name="options">The extension's analyzer options.</param>
+    private void AssertUpdatedMemorySafetyRulesAccept(CSharpCompilation compilation, Compilation output, IEnumerable<AdditionalText>? files,
+        Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptionsProvider? options)
+    {
+        CSharpCompilation updated = compilation.RemoveAllSyntaxTrees().AddSyntaxTrees(compilation.SyntaxTrees.Select(tree =>
+            tree.WithRootAndOptions(tree.GetRoot(context.CancellationToken), MemorySafetyRuleOptions.Updated)));
+        CSharpGeneratorDriver.Create([new PgFunctionGenerator().AsSourceGenerator()], additionalTexts: files,
+            parseOptions: MemorySafetyRuleOptions.Updated, optionsProvider: options)
+            .RunGeneratorsAndUpdateCompilation(updated, out Compilation generated, out _, context.CancellationToken);
+        string[] errors = GeneratedErrors(updated, generated);
+        if (errors.Length != 0)
+        {
+            Assert.IsEmpty(errors.Except(GeneratedErrors(compilation, output)), string.Join(Environment.NewLine, errors));
+        }
+    }
+
+    /// <summary>
+    /// Lists the errors located in a compilation's generated files.
+    /// </summary>
+    /// <param name="input">The compilation before generation.</param>
+    /// <param name="output">The compilation after generation.</param>
+    /// <returns>Each error's identifier, file and span.</returns>
+    private string[] GeneratedErrors(Compilation input, Compilation output)
+        => [.. output.SyntaxTrees.Skip(input.SyntaxTrees.Count())
+            .SelectMany(tree => output.GetSemanticModel(tree).GetDiagnostics(cancellationToken: context.CancellationToken))
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(static diagnostic => diagnostic.Id + " " + Path.GetFileName(diagnostic.Location.SourceTree!.FilePath) + " " +
+                diagnostic.Location.SourceSpan + " " + diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))];
 }

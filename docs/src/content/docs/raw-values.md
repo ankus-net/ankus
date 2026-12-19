@@ -239,6 +239,17 @@ such as `is not int value`, is used by a later statement; restructure that code
 manually.
 Checked APIs such as `PgNodes`, `PgFunctions` and `Spi` remain usable in safe code.
 
+C#'s updated memory safety rules, a preview in .NET 11, make only an `unsafe`
+block an unsafe context; an `unsafe` member's body is ordinary code, and the
+modifier tells callers to use a block. A project turns them on with
+`<LangVersion>preview</LangVersion>` and
+`<Features>updated-memory-safety-rules</Features>`, or with the
+`MemorySafetyRulesVersion` property on compilers that support it. Code Ankus
+generates compiles under both rule sets, and `ANKUS129` follows the project's.
+The samples use the form both accept: `unsafe` on members with pointers in their
+signatures, their statements in an `unsafe` block, and no `unsafe` on types.
+Rust 2024 asks for the same block inside an `unsafe fn`.
+
 The same class includes selected-header helpers for alignment, memory contexts,
 transaction IDs, buffers, pages, and heap tuples. Macros such as `TYPEALIGN`,
 `GETSTRUCT`, and `HeapTupleHeaderGetNatts` use native wrappers so their arguments
@@ -596,7 +607,7 @@ For example, install an executor hook and retain the previous hook explicitly:
 using Ankus;
 using Ankus.Postgres;
 
-public static unsafe partial class ExecutorHooks
+public static partial class ExecutorHooks
 {
     private static ExecutorStart_hook_type s_previous;
     private static bool s_installed;
@@ -612,20 +623,27 @@ public static unsafe partial class ExecutorHooks
             return;
         }
 
-        s_previous = NativeGlobals.ExecutorStart_hook;
-        NativeGlobals.ExecutorStart_hook = Start;
+        unsafe
+        {
+            s_previous = NativeGlobals.ExecutorStart_hook;
+            NativeGlobals.ExecutorStart_hook = Start;
+        }
+
         s_installed = true;
     }
 
-    private static void OnExecutorStart(QueryDesc* query, int flags)
+    private static unsafe void OnExecutorStart(QueryDesc* query, int flags)
     {
-        if (s_previous.IsNull)
+        unsafe
         {
-            NativeMethods.standard_ExecutorStart(query, flags);
-        }
-        else
-        {
-            s_previous.Invoke(query, flags);
+            if (s_previous.IsNull)
+            {
+                NativeMethods.standard_ExecutorStart(query, flags);
+            }
+            else
+            {
+                s_previous.Invoke(query, flags);
+            }
         }
     }
 }

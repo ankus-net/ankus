@@ -38,8 +38,13 @@ public sealed record MappedMacAddress(string Text);
 public sealed class MacAddressConverter : IPgDatumReader<MappedMacAddress>
 {
     /// <inheritdoc />
-    public unsafe MappedMacAddress Read(PgDatum value)
-        => new(Convert.ToHexString(new ReadOnlySpan<byte>((byte*)value.DangerousGetBits(), 6)));
+    public MappedMacAddress Read(PgDatum value)
+    {
+        unsafe
+        {
+            return new(Convert.ToHexString(new ReadOnlySpan<byte>((byte*)value.DangerousGetBits(), 6)));
+        }
+    }
 }
 
 /// <summary>

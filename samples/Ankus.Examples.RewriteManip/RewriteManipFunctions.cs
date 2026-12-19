@@ -103,8 +103,13 @@ public static class RewriteManipFunctions
     /// <param name="levelsUp">The number of subquery levels between the reference and its range table.</param>
     /// <returns>The PostgreSQL-owned node.</returns>
     private static unsafe Var* MakeVar(int varno, uint levelsUp)
-        => NativeMethods.makeVar(NativeRangeTableIndex(varno), AttributeNumber, (uint)PgBuiltInOid.Int4Oid, NoTypeModifier,
-            InvalidOid, levelsUp);
+    {
+        unsafe
+        {
+            return NativeMethods.makeVar(NativeRangeTableIndex(varno), AttributeNumber, (uint)PgBuiltInOid.Int4Oid, NoTypeModifier,
+                InvalidOid, levelsUp);
+        }
+    }
 
 #if ANKUS_PG13 || ANKUS_PG14
     /// <summary>

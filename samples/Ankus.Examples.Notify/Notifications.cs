@@ -133,17 +133,20 @@ public static class Notifications
     /// <returns>A string allocated in the current memory context; the caller may release it with <c>pfree</c>.</returns>
     private static unsafe sbyte* ToServerString(string value)
     {
-        byte[] utf8 = s_strictUtf8.GetBytes(value);
-        byte* buffer = (byte*)NativeMethods.palloc((ulong)utf8.Length + 1);
-        utf8.CopyTo(new Span<byte>(buffer, utf8.Length));
-        buffer[utf8.Length] = 0;
-        // Returns the same buffer after validation when the server encoding is UTF-8, otherwise a converted copy.
-        sbyte* converted = NativeMethods.pg_any_to_server((sbyte*)buffer, utf8.Length, (int)pg_enc.PG_UTF8);
-        if (converted != (sbyte*)buffer)
+        unsafe
         {
-            NativeMethods.pfree(buffer);
-        }
+            byte[] utf8 = s_strictUtf8.GetBytes(value);
+            byte* buffer = (byte*)NativeMethods.palloc((ulong)utf8.Length + 1);
+            utf8.CopyTo(new Span<byte>(buffer, utf8.Length));
+            buffer[utf8.Length] = 0;
+            // Returns the same buffer after validation when the server encoding is UTF-8, otherwise a converted copy.
+            sbyte* converted = NativeMethods.pg_any_to_server((sbyte*)buffer, utf8.Length, (int)pg_enc.PG_UTF8);
+            if (converted != (sbyte*)buffer)
+            {
+                NativeMethods.pfree(buffer);
+            }
 
-        return converted;
+            return converted;
+        }
     }
 }

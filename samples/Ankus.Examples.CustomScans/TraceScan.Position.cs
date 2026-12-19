@@ -5,7 +5,7 @@ namespace Ankus.Examples.CustomScans;
 /// <summary>
 /// Delegates reversible scan positions to child access methods that support them.
 /// </summary>
-public static unsafe partial class TraceScan
+public static partial class TraceScan
 {
     /// <summary>
     /// Saves the actual child's current position for PostgreSQL's merge executor.
@@ -22,20 +22,26 @@ public static unsafe partial class TraceScan
     /// <summary>
     /// Lets the child own its mark rather than saving a tuple or a borrowed slot address.
     /// </summary>
-    private static void Mark(CustomScanState* address)
+    private static unsafe void Mark(CustomScanState* address)
     {
-        var state = (State*)address;
-        NativeMethods.ExecMarkPos((PlanState*)NativeMethods.list_nth(state->_scan.custom_ps, 0));
-        state->_marks++;
+        unsafe
+        {
+            var state = (State*)address;
+            NativeMethods.ExecMarkPos((PlanState*)NativeMethods.list_nth(state->_scan.custom_ps, 0));
+            state->_marks++;
+        }
     }
 
     /// <summary>
     /// Restores the native child through the error guard without assuming the old result slot is still valid.
     /// </summary>
-    private static void Restore(CustomScanState* address)
+    private static unsafe void Restore(CustomScanState* address)
     {
-        var state = (State*)address;
-        NativeMethods.ExecRestrPos((PlanState*)NativeMethods.list_nth(state->_scan.custom_ps, 0));
-        state->_restores++;
+        unsafe
+        {
+            var state = (State*)address;
+            NativeMethods.ExecRestrPos((PlanState*)NativeMethods.list_nth(state->_scan.custom_ps, 0));
+            state->_restores++;
+        }
     }
 }

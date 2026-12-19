@@ -129,19 +129,47 @@ public sealed partial class NativeUnsafeAccessAnalyzerTests(TestContext context)
     }
 
     /// <summary>
+    /// Under C#'s updated memory safety rules only an unsafe block acknowledges raw access, whether the feature flag or the
+    /// <c>MemorySafetyRulesVersion</c> property turns the rules on.
+    /// </summary>
+    /// <param name="member">A consumer member whose raw access is in an unsafe declaration.</param>
+    /// <param name="expression">The expression whose source location must be diagnosed.</param>
+    /// <param name="property">Whether the property, instead of the feature flag, turns the rules on.</param>
+    [TestMethod]
+    [DataRow("public static unsafe void Run() { _ = Raw.Read(); }", "Raw.Read()", false)]
+    [DataRow("public static unsafe void Run() { _ = Raw.Read(); }", "Raw.Read()", true)]
+    [DataRow("public static unsafe int Value => Raw.Current;", "Raw.Current", false)]
+    [DataRow("public static unsafe int Value => Raw.Current;", "Raw.Current", true)]
+    [DataRow("public static void Run() { unsafe int Local() => Raw.Read(); unsafe { _ = Local(); } }", "Raw.Read()", false)]
+    [DataRow("public static void Run() { unsafe int Local() => Raw.Read(); unsafe { _ = Local(); } }", "Raw.Read()", true)]
+    public async Task UpdatedRulesRequireUnsafeBlocks(string member, string expression, bool property)
+    {
+        CSharpParseOptions parse = property ? new CSharpParseOptions(LanguageVersion.CSharp14) : MemorySafetyRuleOptions.Updated;
+        AnalyzerConfigOptionsProvider? options = property ? MemorySafetyRuleOptions.Version("2") : null;
+        Diagnostic error = Assert.ContainsSingle(await Analyze(member, parse: parse, options: options));
+        Assert.AreEqual("ANKUS129", error.Id);
+        Assert.AreEqual(expression, error.Location.SourceTree!.GetText(context.CancellationToken).ToString(error.Location.SourceSpan));
+        Assert.IsEmpty(await Analyze("public static void Run() { unsafe { _ = Raw.Read(); Raw.Current = Raw.Current + 1; } }",
+            parse: parse, options: options));
+        Assert.IsEmpty(await Analyze(member));
+        Assert.IsEmpty(await Analyze(member, options: MemorySafetyRuleOptions.Version("1")));
+    }
+
+    /// <summary>
     /// Executes the shipped analyzer against valid C# and the real runtime-owned contract attribute.
     /// </summary>
-    private async Task<ImmutableArray<Diagnostic>> Analyze(string member, string path = "Consumer.cs", string header = "")
+    private async Task<ImmutableArray<Diagnostic>> Analyze(string member, string path = "Consumer.cs", string header = "",
+        CSharpParseOptions? parse = null, AnalyzerConfigOptionsProvider? options = null)
     {
         CSharpCompilation compilation = CSharpCompilation.Create("RawAnalyzerConsumer",
             [CSharpSyntaxTree.ParseText(header + Declarations + "public static class Consumer { " + member + " }",
-                new CSharpParseOptions(LanguageVersion.CSharp14), path: path, cancellationToken: context.CancellationToken)],
+                parse ?? new CSharpParseOptions(LanguageVersion.CSharp14), path: path, cancellationToken: context.CancellationToken)],
             CompilationReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Enable));
         Assert.IsEmpty(compilation.GetDiagnostics(context.CancellationToken));
         var analysis = new CompilationWithAnalyzers(compilation, [new NativeUnsafeAccessAnalyzer()],
-            new CompilationWithAnalyzersOptions(new AnalyzerOptions([]), onAnalyzerException: null,
-                concurrentAnalysis: true, logAnalyzerExecutionTime: false));
+            new CompilationWithAnalyzersOptions(options is null ? new AnalyzerOptions([]) : new AnalyzerOptions([], options),
+                onAnalyzerException: null, concurrentAnalysis: true, logAnalyzerExecutionTime: false));
         return await analysis.GetAnalyzerDiagnosticsAsync(context.CancellationToken);
     }
 }

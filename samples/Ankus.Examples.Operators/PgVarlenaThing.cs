@@ -15,7 +15,7 @@ namespace Ankus.Examples.Operators;
 [PgEquality]
 [PgOrdering]
 [PgHashing]
-public unsafe struct PgVarlenaThing : IEquatable<PgVarlenaThing>, IComparable<PgVarlenaThing>, IPgHashable
+public struct PgVarlenaThing : IEquatable<PgVarlenaThing>, IComparable<PgVarlenaThing>, IPgHashable
 {
     /// <summary>
     /// The number of bytes in <see cref="D"/>.
@@ -40,7 +40,7 @@ public unsafe struct PgVarlenaThing : IEquatable<PgVarlenaThing>, IComparable<Pg
     /// <summary>
     /// Five bytes stored inline.
     /// </summary>
-    public fixed byte D[DLength];
+    public unsafe fixed byte D[DLength];
 
     /// <summary>
     /// Creates a value from its four fields.
@@ -55,9 +55,12 @@ public unsafe struct PgVarlenaThing : IEquatable<PgVarlenaThing>, IComparable<Pg
         A = a;
         B = b;
         C = c;
-        for (int index = 0; index < DLength; index++)
+        unsafe
         {
-            D[index] = d[index];
+            for (int index = 0; index < DLength; index++)
+            {
+                D[index] = d[index];
+            }
         }
     }
 
@@ -95,9 +98,12 @@ public unsafe struct PgVarlenaThing : IEquatable<PgVarlenaThing>, IComparable<Pg
             order = C.CompareTo(other.C);
         }
 
-        for (int index = 0; order == 0 && index < DLength; index++)
+        unsafe
         {
-            order = D[index].CompareTo(other.D[index]);
+            for (int index = 0; order == 0 && index < DLength; index++)
+            {
+                order = D[index].CompareTo(other.D[index]);
+            }
         }
 
         return order;
@@ -113,9 +119,12 @@ public unsafe struct PgVarlenaThing : IEquatable<PgVarlenaThing>, IComparable<Pg
         BinaryPrimitives.WriteUInt64LittleEndian(bytes, A);
         BinaryPrimitives.WriteUInt64LittleEndian(bytes[sizeof(ulong)..], B);
         BinaryPrimitives.WriteInt32LittleEndian(bytes[(2 * sizeof(ulong))..], C);
-        for (int index = 0; index < DLength; index++)
+        unsafe
         {
-            bytes[2 * sizeof(ulong) + sizeof(int) + index] = D[index];
+            for (int index = 0; index < DLength; index++)
+            {
+                bytes[2 * sizeof(ulong) + sizeof(int) + index] = D[index];
+            }
         }
 
         return PgHash.Compute(bytes);

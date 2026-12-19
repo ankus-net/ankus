@@ -35,19 +35,22 @@ internal sealed class MinimalJsonEncoder : JavaScriptEncoder
     /// <returns>The first required escape offset, or minus one.</returns>
     public override unsafe int FindFirstCharacterToEncode(char* text, int textLength)
     {
-        ReadOnlySpan<char> source = new(text, textLength);
-        int index = 0;
-        while (index < source.Length)
+        unsafe
         {
-            if (Rune.DecodeFromUtf16(source[index..], out Rune scalar, out int consumed) != OperationStatus.Done || WillEncode(scalar.Value))
+            ReadOnlySpan<char> source = new(text, textLength);
+            int index = 0;
+            while (index < source.Length)
             {
-                return index;
+                if (Rune.DecodeFromUtf16(source[index..], out Rune scalar, out int consumed) != OperationStatus.Done || WillEncode(scalar.Value))
+                {
+                    return index;
+                }
+
+                index += consumed;
             }
 
-            index += consumed;
+            return -1;
         }
-
-        return -1;
     }
 
     /// <summary>
@@ -60,50 +63,53 @@ internal sealed class MinimalJsonEncoder : JavaScriptEncoder
     /// <returns>Whether the complete scalar or escape fits.</returns>
     public override unsafe bool TryEncodeUnicodeScalar(int unicodeScalar, char* buffer, int bufferLength, out int numberOfCharactersWritten)
     {
-        numberOfCharactersWritten = 0;
-        Span<char> destination = new(buffer, bufferLength);
-        if (!Rune.TryCreate(unicodeScalar, out Rune scalar))
+        unsafe
         {
-            return false;
-        }
+            numberOfCharactersWritten = 0;
+            Span<char> destination = new(buffer, bufferLength);
+            if (!Rune.TryCreate(unicodeScalar, out Rune scalar))
+            {
+                return false;
+            }
 
-        if (!WillEncode(unicodeScalar))
-        {
-            return scalar.TryEncodeToUtf16(destination, out numberOfCharactersWritten);
-        }
+            if (!WillEncode(unicodeScalar))
+            {
+                return scalar.TryEncodeToUtf16(destination, out numberOfCharactersWritten);
+            }
 
-        char escape = unicodeScalar switch
-        {
-            '"' => '"',
-            '\\' => '\\',
-            '\b' => 'b',
-            '\t' => 't',
-            '\n' => 'n',
-            '\f' => 'f',
-            '\r' => 'r',
-            _ => '\0',
-        };
-        int length = escape == '\0' ? 6 : 2;
-        if (destination.Length < length)
-        {
-            return false;
-        }
+            char escape = unicodeScalar switch
+            {
+                '"' => '"',
+                '\\' => '\\',
+                '\b' => 'b',
+                '\t' => 't',
+                '\n' => 'n',
+                '\f' => 'f',
+                '\r' => 'r',
+                _ => '\0',
+            };
+            int length = escape == '\0' ? 6 : 2;
+            if (destination.Length < length)
+            {
+                return false;
+            }
 
-        destination[0] = '\\';
-        if (length == 2)
-        {
-            destination[1] = escape;
-        }
-        else
-        {
-            destination[1] = 'u';
-            destination[2] = '0';
-            destination[3] = '0';
-            destination[4] = "0123456789abcdef"[unicodeScalar >> 4];
-            destination[5] = "0123456789abcdef"[unicodeScalar & 0xF];
-        }
+            destination[0] = '\\';
+            if (length == 2)
+            {
+                destination[1] = escape;
+            }
+            else
+            {
+                destination[1] = 'u';
+                destination[2] = '0';
+                destination[3] = '0';
+                destination[4] = "0123456789abcdef"[unicodeScalar >> 4];
+                destination[5] = "0123456789abcdef"[unicodeScalar & 0xF];
+            }
 
-        numberOfCharactersWritten = length;
-        return true;
+            numberOfCharactersWritten = length;
+            return true;
+        }
     }
 }
