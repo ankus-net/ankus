@@ -43,10 +43,7 @@ internal static class UnsafeMemberShape
             switch (member)
             {
                 case BaseMethodDeclarationSyntax method:
-                    if (HasPointers(method.ParameterList) || method is MethodDeclarationSyntax { ReturnType: var result } && HasPointers(result) ||
-                        method is OperatorDeclarationSyntax { ReturnType: var operatorReturns } && HasPointers(operatorReturns) ||
-                        method is ConversionOperatorDeclarationSyntax { Type: var conversion } && HasPointers(conversion) ||
-                        method.Modifiers.Any(SyntaxKind.ExternKeyword))
+                    if (RequiresUnsafe(method))
                     {
                         MarkUnsafe(method, method.Modifiers, insertions);
                     }
@@ -267,6 +264,23 @@ internal static class UnsafeMemberShape
     /// </summary>
     private static bool HasPointers(SyntaxNode node)
         => node.DescendantNodesAndSelf().Any(static candidate => candidate is PointerTypeSyntax or FunctionPointerTypeSyntax);
+
+    /// <summary>
+    /// Gets whether a method is extern or has pointers in its parameters or return type.
+    /// </summary>
+    /// <param name="method">The method, operator or conversion.</param>
+    /// <returns>Whether the updated rules require the method to be marked <c>unsafe</c>.</returns>
+    private static bool RequiresUnsafe(BaseMethodDeclarationSyntax method)
+    {
+        TypeSyntax? returns = method switch
+        {
+            MethodDeclarationSyntax declaration => declaration.ReturnType,
+            OperatorDeclarationSyntax declaration => declaration.ReturnType,
+            ConversionOperatorDeclarationSyntax declaration => declaration.Type,
+            _ => null,
+        };
+        return method.Modifiers.Any(SyntaxKind.ExternKeyword) || HasPointers(method.ParameterList) || returns is not null && HasPointers(returns);
+    }
 
     /// <summary>
     /// Appends text at a position after any text already inserted there.

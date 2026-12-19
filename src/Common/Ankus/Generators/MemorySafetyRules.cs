@@ -47,9 +47,7 @@ internal static class MemorySafetyRules
     {
         foreach (SyntaxNode ancestor in syntax.AncestorsAndSelf())
         {
-            if (ancestor is UnsafeStatementSyntax || !updated &&
-                (ancestor is MemberDeclarationSyntax member && member.Modifiers.Any(SyntaxKind.UnsafeKeyword) ||
-                ancestor is LocalFunctionStatementSyntax function && function.Modifiers.Any(SyntaxKind.UnsafeKeyword)))
+            if (ancestor is UnsafeStatementSyntax || !updated && IsUnsafeDeclaration(ancestor))
             {
                 return true;
             }
@@ -57,4 +55,16 @@ internal static class MemorySafetyRules
 
         return false;
     }
+
+    /// <summary>
+    /// Gets whether syntax is a member or local function declared <c>unsafe</c>.
+    /// </summary>
+    /// <param name="syntax">The syntax to check.</param>
+    /// <returns>Whether the declaration has the <c>unsafe</c> modifier.</returns>
+    private static bool IsUnsafeDeclaration(SyntaxNode syntax) => syntax switch
+    {
+        MemberDeclarationSyntax member => member.Modifiers.Any(SyntaxKind.UnsafeKeyword),
+        LocalFunctionStatementSyntax function => function.Modifiers.Any(SyntaxKind.UnsafeKeyword),
+        _ => false,
+    };
 }
