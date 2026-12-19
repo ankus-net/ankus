@@ -299,7 +299,18 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   compile under the updated rules. `Ankus.TestExtension` stays on the original
   rules, because its explicit-layout fields and a non-pointer extern need an
   `unsafe` under the updated rules that the repository's IDE0380 rejects under
-  the original ones.
+  the original ones. #297's CI (50452969958) ran all 15,602 tests on Linux x64,
+  macOS ARM64 and Windows x64 with none failed. On main `b47b028c`, the
+  PostgreSQL versions run (50456214522) passed Linux x64 13 through 17 and 19,
+  the platform versions run (50456216947) passed macOS ARM64 13 through 17 and
+  19 and Windows x64 13 through 16, 18 and 19, the .NET versions run
+  (50456219389) passed the `net11.0` line on Linux x64, macOS ARM64 and Windows
+  x64, and Linux ARM64 (50456221760) passed both lines with PostgreSQL 18. Each
+  of those 23 jobs ran all 15,602 tests with none failed. With 0.2.41 from
+  nuget.org, new solutions built under the original rules and failed under the
+  updated ones in generated code: on SDK 10.0.405, `net10.0` gave 12 CS9360 and
+  4 CS9363, or 16 and 12 with a background worker, and on SDK 11.0.101
+  `net11.0` gave CS9377.
 - Native binding inputs for PostgreSQL 15 through 19 now come from pgrx 0.20.1
   (`357d7580`); 13 and 14, which pgrx 0.20 dropped, stay on 0.19.3. The
   catalogs gain 68–94 functions and 640–690 reference constants per major, the
