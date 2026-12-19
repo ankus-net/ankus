@@ -24,7 +24,8 @@ internal static class NativeCallbackPipeline
             static (attributeContext, token) => Analyze(attributeContext, token)).WithTrackingName("NativeCallbackAnalysis");
         IncrementalValuesProvider<NativeCallbackModel?> models = analysis.Select(static (value, _) => value.Model)
             .WithTrackingName("NativeCallbackModel");
-        IncrementalValuesProvider<string?> emission = models.Select(static (value, _) => value is null ? null : PgNativeCallbackEmitter.Emit(value))
+        IncrementalValuesProvider<string?> emission = models.Select(static (value, _) =>
+                value is null ? null : UnsafeMemberShape.Apply(PgNativeCallbackEmitter.Emit(value)))
             .WithTrackingName("NativeCallbackEmission");
         return analysis.Collect().Combine(emission.Collect()).Select(static (value, _) =>
             new EquatableArray<Output>(value.Left.Select((item, index) => new Output(item, value.Right[index]))));

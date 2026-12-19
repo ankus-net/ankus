@@ -187,7 +187,7 @@ public sealed partial class PgFunctionGeneratorTests
         ParameterSyntax memory = callback.ParameterList.Parameters.Single(static parameter => parameter.Identifier.ValueText == "memory");
         Assert.AreEqual("memory", memory.Identifier.ValueText);
         Assert.AreEqual("nint", memory.Type!.ToString());
-        BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
+        BlockSyntax body = UnsafeBody(callback.Body);
         TryStatementSyntax guarded = Assert.ContainsSingle(body.Statements.OfType<TryStatementSyntax>());
         Assert.AreSame(guarded, body.Statements.Last());
         Assert.AreSequenceEqual(["global::Ankus.CompilerServices.NativeCallbackScope callbackScope = default;"],

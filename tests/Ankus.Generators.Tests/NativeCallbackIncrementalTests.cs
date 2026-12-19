@@ -57,8 +57,8 @@ public sealed partial class PgFunctionGeneratorTests
     [DataRow("NativeFunctionPointer(7)", "NativeFunctionPointer(9)", "Callback", "ankus_native_callback_9_")]
     [DataRow("public static partial Hook Callback", "internal static partial Hook Callback", "Callback", "internal static partial global::Hook @Callback")]
     [DataRow("public static partial Hook Callback", "public static partial Hook Renamed", "Renamed", "public static partial global::Hook @Renamed")]
-    [DataRow("public static partial class Functions", "public partial struct Functions", "Callback", "public unsafe partial struct @Functions")]
-    [DataRow("public static partial class Functions", "internal static partial class Functions", "Callback", "internal static unsafe partial class @Functions")]
+    [DataRow("public static partial class Functions", "public partial struct Functions", "Callback", "public partial struct @Functions")]
+    [DataRow("public static partial class Functions", "internal static partial class Functions", "Callback", "internal static partial class @Functions")]
     public void NativeCallbackEmissionTracksDependentContracts(string before, string after, string property, string expected)
     {
         string source = CallbackCacheSource();

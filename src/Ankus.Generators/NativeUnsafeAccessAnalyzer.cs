@@ -2,8 +2,6 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -55,7 +53,8 @@ public sealed class NativeUnsafeAccessAnalyzer : DiagnosticAnalyzer
                     _ => throw new InvalidOperationException("An unregistered operation reached the native access analyzer."),
                 };
                 if (!symbol.GetAttributes().Any(candidate => SymbolEqualityComparer.Default.Equals(candidate.AttributeClass, attribute)) ||
-                    HasUnsafeContext(operation.Operation.Syntax))
+                    MemorySafetyRules.InUnsafeContext(operation.Operation.Syntax,
+                        MemorySafetyRules.AreUpdated(operation.Operation.Syntax.SyntaxTree, operation.Options.AnalyzerConfigOptionsProvider)))
                 {
                     return;
                 }
@@ -71,23 +70,5 @@ public sealed class NativeUnsafeAccessAnalyzer : DiagnosticAnalyzer
                 operation.ReportDiagnostic(Diagnostic.Create(s_unsafeAccess, operation.Operation.Syntax.GetLocation(), symbol.Name));
             }, OperationKind.Invocation, OperationKind.PropertyReference, OperationKind.MethodReference);
         });
-    }
-
-    /// <summary>
-    /// Recognizes lexical unsafe contexts without requiring pointer syntax or changing safe wrapper contracts.
-    /// </summary>
-    private static bool HasUnsafeContext(SyntaxNode syntax)
-    {
-        foreach (SyntaxNode ancestor in syntax.AncestorsAndSelf())
-        {
-            if (ancestor is UnsafeStatementSyntax ||
-                ancestor is MemberDeclarationSyntax member && member.Modifiers.Any(SyntaxKind.UnsafeKeyword) ||
-                ancestor is LocalFunctionStatementSyntax function && function.Modifiers.Any(SyntaxKind.UnsafeKeyword))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

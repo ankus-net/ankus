@@ -266,12 +266,15 @@ public sealed class MappedOperatorPairReader : IPgDatumReader<MappedOperatorPair
         private set;
     }
     /// <inheritdoc />
-    public unsafe MappedOperatorPair Read(PgDatum value)
+    public MappedOperatorPair Read(PgDatum value)
     {
-        Captured = value;
-        double* pair = (double*)value.DangerousGetBits();
-        Last = new(pair[0], pair[1]);
-        return Last;
+        unsafe
+        {
+            Captured = value;
+            double* pair = (double*)value.DangerousGetBits();
+            Last = new(pair[0], pair[1]);
+            return Last;
+        }
     }
 }
 

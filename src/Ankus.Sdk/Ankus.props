@@ -32,6 +32,7 @@
     <CompilerVisibleProperty Include="AnkusIncludeTests" />
     <CompilerVisibleProperty Include="AnkusIncludeBenchmarks" />
     <CompilerVisibleProperty Include="Version" />
+    <CompilerVisibleProperty Include="MemorySafetyRulesVersion" />
     <AnkusUpgradeScript Include="sql/$(AnkusExtensionName)--*--*.sql"
                         Condition="'$(EnableDefaultAnkusUpgradeScripts)' != 'false' and '$(AnkusExtensionName)' != ''" />
     <AnkusUpgradeScript Include="sql/$(TargetName.ToLowerInvariant().Replace('.', '_'))--*--*.sql"

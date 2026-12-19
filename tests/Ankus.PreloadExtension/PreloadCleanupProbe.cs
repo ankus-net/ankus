@@ -33,11 +33,14 @@ internal static class PreloadCleanupProbe
     /// Executes a valid raw lookup in a callback with no transaction resources.
     /// </summary>
     /// <returns>Whether PostgreSQL permits the lookup and returns the independently chosen missing name.</returns>
-    private static unsafe bool MissingScanIsAbsent()
+    private static bool MissingScanIsAbsent()
     {
-        fixed (byte* name = "ankus_unregistered_preload_scan\0"u8)
+        unsafe
         {
-            return Ankus.Postgres.NativeMethods.GetCustomScanMethods((sbyte*)name, true) == null;
+            fixed (byte* name = "ankus_unregistered_preload_scan\0"u8)
+            {
+                return Ankus.Postgres.NativeMethods.GetCustomScanMethods((sbyte*)name, true) == null;
+            }
         }
     }
 }

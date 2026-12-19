@@ -44,8 +44,14 @@ public sealed class PgVarlenaThingTextCodec : PgTypeTextCodec<PgVarlenaThing>
     }
 
     /// <inheritdoc />
-    public override unsafe string Format(PgVarlenaThing value) => string.Create(CultureInfo.InvariantCulture,
-        $"{value.A};{value.B};{value.C};[{value.D[0]}, {value.D[1]}, {value.D[2]}, {value.D[3]}, {value.D[4]}]");
+    public override string Format(PgVarlenaThing value)
+    {
+        unsafe
+        {
+            return string.Create(CultureInfo.InvariantCulture,
+                $"{value.A};{value.B};{value.C};[{value.D[0]}, {value.D[1]}, {value.D[2]}, {value.D[3]}, {value.D[4]}]");
+        }
+    }
 
     /// <summary>
     /// Parses an unsigned field, rejecting a minus sign that .NET accepts for zero.

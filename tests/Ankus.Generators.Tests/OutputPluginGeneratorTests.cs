@@ -79,7 +79,7 @@ public sealed partial class PgFunctionGeneratorTests
         Assert.HasCount(5, dispatcher.Parameters);
         string managed = string.Concat(compilation.SyntaxTrees.Where(static tree => tree.FilePath.EndsWith("ExtensionDispatchers.g.cs", StringComparison.Ordinal))
             .Select(tree => tree.GetText(context.CancellationToken).ToString())).ReplaceLineEndings("\n");
-        string body = managed[managed.IndexOf("private static int " + dispatcher.Name, StringComparison.Ordinal)..];
+        string body = managed[managed.IndexOf("private static unsafe int " + dispatcher.Name, StringComparison.Ordinal)..];
         AssertOrdered(body, ["if (context is null || context->Error == 0)", "NativeCallbackScope callbackScope = default;", "try",
             "NativeCallbackScope.Enter(context->Execute, context->Read, context->Log, context->Memory)",
             "NativeRawCallback.ValidateFrame(arguments, count, 1, result, resultSize, -1)",

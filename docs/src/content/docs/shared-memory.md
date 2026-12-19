@@ -303,19 +303,22 @@ can keep a shared value's address instead of taking a lease for each access.
 `PgAtomic::get` returns a reference that lasts as long as its static:
 
 ```csharp
-public static unsafe class FastRequests
+public static class FastRequests
 {
-    private static RequestState* s_state;
+    private static unsafe RequestState* s_state;
 
     [PgFunction]
     public static long RecordFastCompletion()
     {
-        if (s_state == null)
+        unsafe
         {
-            s_state = SharedRequestState.State.DangerousGetPointer();
-        }
+            if (s_state == null)
+            {
+                s_state = SharedRequestState.State.DangerousGetPointer();
+            }
 
-        return s_state->Completed.Increment();
+            return s_state->Completed.Increment();
+        }
     }
 }
 ```

@@ -56,7 +56,7 @@ public sealed partial class PgFunctionGeneratorTests
             .DeclaringSyntaxReferences.Single().GetSyntax(context.CancellationToken));
         Assert.AreSequenceEqual(["arguments", "result", "error", "execute", "metadata", "metadataCount", "owner", "api", "memory"],
             callback.ParameterList.Parameters.Select(static parameter => parameter.Identifier.ValueText));
-        BlockSyntax body = Assert.IsInstanceOfType<BlockSyntax>(callback.Body);
+        BlockSyntax body = UnsafeBody(callback.Body);
         Assert.HasCount(2, body.Statements);
         TryStatementSyntax outer = AssertMemoryCallbackScope(callback, "execute, memory");
         Assert.HasCount(3, outer.Block.Statements);

@@ -34,7 +34,9 @@ internal sealed class GeneratorCompositionContext
     /// </summary>
     /// <param name="name">The unique generated source name.</param>
     /// <param name="source">The complete source text.</param>
-    internal void AddSource(string name, string source) => AddSource(name, new GeneratorSourcePlan(new EquatableArray<string>([source])));
+    /// <param name="unsafeMembers">Whether the source's members use pointers and take <see cref="UnsafeMemberShape"/>.</param>
+    internal void AddSource(string name, string source, bool unsafeMembers = false)
+        => AddSource(name, new GeneratorSourcePlan(new EquatableArray<string>([source])), unsafeMembers: unsafeMembers);
 
     /// <summary>
     /// Retains a complete source plan for separately cached artifact rendering.
@@ -42,7 +44,9 @@ internal sealed class GeneratorCompositionContext
     /// <param name="name">The established compiler hint name.</param>
     /// <param name="plan">The ordered source fragments.</param>
     /// <param name="requiresGraph">Whether the source requires successful embedded graph encoding.</param>
-    internal void AddSource(string name, GeneratorSourcePlan plan, bool requiresGraph = false) => _artifacts.Add(new(name, plan, requiresGraph));
+    /// <param name="unsafeMembers">Whether the source's members use pointers and take <see cref="UnsafeMemberShape"/>.</param>
+    internal void AddSource(string name, GeneratorSourcePlan plan, bool requiresGraph = false, bool unsafeMembers = false)
+        => _artifacts.Add(new(name, plan, requiresGraph, unsafeMembers));
 
     /// <summary>
     /// Retains validated graph metadata separately from native and export rendering inputs.
@@ -78,7 +82,15 @@ internal sealed class GeneratorCompositionContext
     /// <param name="Name">The established compiler hint name.</param>
     /// <param name="Plan">The cached source fragments.</param>
     /// <param name="RequiresGraph">Whether bounds validation must succeed before publishing the source.</param>
-    internal sealed record Artifact(string Name, GeneratorSourcePlan Plan, bool RequiresGraph);
+    /// <param name="UnsafeMembers">Whether the source's members use pointers and take <see cref="UnsafeMemberShape"/>.</param>
+    internal sealed record Artifact(string Name, GeneratorSourcePlan Plan, bool RequiresGraph, bool UnsafeMembers)
+    {
+        /// <summary>
+        /// Renders the complete source, in the form both memory safety rule sets accept when its members use pointers.
+        /// </summary>
+        /// <returns>The source to add to the compilation.</returns>
+        internal string Render() => UnsafeMembers ? UnsafeMemberShape.Apply(Plan.Render()) : Plan.Render();
+    }
 
     /// <summary>
     /// Keeps native sources independently comparable to installation and catalog metadata.

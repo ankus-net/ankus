@@ -106,19 +106,25 @@ public readonly record struct MappedComplex(double Real, double Imaginary);
 public sealed class ComplexDatumConverter : IPgDatumReader<MappedComplex>, IPgDatumWriter<MappedComplex>
 {
     /// <inheritdoc />
-    public unsafe MappedComplex Read(PgDatum value)
+    public MappedComplex Read(PgDatum value)
     {
-        double* components = (double*)value.DangerousGetBits();
-        return new MappedComplex(components[0], components[1]);
+        unsafe
+        {
+            double* components = (double*)value.DangerousGetBits();
+            return new MappedComplex(components[0], components[1]);
+        }
     }
 
     /// <inheritdoc />
-    public unsafe PgDatum Write(MappedComplex value, uint typeOid, PgMemoryContext destination)
+    public PgDatum Write(MappedComplex value, uint typeOid, PgMemoryContext destination)
     {
-        PgAllocation allocation = destination.Allocate<double>(2);
-        allocation.Write(value.Real);
-        allocation.Write(value.Imaginary, sizeof(double));
-        return PgDatum.DangerousCreate((nuint)allocation.DangerousGetPointer(), typeOid, destination);
+        unsafe
+        {
+            PgAllocation allocation = destination.Allocate<double>(2);
+            allocation.Write(value.Real);
+            allocation.Write(value.Imaginary, sizeof(double));
+            return PgDatum.DangerousCreate((nuint)allocation.DangerousGetPointer(), typeOid, destination);
+        }
     }
 }
 

@@ -19,7 +19,7 @@ changes and COMMIT as JSON documents.
 ```csharp
 using Ankus.Postgres;
 
-public static unsafe partial class Decoder
+public static partial class Decoder
 {
     [PgNativeCallback(nameof(Begin))]
     private static partial OutputPluginCallbacks_begin_cbCallback BeginCallback { get; }
@@ -31,19 +31,22 @@ public static unsafe partial class Decoder
     private static partial OutputPluginCallbacks_commit_cbCallback CommitCallback { get; }
 
     [PgOutputPlugin]
-    public static void Initialize(OutputPluginCallbacks* callbacks)
+    public static unsafe void Initialize(OutputPluginCallbacks* callbacks)
     {
-        callbacks->begin_cb = BeginCallback;
-        callbacks->change_cb = ChangeCallback;
-        callbacks->commit_cb = CommitCallback;
+        unsafe
+        {
+            callbacks->begin_cb = BeginCallback;
+            callbacks->change_cb = ChangeCallback;
+            callbacks->commit_cb = CommitCallback;
+        }
     }
 
-    private static void Begin(LogicalDecodingContext* context, ReorderBufferTXN* transaction) { /* ... */ }
+    private static unsafe void Begin(LogicalDecodingContext* context, ReorderBufferTXN* transaction) { /* ... */ }
 
-    private static void Change(LogicalDecodingContext* context, ReorderBufferTXN* transaction,
+    private static unsafe void Change(LogicalDecodingContext* context, ReorderBufferTXN* transaction,
         RelationData* relation, ReorderBufferChange* change) { /* ... */ }
 
-    private static void Commit(LogicalDecodingContext* context, ReorderBufferTXN* transaction, ulong commitLsn) { /* ... */ }
+    private static unsafe void Commit(LogicalDecodingContext* context, ReorderBufferTXN* transaction, ulong commitLsn) { /* ... */ }
 }
 ```
 

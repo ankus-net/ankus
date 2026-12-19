@@ -10,7 +10,7 @@ namespace Ankus.Examples.Threads;
 /// PostgreSQL invokes the hook synchronously on the backend thread for every statement it analyzes, including
 /// statements run through SPI. The managed handler can therefore call PostgreSQL directly.
 /// </remarks>
-public static unsafe partial class ParseAnalysisHook
+public static partial class ParseAnalysisHook
 {
     private static post_parse_analyze_hook_type s_previous;
     private static bool s_installed;
@@ -33,27 +33,37 @@ public static unsafe partial class ParseAnalysisHook
         }
 
         post_parse_analyze_hook_type hook = Hook;
-        s_previous = NativeGlobals.post_parse_analyze_hook;
-        NativeGlobals.post_parse_analyze_hook = hook;
+        unsafe
+        {
+            s_previous = NativeGlobals.post_parse_analyze_hook;
+            NativeGlobals.post_parse_analyze_hook = hook;
+        }
+
         s_installed = true;
     }
 
 #if ANKUS_PG13
-    private static void Analyze(ParseState* state, Query* query)
+    private static unsafe void Analyze(ParseState* state, Query* query)
     {
-        Inspect(state);
-        if (!s_previous.IsNull)
+        unsafe
         {
-            s_previous.Invoke(state, query);
+            Inspect(state);
+            if (!s_previous.IsNull)
+            {
+                s_previous.Invoke(state, query);
+            }
         }
     }
 #else
-    private static void Analyze(ParseState* state, Query* query, JumbleState* jumble)
+    private static unsafe void Analyze(ParseState* state, Query* query, JumbleState* jumble)
     {
-        Inspect(state);
-        if (!s_previous.IsNull)
+        unsafe
         {
-            s_previous.Invoke(state, query, jumble);
+            Inspect(state);
+            if (!s_previous.IsNull)
+            {
+                s_previous.Invoke(state, query, jumble);
+            }
         }
     }
 #endif
@@ -61,14 +71,17 @@ public static unsafe partial class ParseAnalysisHook
     /// <summary>
     /// Allocates in the current memory context and rejects one exact query text.
     /// </summary>
-    private static void Inspect(ParseState* state)
+    private static unsafe void Inspect(ParseState* state)
     {
-        // Like pgrx, allocate one byte to show that the hook calls PostgreSQL on the backend thread.
-        _ = NativeMethods.palloc(1);
-        if (state->p_sourcetext != null &&
-            MemoryMarshal.CreateReadOnlySpanFromNullTerminated((byte*)state->p_sourcetext).SequenceEqual("SELECT 1;"u8))
+        unsafe
         {
-            PgLog.Error("oh no");
+            // Like pgrx, allocate one byte to show that the hook calls PostgreSQL on the backend thread.
+            _ = NativeMethods.palloc(1);
+            if (state->p_sourcetext != null &&
+                MemoryMarshal.CreateReadOnlySpanFromNullTerminated((byte*)state->p_sourcetext).SequenceEqual("SELECT 1;"u8))
+            {
+                PgLog.Error("oh no");
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ namespace Ankus.Examples.Hooks;
 /// implementation where one exists. A failed library load can be retried, so every hook records its own
 /// installation immediately: a retry must never save this extension's own hook as the previous hook.
 /// </remarks>
-public static unsafe partial class SafetyHooks
+public static partial class SafetyHooks
 {
     private static ExecutorRun_hook_type s_previousExecutorRun;
     private static post_parse_analyze_hook_type s_previousPostParseAnalyze;
@@ -46,24 +46,36 @@ public static unsafe partial class SafetyHooks
         if (!s_executorRunInstalled)
         {
             ExecutorRun_hook_type hook = ExecutorRunHook;
-            s_previousExecutorRun = NativeGlobals.ExecutorRun_hook;
-            NativeGlobals.ExecutorRun_hook = hook;
+            unsafe
+            {
+                s_previousExecutorRun = NativeGlobals.ExecutorRun_hook;
+                NativeGlobals.ExecutorRun_hook = hook;
+            }
+
             s_executorRunInstalled = true;
         }
 
         if (!s_postParseAnalyzeInstalled)
         {
             post_parse_analyze_hook_type hook = PostParseAnalyzeHook;
-            s_previousPostParseAnalyze = NativeGlobals.post_parse_analyze_hook;
-            NativeGlobals.post_parse_analyze_hook = hook;
+            unsafe
+            {
+                s_previousPostParseAnalyze = NativeGlobals.post_parse_analyze_hook;
+                NativeGlobals.post_parse_analyze_hook = hook;
+            }
+
             s_postParseAnalyzeInstalled = true;
         }
 
         if (!s_processUtilityInstalled)
         {
             ProcessUtility_hook_type hook = ProcessUtilityHook;
-            s_previousProcessUtility = NativeGlobals.ProcessUtility_hook;
-            NativeGlobals.ProcessUtility_hook = hook;
+            unsafe
+            {
+                s_previousProcessUtility = NativeGlobals.ProcessUtility_hook;
+                NativeGlobals.ProcessUtility_hook = hook;
+            }
+
             s_processUtilityInstalled = true;
         }
     }
@@ -71,99 +83,123 @@ public static unsafe partial class SafetyHooks
     /// <summary>
     /// Rejects a DELETE whose query has no WHERE qualification.
     /// </summary>
-    private static void DeleteMustHaveAWhere(Query* query)
+    private static unsafe void DeleteMustHaveAWhere(Query* query)
     {
-        // A DELETE query always has a join tree; its quals are null without a WHERE clause.
-        if (query->commandType == CmdType.CMD_DELETE && query->jointree->quals == null)
+        unsafe
         {
-            PgLog.Error("DELETE queries must have a WHERE clause");
+            // A DELETE query always has a join tree; its quals are null without a WHERE clause.
+            if (query->commandType == CmdType.CMD_DELETE && query->jointree->quals == null)
+            {
+                PgLog.Error("DELETE queries must have a WHERE clause");
+            }
         }
     }
 
     /// <summary>
     /// Rejects TRUNCATE unless the current user is a superuser.
     /// </summary>
-    private static void OnlySuperusersCanTruncate(PlannedStmt* statement)
+    private static unsafe void OnlySuperusersCanTruncate(PlannedStmt* statement)
     {
-        if (statement->utilityStmt != null && statement->utilityStmt->type == NodeTag.T_TruncateStmt &&
-            !NativeMethods.superuser())
+        unsafe
         {
-            PgLog.Error("Only superusers can truncate");
+            if (statement->utilityStmt != null && statement->utilityStmt->type == NodeTag.T_TruncateStmt &&
+                !NativeMethods.superuser())
+            {
+                PgLog.Error("Only superusers can truncate");
+            }
         }
     }
 
 #if ANKUS_PG13 || ANKUS_PG14 || ANKUS_PG15 || ANKUS_PG16 || ANKUS_PG17
-    private static void ExecutorRun(QueryDesc* query, ScanDirection direction, ulong count, bool executeOnce)
+    private static unsafe void ExecutorRun(QueryDesc* query, ScanDirection direction, ulong count, bool executeOnce)
     {
-        if (s_previousExecutorRun.IsNull)
+        unsafe
         {
-            NativeMethods.standard_ExecutorRun(query, direction, count, executeOnce);
-        }
-        else
-        {
-            s_previousExecutorRun.Invoke(query, direction, count, executeOnce);
+            if (s_previousExecutorRun.IsNull)
+            {
+                NativeMethods.standard_ExecutorRun(query, direction, count, executeOnce);
+            }
+            else
+            {
+                s_previousExecutorRun.Invoke(query, direction, count, executeOnce);
+            }
         }
     }
 #else
-    private static void ExecutorRun(QueryDesc* query, ScanDirection direction, ulong count)
+    private static unsafe void ExecutorRun(QueryDesc* query, ScanDirection direction, ulong count)
     {
-        if (s_previousExecutorRun.IsNull)
+        unsafe
         {
-            NativeMethods.standard_ExecutorRun(query, direction, count);
-        }
-        else
-        {
-            s_previousExecutorRun.Invoke(query, direction, count);
+            if (s_previousExecutorRun.IsNull)
+            {
+                NativeMethods.standard_ExecutorRun(query, direction, count);
+            }
+            else
+            {
+                s_previousExecutorRun.Invoke(query, direction, count);
+            }
         }
     }
 #endif
 
 #if ANKUS_PG13
-    private static void PostParseAnalyze(ParseState* state, Query* query)
+    private static unsafe void PostParseAnalyze(ParseState* state, Query* query)
     {
-        DeleteMustHaveAWhere(query);
-        if (!s_previousPostParseAnalyze.IsNull)
+        unsafe
         {
-            s_previousPostParseAnalyze.Invoke(state, query);
+            DeleteMustHaveAWhere(query);
+            if (!s_previousPostParseAnalyze.IsNull)
+            {
+                s_previousPostParseAnalyze.Invoke(state, query);
+            }
         }
     }
 
-    private static void ProcessUtility(PlannedStmt* statement, sbyte* queryString, ProcessUtilityContext context,
+    private static unsafe void ProcessUtility(PlannedStmt* statement, sbyte* queryString, ProcessUtilityContext context,
         ParamListInfoData* parameters, QueryEnvironment* environment, _DestReceiver* destination, QueryCompletion* completion)
     {
-        OnlySuperusersCanTruncate(statement);
-        if (s_previousProcessUtility.IsNull)
+        unsafe
         {
-            NativeMethods.standard_ProcessUtility(statement, queryString, context, parameters, environment, destination, completion);
-        }
-        else
-        {
-            s_previousProcessUtility.Invoke(statement, queryString, context, parameters, environment, destination, completion);
+            OnlySuperusersCanTruncate(statement);
+            if (s_previousProcessUtility.IsNull)
+            {
+                NativeMethods.standard_ProcessUtility(statement, queryString, context, parameters, environment, destination, completion);
+            }
+            else
+            {
+                s_previousProcessUtility.Invoke(statement, queryString, context, parameters, environment, destination, completion);
+            }
         }
     }
 #else
-    private static void PostParseAnalyze(ParseState* state, Query* query, JumbleState* jumble)
+    private static unsafe void PostParseAnalyze(ParseState* state, Query* query, JumbleState* jumble)
     {
-        DeleteMustHaveAWhere(query);
-        if (!s_previousPostParseAnalyze.IsNull)
+        unsafe
         {
-            s_previousPostParseAnalyze.Invoke(state, query, jumble);
+            DeleteMustHaveAWhere(query);
+            if (!s_previousPostParseAnalyze.IsNull)
+            {
+                s_previousPostParseAnalyze.Invoke(state, query, jumble);
+            }
         }
     }
 
-    private static void ProcessUtility(PlannedStmt* statement, sbyte* queryString, bool readOnlyTree, ProcessUtilityContext context,
+    private static unsafe void ProcessUtility(PlannedStmt* statement, sbyte* queryString, bool readOnlyTree, ProcessUtilityContext context,
         ParamListInfoData* parameters, QueryEnvironment* environment, _DestReceiver* destination, QueryCompletion* completion)
     {
-        OnlySuperusersCanTruncate(statement);
-        if (s_previousProcessUtility.IsNull)
+        unsafe
         {
-            NativeMethods.standard_ProcessUtility(statement, queryString, readOnlyTree, context, parameters, environment,
-                destination, completion);
-        }
-        else
-        {
-            s_previousProcessUtility.Invoke(statement, queryString, readOnlyTree, context, parameters, environment,
-                destination, completion);
+            OnlySuperusersCanTruncate(statement);
+            if (s_previousProcessUtility.IsNull)
+            {
+                NativeMethods.standard_ProcessUtility(statement, queryString, readOnlyTree, context, parameters, environment,
+                    destination, completion);
+            }
+            else
+            {
+                s_previousProcessUtility.Invoke(statement, queryString, readOnlyTree, context, parameters, environment,
+                    destination, completion);
+            }
         }
     }
 #endif

@@ -8,4 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Common/Ankus/Generators/MemorySafetyRules.cs" Link="Common/Ankus/Generators/MemorySafetyRules.cs" />
+  </ItemGroup>
 </Project>

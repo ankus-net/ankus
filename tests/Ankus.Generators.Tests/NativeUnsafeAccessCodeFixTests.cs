@@ -91,6 +91,28 @@ public sealed partial class PgFunctionGeneratorTests
     }
 
     /// <summary>
+    /// Under C#'s updated memory safety rules an unsafe member's body is safe code, so the fix gives raw access there its own
+    /// unsafe block.
+    /// </summary>
+    [TestMethod]
+    public async Task NativeUnsafeFixUsesBlocksUnderUpdatedRules()
+    {
+        using var workspace = new AdhocWorkspace();
+        Document document = CreateCodeFixDocument(workspace, NativeFixDeclarations +
+            "public sealed class Consumer { public static unsafe int Run() { int value = Raw.Read(); return value + 1; } }");
+        document = document.Project.WithParseOptions(MemorySafetyRuleOptions.Updated).GetDocument(document.Id)!;
+        (Compilation before, ImmutableArray<Diagnostic> diagnostics) = await AnalyzeNativeCodeFixDocumentAsync(document);
+        Document corrected = await ApplyNativeCodeFixAsync(document, Assert.ContainsSingle(diagnostics));
+        (Compilation after, ImmutableArray<Diagnostic> remaining) = await AnalyzeNativeCodeFixDocumentAsync(corrected);
+        Assert.IsEmpty(remaining);
+        Assert.AreEqual(43, ExecuteNativeConsumer(before));
+        Assert.AreEqual(43, ExecuteNativeConsumer(after));
+        SyntaxNode correctedRoot = (await corrected.GetSyntaxRootAsync(context.CancellationToken))!;
+        UnsafeStatementSyntax region = Assert.ContainsSingle(correctedRoot.DescendantNodes().OfType<UnsafeStatementSyntax>());
+        Assert.AreEqual("value = Raw.Read();", Assert.ContainsSingle(region.Block.Statements).ToString());
+    }
+
+    /// <summary>
     /// Arrow conversion retains comments and the original exception rather than returning a thrown value.
     /// </summary>
     [TestMethod]

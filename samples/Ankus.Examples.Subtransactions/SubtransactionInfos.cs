@@ -110,13 +110,16 @@ public static class SubtransactionInfos
     /// Reads the oldest transaction ID whose commit-log data has not been truncated.
     /// </summary>
     /// <returns>The value protected by the held truncation lock.</returns>
-    private static unsafe uint OldestClogXid()
+    private static uint OldestClogXid()
     {
+        unsafe
+        {
 #if ANKUS_PG13 || ANKUS_PG14 || ANKUS_PG15 || ANKUS_PG16
-        return NativeGlobals.ShmemVariableCache->oldestClogXid;
+            return NativeGlobals.ShmemVariableCache->oldestClogXid;
 #else
-        return NativeGlobals.TransamVariables->oldestClogXid;
+            return NativeGlobals.TransamVariables->oldestClogXid;
 #endif
+        }
     }
 
     /// <summary>
@@ -169,31 +172,34 @@ public static class SubtransactionInfos
     /// </summary>
     /// <param name="xid">The transaction ID.</param>
     /// <returns>The status text and optional commit time.</returns>
-    private static unsafe (string Status, PgTimestamp? CommitTimestamp) Status(uint xid)
+    private static (string Status, PgTimestamp? CommitTimestamp) Status(uint xid)
     {
-        if (NativeMethods.TransactionIdIsCurrentTransactionId(xid))
+        unsafe
         {
-            return (StatusInProgress, null);
-        }
-
-        if (NativeMethods.TransactionIdDidCommit(xid))
-        {
-            PgTimestamp? commit = null;
-            long timestamp = 0;
-            if (NativeGlobals.track_commit_timestamp && NativeMethods.TransactionIdGetCommitTsData(xid, &timestamp, null))
+            if (NativeMethods.TransactionIdIsCurrentTransactionId(xid))
             {
-                // pgrx reports the native timestamptz microseconds as a timestamp without time zone.
-                commit = PgTimestamp.FromRawSaturating(timestamp);
+                return (StatusInProgress, null);
             }
 
-            return (StatusCommitted, commit);
-        }
+            if (NativeMethods.TransactionIdDidCommit(xid))
+            {
+                PgTimestamp? commit = null;
+                long timestamp = 0;
+                if (NativeGlobals.track_commit_timestamp && NativeMethods.TransactionIdGetCommitTsData(xid, &timestamp, null))
+                {
+                    // pgrx reports the native timestamptz microseconds as a timestamp without time zone.
+                    commit = PgTimestamp.FromRawSaturating(timestamp);
+                }
 
-        SnapshotData* snapshot = NativeMethods.ActiveSnapshotSet() ? NativeMethods.GetActiveSnapshot() : null;
-        return NativeMethods.TransactionIdDidAbort(xid) ||
-            (snapshot != null && NativeMethods.TransactionIdPrecedes(xid, snapshot->xmin))
-            ? (StatusAborted, null)
-            : (StatusInProgress, null);
+                return (StatusCommitted, commit);
+            }
+
+            SnapshotData* snapshot = NativeMethods.ActiveSnapshotSet() ? NativeMethods.GetActiveSnapshot() : null;
+            return NativeMethods.TransactionIdDidAbort(xid) ||
+                (snapshot != null && NativeMethods.TransactionIdPrecedes(xid, snapshot->xmin))
+                ? (StatusAborted, null)
+                : (StatusInProgress, null);
+        }
     }
 
     /// <summary>

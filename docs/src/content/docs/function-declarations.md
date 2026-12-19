@@ -322,22 +322,25 @@ public static class Numbers
     public static IEnumerable<int> Values() => [1, 2, 3];
 
     [PgFunction]
-    public static unsafe PgInternal Estimate(PgInternal request)
+    public static PgInternal Estimate(PgInternal request)
     {
-        PgMemoryContext owner = PgMemoryContext.Current;
-        void* address = (void*)request.Datum.DangerousGetBits();
-        PgNodeReference<Node> node = PgNodes.Borrow(owner.DangerousBorrow<Node>(address)!);
-        if (node.Tag != (uint)NodeTag.T_SupportRequestRows)
+        unsafe
         {
-            return new PgInternal(PgDatum.DangerousCreate(0, (uint)PgBuiltInOid.InternalOid, owner));
-        }
+            PgMemoryContext owner = PgMemoryContext.Current;
+            void* address = (void*)request.Datum.DangerousGetBits();
+            PgNodeReference<Node> node = PgNodes.Borrow(owner.DangerousBorrow<Node>(address)!);
+            if (node.Tag != (uint)NodeTag.T_SupportRequestRows)
+            {
+                return new PgInternal(PgDatum.DangerousCreate(0, (uint)PgBuiltInOid.InternalOid, owner));
+            }
 
-        PgNodeReference<SupportRequestRows> rows =
-            PgNodes.Borrow(owner.DangerousBorrow<SupportRequestRows>(address)!);
-        SupportRequestRows changed = rows.Value;
-        changed.rows = 37;
-        rows.Value = changed;
-        return request;
+            PgNodeReference<SupportRequestRows> rows =
+                PgNodes.Borrow(owner.DangerousBorrow<SupportRequestRows>(address)!);
+            SupportRequestRows changed = rows.Value;
+            changed.rows = 37;
+            rows.Value = changed;
+            return request;
+        }
     }
 }
 ```
