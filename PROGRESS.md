@@ -310,7 +310,15 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   nuget.org, new solutions built under the original rules and failed under the
   updated ones in generated code: on SDK 10.0.405, `net10.0` gave 12 CS9360 and
   4 CS9363, or 16 and 12 with a background worker, and on SDK 11.0.101
-  `net11.0` gave CS9377.
+  `net11.0` gave CS9377. 0.2.42 shipped from `f332c91c` (release run
+  50479868662), and nuget.org listed its seven packages about 8 minutes after
+  it finished. A consumer check on Linux x64 with PostgreSQL 18.7 used its own
+  tool path, package folder, HTTP cache and Ankus home. With 0.2.42, which
+  reported `f332c91c`, new `net10.0` solutions on SDK 10.0.405 and `net11.0`
+  solutions on SDK 11.0.101 built under both rule sets, and with the updated
+  rules on, the plain template passed its 7 tests and the background worker
+  template its 8. The 0.2.41 solutions passed the same tests under the updated
+  rules after the tool update and `ankus upgrade`.
 - Native binding inputs for PostgreSQL 15 through 19 now come from pgrx 0.20.1
   (`357d7580`); 13 and 14, which pgrx 0.20 dropped, stay on 0.19.3. The
   catalogs gain 68–94 functions and 640–690 reference constants per major, the
