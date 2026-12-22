@@ -17,6 +17,8 @@
     <PackageVersion Include="System.Diagnostics.EventLog" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Build" Version="18.9.6" />
     <PackageVersion Include="Docfx.App" Version="2.82.0" />
+    <!-- Docfx.YamlSerialization 2.82.0 asks for YamlDotNet 18.1.0; 18.1.2 fixes GHSA-r5w3-c3gf-w53h. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>
