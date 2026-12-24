@@ -10,3 +10,7 @@ overrides:
   # (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff) fixed only in 8.1.0. css-what 8 keeps the same API
   # and drops only its CommonJS build. Remove this once svgo and css-select depend on css-what 8.1 or later.
   'css-what@<8.1.0': 8.1.0
+  # css-select 6, which svgo 4.1 uses, still asks for domutils 3, whose find() and findAll() take quadratic time on
+  # deeply nested documents (GHSA-qx47-vpjg-465w), fixed only in 4.1.0. svgo passes css-select its own tree adapter,
+  # so css-select only imports domutils. Remove this once svgo depends on css-select 7 or later.
+  'domutils@<4.1.0': 4.1.2
