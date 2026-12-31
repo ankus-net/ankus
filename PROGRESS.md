@@ -168,7 +168,7 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 | Error context and exit cleanup | `PgErrorContext` adds lines to errors and messages raised while it is active, including managed exceptions. `PgProcess.OnExit` runs managed callbacks at process exit through one `before_shmem_exit` callback per process. `PG_ENSURE_ERROR_CLEANUP`'s FATAL case is covered by ordinary `try`/`finally`, because Ankus unwinds managed code before reporting a FATAL raised in a backend call. | Done; context and exit-callback tests pass on PostgreSQL 13, 18 and 19 |
 | Child processes | `PgChildProcess.Run` starts a program such as `pg_dump` with `posix_spawn` (Unix) or `CreateProcessW` (Windows), without .NET `Process` and its `SIGCHLD` handling, and waits on the latch so cancellation and termination stop it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
 | Output plugin aliases | `AnkusOutputPluginAlias` items publish a generated C library per name, such as `pglogical_output`, that loads the extension library and forwards `_PG_output_plugin_init` to its managed plugin; install and package copy it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
-| Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend or worker. `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | In progress; see the active work below |
+| Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend or worker. `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | Done; channel tests pass on PostgreSQL 13 through 19 (Linux x64), and full suites on 18 (Linux x64, macOS ARM64) and 17 (Windows x64) |
 
 Order: the replication connection first, tested against the test cluster
 itself, then relation writes, origins and long-lived worker transactions. The
@@ -310,10 +310,14 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   rule, a worker that stops before attaching, a refused second peer, segment
   removal at session end and after `Dispose`, and latch wakeups of a backend and
   of a worker outside the process array. On Linux x64 with SDK 10.0.405 they
-  passed 18 of 18 with exit code 0 on each of PostgreSQL 13 through 19, the
-  runtime unit tests for the new APIs and worker options passed 65 of 65, and
-  the complete PostgreSQL 18 suite passed 15,568 of 15,628 with 60 skipped, 0
-  failed and exit code 0.
+  passed 18 of 18 with exit code 0 on each of PostgreSQL 13 through 19, and
+  with the background-worker, backend signal and subscriber tests, 29 tests
+  passed on 13 through 17 and 19 with 1 macOS-only test skipped and exit code
+  0. The runtime unit tests for the new APIs and worker options passed 65 of
+  65, and the complete PostgreSQL 18 suite ran 15,628 tests with none failed
+  and exit code 0. #312's CI (52977331711) ran all 15,628 tests on Linux x64 and
+  macOS ARM64 with PostgreSQL 18 and Windows x64 with PostgreSQL 17 with none
+  failed, and CodeQL (52977367324), with its C analysis, reported no findings.
 
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
