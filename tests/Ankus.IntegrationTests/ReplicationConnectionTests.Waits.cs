@@ -9,6 +9,11 @@ namespace Ankus.IntegrationTests;
 public sealed partial class ReplicationConnectionTests
 {
     /// <summary>
+    /// The size of the first result of the commands that end between their results.
+    /// </summary>
+    private const int FirstResultBytes = 1 << 20;
+
+    /// <summary>
     /// <c>connect_timeout</c> limits each address a connection tries, so an address that drops connection requests
     /// fails after the timeout with libpq's message, and a later address in the host list still connects. An invalid
     /// timeout is refused as libpq refuses it.
@@ -132,6 +137,78 @@ public sealed partial class ReplicationConnectionTests
         });
 
     /// <summary>
+    /// A command with two results that a cancel, a statement timeout or its own timeout ends after its first result,
+    /// while it waits for the second, fails as a command with one result does, and the session and a new connection
+    /// keep working.
+    /// </summary>
+    /// <param name="mode"><c>execute</c> or <c>query</c>.</param>
+    /// <param name="ending"><c>cancel</c>, <c>statement_timeout</c> or <c>timeout</c>.</param>
+    [TestMethod]
+    [DataRow("execute", "cancel")]
+    [DataRow("query", "cancel")]
+    [DataRow("execute", "statement_timeout")]
+    [DataRow("query", "statement_timeout")]
+    [DataRow("execute", "timeout")]
+    [DataRow("query", "timeout")]
+    public async Task CommandsEndedBetweenResultsLeaveTheSessionWorking(string mode, string ending)
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        await using NpgsqlConnection observer = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        string application = "ankus_" + Guid.NewGuid().ToString("N");
+        try
+        {
+            await EndBetweenResultsAsync(connection, observer, application, mode, ending, token);
+        }
+        finally
+        {
+            await TerminateAsync(observer, application, token);
+        }
+    }
+
+    /// <summary>
+    /// Commands that a cancel or a statement timeout ends between their results leave the backend's allocated memory
+    /// flat, so closing the connection frees the first result libpq allocated. glibc reports the allocated bytes,
+    /// which include libpq's.
+    /// </summary>
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task CommandsEndedBetweenResultsFreeTheirResults()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        await using NpgsqlConnection observer = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        string application = "ankus_" + Guid.NewGuid().ToString("N");
+        (string Mode, string Ending)[] endings = [("execute", "cancel"), ("query", "cancel"), ("execute", "statement_timeout"), ("query", "statement_timeout")];
+        try
+        {
+            long[] witness = await ScalarAsync<long[]>(connection, $"SELECT datatype.guc_lifetime_malloc_witness({FirstResultBytes})", token);
+            Assert.IsGreaterThanOrEqualTo(FirstResultBytes, witness[1] - witness[0], "The measure must see an allocation the size of a result.");
+            foreach ((string mode, string ending) in endings)
+            {
+                await EndBetweenResultsAsync(connection, observer, application, mode, ending, token);
+            }
+
+            long before = await ScalarAsync<long>(connection, "SELECT datatype.guc_lifetime_malloc_bytes()", token);
+            for (int round = 0; round < 4; round++)
+            {
+                foreach ((string mode, string ending) in endings)
+                {
+                    await EndBetweenResultsAsync(connection, observer, application, mode, ending, token);
+                }
+            }
+
+            long after = await ScalarAsync<long>(connection, "SELECT datatype.guc_lifetime_malloc_bytes()", token);
+            context.WriteLine($"glibc allocated bytes {before} -> {after} over {4 * endings.Length} commands.");
+            Assert.IsLessThan(4L * FirstResultBytes, after - before, "Each leaked first result would keep at least its size.");
+        }
+        finally
+        {
+            await TerminateAsync(observer, application, token);
+        }
+    }
+
+    /// <summary>
     /// A background worker terminated while it connects to an address that drops connection requests, runs a command
     /// or query, sends rows to a server that stopped reading, or ends a copy stops at once and exits cleanly, so
     /// PostgreSQL does not restart it. A worker whose command is canceled keeps running, connects again and queries.
@@ -201,6 +278,53 @@ public sealed partial class ReplicationConnectionTests
 
             await ExecuteAsync(connection, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name LIKE 'ankus_worker_%'", token);
         });
+
+    /// <summary>
+    /// Runs a command with two results over an ordinary connection and ends it while it waits for the second: by a
+    /// cancel from <paramref name="observer"/>, by a statement timeout, or by the command's own timeout. Checks the
+    /// error, that the server sent the first result, and that the session and a new connection keep working.
+    /// </summary>
+    private static async Task EndBetweenResultsAsync(NpgsqlConnection connection, NpgsqlConnection observer, string application,
+        string mode, string ending, CancellationToken token)
+    {
+        string connectionString = ConnectionString(connection) + " application_name=" + application;
+        // A server holds small results until its send buffer fills, so the second command's first row, larger than
+        // that buffer, sends the first command's result before the sleep.
+        string command = $"SELECT repeat(''x'', {FirstResultBytes}); SELECT repeat(''y'', 65536) UNION ALL SELECT pg_sleep(600)::text";
+        string statement = $"SELECT datatype.ordinary_timeout(@connection, '{mode}', '{command}', {(ending == "timeout" ? 1000 : -1)})";
+        if (ending == "timeout")
+        {
+            string[] parts = (await ScalarAsync<string>(connection, statement, token, connectionString)).Split('#');
+            Assert.AreEqual("TimeoutException", parts[0]);
+            AssertElapsed(1000, parts[1]);
+            Assert.AreEqual("InvalidOperationException", parts[2]);
+        }
+        else
+        {
+            if (ending == "statement_timeout")
+            {
+                await ExecuteAsync(connection, "SET statement_timeout = '1s'", token);
+            }
+
+            Task<string> call = ScalarAsync<string>(connection, statement, token, connectionString);
+            if (ending == "cancel")
+            {
+                await WaitForRemoteAsync(observer, application, "PgSleep", token);
+                await WaitForEventAsync(observer, connection.ProcessID, "LibPQWalReceiverReceive", token);
+                Assert.IsTrue(await ScalarAsync<bool>(observer, $"SELECT pg_cancel_backend({connection.ProcessID})", token));
+            }
+
+            PostgresException error = await Assert.ThrowsExactlyAsync<PostgresException>(() => call);
+            Assert.AreEqual(PostgresErrorCodes.QueryCanceled, error.SqlState);
+            await ExecuteAsync(connection, "RESET statement_timeout", token);
+        }
+
+        // The remote backend sleeps on after its client closed, which shows it had sent the first result.
+        await WaitForRemoteAsync(observer, application, "PgSleep", token);
+        await TerminateAsync(observer, application, token);
+        Assert.AreEqual("1", await ScalarAsync<string>(connection, "SELECT datatype.ordinary_query(@connection, 'SELECT 1', 1)", token,
+            connectionString));
+    }
 
     /// <summary>
     /// Checks that a call took at least its timeout and ended well before the wait it cut short.

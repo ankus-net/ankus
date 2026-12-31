@@ -246,6 +246,34 @@ public static class ReplicationConnectionFunctions
         => Format((s_kept ?? throw new InvalidOperationException("No connection is kept.")).Query(query, columns));
 
     /// <summary>
+    /// Starts a copy on the connection <see cref="ReplicationKeep"/> opened.
+    /// </summary>
+    /// <param name="command">The copy command.</param>
+    /// <returns>True once the copy started.</returns>
+    [PgFunction]
+    public static bool ReplicationKeptStartCopy(string command)
+    {
+        (s_kept ?? throw new InvalidOperationException("No connection is kept.")).StartCopy(command, TimeSpan.FromSeconds(60));
+        return true;
+    }
+
+    /// <summary>
+    /// Receives a copy message on the connection <see cref="ReplicationKeep"/> opened.
+    /// </summary>
+    /// <param name="milliseconds">How long to wait, or -1 for no limit.</param>
+    /// <returns>The status, the message as text and the milliseconds the call took, separated by bars.</returns>
+    [PgFunction]
+    public static string ReplicationKeptReceive(int milliseconds)
+    {
+        PgReplicationConnection kept = s_kept ?? throw new InvalidOperationException("No connection is kept.");
+        TimeSpan timeout = milliseconds < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
+        long started = Stopwatch.GetTimestamp();
+        PgReplicationReceiveStatus status = kept.Receive(timeout, out ReadOnlySpan<byte> message);
+        long elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return status + "|" + Encoding.UTF8.GetString(message) + "|" + elapsed.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
     /// Closes the connection <see cref="ReplicationKeep"/> opened.
     /// </summary>
     /// <returns>Whether one was open.</returns>

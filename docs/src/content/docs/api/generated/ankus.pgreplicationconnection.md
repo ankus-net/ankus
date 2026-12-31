@@ -20,10 +20,12 @@ The connection is a logical replication connection to the database the connectio
 ordinary SQL, or an ordinary connection. It belongs to the backend that opened it, outlives transactions, and closes
 when disposed or when the backend exits. Every wait watches the socket and this backend's latch, so a canceled
 statement, <code>statement_timeout</code> or a terminated backend ends it with the usual PostgreSQL error, and a background
-worker asked to stop gets [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception). A failed command on the server throws
-[PgRemoteException](/api/ankus.pgremoteexception/), leaves this backend's transaction untouched and keeps the connection usable. A
-timeout, a stop, a lost connection or an error raised in this backend while the connection is in use closes it;
-later calls other than [Dispose()](/api/ankus.pgreplicationconnection/#member-0f9c54c17f816124) then throw [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception).
+worker asked to stop gets [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception). Looking up a host name while connecting blocks
+and can't be interrupted, as in libpq; a <code>hostaddr</code> in the connection string avoids the lookup. A failed
+command on the server throws [PgRemoteException](/api/ankus.pgremoteexception/), leaves this backend's transaction untouched and keeps
+the connection usable. A timeout, a stop, a lost connection or an error raised in this backend while the connection
+is in use closes it; later calls other than [Dispose()](/api/ankus.pgreplicationconnection/#member-0f9c54c17f816124) then throw [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception).
+A [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) that times out leaves the connection open.
 
 Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -75,8 +77,10 @@ Parameters:
 
 `connectionString` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-A libpq connection string naming the server and database. Its
-<code>connect_timeout</code> limits each address libpq tries, as libpq's own connect does.
+A libpq connection string naming the server and database. Its hosts are tried as
+libpq tries them: a failed or timed-out connect goes on to the next address, a server that is starting up or
+doesn't match <code>target_session_attrs</code> to the next host, and a rejected login ends the connect. Its
+<code>connect_timeout</code> limits each address, as libpq's own connect does.
 
 `applicationName` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -425,7 +429,9 @@ The message, valid until the connection's next call.
 
 Returns: [PgReplicationReceiveStatus](/api/ankus.pgreplicationreceivestatus/)
 
-Whether a message arrived, the wait timed out, the latch woke it, or the copy ended.
+Whether a message arrived, the wait timed out, the latch woke it, or the copy ended. A wait that times
+out leaves the connection open, also after the copy's data has ended while the server's result for the command
+is still due; the next call picks it up.
 
 Exceptions:
 

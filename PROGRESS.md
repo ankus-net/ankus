@@ -280,46 +280,75 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
 ## Active validation and work
 
 - In-backend connections send data, bind parameters and bound every wait
-  ([#306](https://github.com/ankus-net/ankus/issues/306)). `walrcv_*` calls
-  wait without a deadline, and a stopping worker stayed in them, so
+  ([#306](https://github.com/ankus-net/ankus/issues/306)). `walrcv_*` calls wait
+  without a deadline, and a stopping worker stayed in them, so
   `PgReplicationConnection` now drives the libpq that `libpqwalreceiver` loads
   in nonblocking mode, with each version's `libpqrcv_connect` keys, connection
   string checks (the 16+ syntax check and the proxy option safelist of patched
-  minors), settings, secure search path and notice handling. `Connect` splits and
-  resolves hosts as libpq does and gives each address its own
-  `connect_timeout`. `Execute`, `Query`, `QueryBinary`, `StartCopy`, `Send`,
-  `EndCopy` and `EndStreaming` take a timeout, and every wait watches the socket
-  and latch, so a cancel or `statement_timeout` raises its error and a worker
-  asked to stop gets `OperationCanceledException`; a timeout throws
-  `TimeoutException`, and both close the connection. `PgReplicationParameter`
-  carries text or binary bind parameters with type OIDs, `QueryBinary` returns
-  binary values as bytes, `StartCopy` accepts `COPY ... FROM STDIN`, and
-  `EndCopy` returns the command tag. `PgRemoteException` carries the server's
-  detail, hint and context, and its SQLSTATE now on PostgreSQL 13 too. A worker
-  between transactions recovers from a cancel during a call and can connect
-  again. Backend tests round-trip text, binary, bytea and NULL parameters and
-  binary results, refuse parameters on a replication connection, check every
-  remote error field, copy rows in with a rejected row's error and context, time
-  out commands, queries and a send to a server that stopped reading, end
-  command, query and send waits with a cancel or a statement timeout, connect to
-  a loopback listener that drops connection requests (a full listen queue on
-  Linux and macOS, conditional accept on Windows) alone and first in a host
-  list, refuse an invalid timeout and an option outside the safelist, and
-  terminate a background worker during its connect, command, query, send and end
-  of copy, checking that it exits cleanly without a restart; a canceled worker
-  reconnects and records its query. Unit tests cover the parameter block and
-  timeout conversion. The full suite passes in CI on Linux x64 and macOS ARM64
-  with PostgreSQL 18.7 and on Windows x64 with 17.12 (5,711 integration tests,
-  none failed), and on a Debian Linux x64 host with 18.7 (15,623 tests, none
-  failed, 60 skipped), where every server loads libpq 19. On that host the 31
-  connection tests pass with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0,
-  with the subscriber sample, the replication benchmark and the worker
-  cancellation tests beside them on the majors whose full suite it did not run.
-  Locally they pass on Linux x64 with 13.23, 18.7 and 19.0, each with its own
-  release's libpq, and on Windows x64 with 13.23, 17.12 and 19.0. The generated
-  C compiles with Clang and MSVC against the 13.23, 14.25, 15.20, 16.16, 17.12,
-  18.7 and 19.0 headers, with MSVC against 17.11 and 18.6, and with GCC in the
-  allocator fault fixture, and CodeQL reports no C or C# findings.
+  minors), settings, secure search path and notice handling. `Connect` splits
+  the host list as libpq does, looks up each host name when its turn comes,
+  after a check for interrupts and a stop, and gives each address its own
+  `connect_timeout`. It follows `PQconnectPoll`: a failed or timed-out connect
+  goes on to the next address, SQLSTATE `57P03` (from libpq 14) or a
+  `target_session_attrs` mismatch to the next host, and a rejected login ends
+  the connect. Each attempt names one address and a sentinel host with port 0,
+  which libpq reaches, and rejects without a connection, only when it would go
+  on. A host name lookup blocks, as in libpq, and `hostaddr` avoids it.
+  `Execute`, `Query`, `QueryBinary`, `StartCopy`, `Send`, `EndCopy` and
+  `EndStreaming` take a timeout, and every wait watches the socket and latch, so
+  a cancel or `statement_timeout` raises its error and a worker asked to stop
+  gets `OperationCanceledException`; a timeout throws `TimeoutException`, and
+  both close the connection. `Receive` returns `TimedOut` with the connection
+  open, also after a copy's data has ended while the command's result is still
+  due, which the next `Receive` picks up, and `TimeSpan.Zero` never waits. A
+  command's result waits in the connection while the next one arrives, so an
+  error raised in that wait leaves it for the close to free.
+  `PgReplicationParameter` carries text or binary bind parameters with type
+  OIDs, `QueryBinary` returns binary values as bytes, `StartCopy` accepts
+  `COPY ... FROM STDIN`, and `EndCopy` returns the command tag.
+  `PgRemoteException` carries the server's detail, hint and context, and its
+  SQLSTATE now on PostgreSQL 13 too. A worker between transactions recovers from
+  a cancel during a call and can connect again. Backend tests round-trip text,
+  binary, bytea and NULL parameters and binary results, refuse parameters on a
+  replication connection, check every remote error field, copy rows in with a
+  rejected row's error and context, time out commands, queries and a send to a
+  server that stopped reading, end command, query and send waits with a cancel
+  or a statement timeout, connect to a loopback listener that drops connection
+  requests (a full listen queue on Linux and macOS, conditional accept on
+  Windows) alone and first in a host list, refuse an invalid timeout and an
+  option outside the safelist, and terminate a background worker during its
+  connect, command, query, send and end of copy, checking that it exits cleanly
+  without a restart; a canceled worker reconnects and records its query. A fake
+  server on loopback rejects a login first in a host list, which ends the
+  connect there; fails `target_session_attrs=read-write` before an unresolvable
+  host and a rejecting one, whose messages then arrive in host order; answers
+  `57P03` on every address of `localhost`, with one connection made; and holds
+  back a copy's CommandComplete and ReadyForQuery, where `Receive` with no
+  timeout and with one second returns `TimedOut` and the next call gets `Ended`.
+  Commands and queries canceled, timed out or ended by `statement_timeout` after
+  their first result leave the session and a new connection working, and on
+  Linux 16 of them grow glibc's allocated bytes by less than four results. Unit
+  tests cover the parameter block and timeout conversion. Before these fixes the
+  full suite passed in CI at 7308f86 on Linux x64 and macOS ARM64 with
+  PostgreSQL 18.7 and on Windows x64 with 17.12, 15,623 tests across the six
+  test projects in each job with none failed, and on a Debian Linux x64 host
+  with 18.7 (15,623 tests, none failed, 60 skipped), where every server loads
+  libpq 19; there the 31 connection tests then passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0, beside the subscriber sample, the replication
+  benchmark and the worker cancellation tests. The 43 connection tests now pass
+  locally on Linux x64 with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0,
+  each with its own release's libpq, and on Windows x64 with 13.23, 17.12 and
+  19.0, where the memory test is Linux only. On the Debian host the 12 new tests
+  pass with 18.7, and with the previous bridge six fail there: the rejected
+  login connects through the next host, the lookup's message comes before the
+  first host's, both addresses of `localhost` get a connection, `Receive` with
+  one second throws `TimeoutException`, `Receive` with no timeout waits 30
+  seconds for the held result and returns `Ended`, and 16 ended commands grow
+  glibc's allocated bytes by 16.8 MB. The generated C compiles with Clang and
+  MSVC against the 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 headers,
+  with MSVC against 17.11 and 18.6, and with GCC in the allocator fault fixture,
+  which rejected the first per-host lookup for a variable `longjmp` could
+  clobber; CodeQL reported no C or C# findings at 7308f86.
 
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions

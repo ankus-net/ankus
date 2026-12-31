@@ -17,10 +17,12 @@ namespace Ankus;
 /// ordinary SQL, or an ordinary connection. It belongs to the backend that opened it, outlives transactions, and closes
 /// when disposed or when the backend exits. Every wait watches the socket and this backend's latch, so a canceled
 /// statement, <c>statement_timeout</c> or a terminated backend ends it with the usual PostgreSQL error, and a background
-/// worker asked to stop gets <see cref="OperationCanceledException"/>. A failed command on the server throws
-/// <see cref="PgRemoteException"/>, leaves this backend's transaction untouched and keeps the connection usable. A
-/// timeout, a stop, a lost connection or an error raised in this backend while the connection is in use closes it;
-/// later calls other than <see cref="Dispose"/> then throw <see cref="InvalidOperationException"/>.
+/// worker asked to stop gets <see cref="OperationCanceledException"/>. Looking up a host name while connecting blocks
+/// and can't be interrupted, as in libpq; a <c>hostaddr</c> in the connection string avoids the lookup. A failed
+/// command on the server throws <see cref="PgRemoteException"/>, leaves this backend's transaction untouched and keeps
+/// the connection usable. A timeout, a stop, a lost connection or an error raised in this backend while the connection
+/// is in use closes it; later calls other than <see cref="Dispose"/> then throw <see cref="InvalidOperationException"/>.
+/// A <see cref="Receive"/> that times out leaves the connection open.
 /// </remarks>
 public sealed unsafe class PgReplicationConnection : IDisposable
 {
@@ -62,8 +64,10 @@ public sealed unsafe class PgReplicationConnection : IDisposable
     /// <summary>
     /// Opens a logical replication connection, or an ordinary connection for SQL and copies.
     /// </summary>
-    /// <param name="connectionString">A libpq connection string naming the server and database. Its
-    /// <c>connect_timeout</c> limits each address libpq tries, as libpq's own connect does.</param>
+    /// <param name="connectionString">A libpq connection string naming the server and database. Its hosts are tried as
+    /// libpq tries them: a failed or timed-out connect goes on to the next address, a server that is starting up or
+    /// doesn't match <c>target_session_attrs</c> to the next host, and a rejected login ends the connect. Its
+    /// <c>connect_timeout</c> limits each address, as libpq's own connect does.</param>
     /// <param name="applicationName">The name the server shows for this connection, such as in
     /// <c>pg_stat_activity</c>.</param>
     /// <param name="replication">Whether to open a logical replication connection. An ordinary connection needs no
@@ -255,7 +259,9 @@ public sealed unsafe class PgReplicationConnection : IDisposable
     /// <param name="timeout">How long to wait, <see cref="TimeSpan.Zero"/> to only check, or
     /// <see cref="Timeout.InfiniteTimeSpan"/> to wait until a message arrives or the latch is set.</param>
     /// <param name="message">The message, valid until the connection's next call.</param>
-    /// <returns>Whether a message arrived, the wait timed out, the latch woke it, or the copy ended.</returns>
+    /// <returns>Whether a message arrived, the wait timed out, the latch woke it, or the copy ended. A wait that times
+    /// out leaves the connection open, also after the copy's data has ended while the server's result for the command
+    /// is still due; the next call picks it up.</returns>
     /// <exception cref="PgRemoteException">The copy failed on the server.</exception>
     /// <exception cref="PgException">The connection failed, or the query was canceled.</exception>
     /// <exception cref="InvalidOperationException">No copy that sends data is in progress.</exception>

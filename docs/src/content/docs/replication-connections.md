@@ -77,7 +77,13 @@ PostgreSQL's WAL sender does; open the connection with `replication: false`.
 
 `connect_timeout` in the connection string limits each address a connection
 tries, as libpq's own connect does, so a host that drops packets fails after the
-timeout and the next host in the list is tried. `Execute`, `Query`,
+timeout and the next host in the list is tried. Hosts are tried as libpq tries
+them: a connect that fails or times out goes on to the host's next address, a
+server that is starting up (SQLSTATE `57P03`) or doesn't match
+`target_session_attrs` goes on to the next host, and a server that rejects the
+login ends the connect with its error. Each host name is looked up when its turn
+comes. The lookup blocks and can't be interrupted, as in libpq, and a `hostaddr`
+in the connection string avoids it. `Execute`, `Query`,
 `QueryBinary`, `StartCopy`, `Send`, `EndCopy` and `EndStreaming` each take a
 timeout, or `Timeout.InfiniteTimeSpan`; the overloads without one wait without a
 limit.
@@ -129,8 +135,11 @@ connection.EndStreaming();
 
 `Receive` waits on the connection's socket and on the backend's latch together,
 so a worker asked to stop wakes up (`Woken`), and query cancellation and
-statement timeouts interrupt the wait. A message is valid until the
-connection's next call. During streaming, `Send` sends standby status updates
+statement timeouts interrupt the wait. When its time runs out it returns
+`TimedOut` and the connection stays open, also when the copy's data has ended
+and the server's result for the command hasn't arrived yet; the next `Receive`
+picks it up. `TimeSpan.Zero` only checks and never waits. A message is valid
+until the connection's next call. During streaming, `Send` sends standby status updates
 and other messages to the server; `EndStreaming` returns the connection to
 running commands. A `COPY ... TO STDOUT` ends by itself, and the connection runs
 commands again after `Receive` returns `Ended`.

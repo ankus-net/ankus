@@ -18,7 +18,8 @@ internal static class NativeReplicationBridge
     /// synchronization does, and 8 ends a <c>COPY ... FROM STDIN</c>. Each version's <c>libpqrcv_connect</c> decides the
     /// connection's options and checks, and its query, copy and streaming functions decide how results are read.
     /// Connections are nonblocking, so every wait watches the socket, the latch and the call's deadline: a canceled or
-    /// terminated backend raises its error, and a background worker asked to stop returns. Connections live in
+    /// terminated backend raises its error, and a background worker asked to stop returns. A host name lookup blocks,
+    /// as in libpq, so interrupts and a stop are checked before each one. Connections live in
     /// <c>TopMemoryContext</c> until closed or the backend exits; each keeps a scratch context for the result of its
     /// last call. An error raised while a connection is in use, a timeout or a stop closes it.
     /// </remarks>
@@ -83,6 +84,7 @@ internal static class NativeReplicationBridge
             int (*status)(const AnkusLibpqConnection *);
             int (*socket_of)(const AnkusLibpqConnection *);
             char *(*error_message)(const AnkusLibpqConnection *);
+            char *(*port)(const AnkusLibpqConnection *);
             void (*finish)(AnkusLibpqConnection *);
             AnkusLibpqOption *(*conninfo_parse)(const char *, char **);
             AnkusLibpqOption *(*conninfo)(AnkusLibpqConnection *);
@@ -151,6 +153,9 @@ internal static class NativeReplicationBridge
         #define ANKUS_REPLICATION_FAILED (-2)
         #define ANKUS_REPLICATION_TIMED_OUT (-3)
         #define ANKUS_REPLICATION_STOPPED (-4)
+        /* A connection attempt that libpq would follow with its next address, or with its next host. */
+        #define ANKUS_REPLICATION_NEXT_ADDRESS (-5)
+        #define ANKUS_REPLICATION_NEXT_HOST (-6)
 
         typedef struct AnkusReplicationConnection
         {
@@ -163,8 +168,13 @@ internal static class NativeReplicationBridge
             char *received;
             /* The result a command is reading, cleared when the connection closes. */
             AnkusLibpqResult *result;
+            /* A command's latest result while it waits for the next one, which an error raised in the wait leaves for
+             * the connection's close to free, or a copy's error until the end of its results. */
+            AnkusLibpqResult *held;
             /* The copy in progress: 0, an ANKUS_OUTCOME_COPY_* value or ANKUS_COPY_SERVER_ENDED. */
             int copy;
+            /* After a copy's data ends: 1 while the command's first result is due, 2 while the end of its results is. */
+            int ending;
         } AnkusReplicationConnection;
 
         /* Why a call failed: a remote error, a timeout, a worker's stop, or a local failure with its SQLSTATE. */
@@ -234,6 +244,7 @@ internal static class NativeReplicationBridge
             ankus_libpq.status = (int (*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQstatus");
             ankus_libpq.socket_of = (int (*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQsocket");
             ankus_libpq.error_message = (char *(*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQerrorMessage");
+            ankus_libpq.port = (char *(*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQport");
             ankus_libpq.finish = (void (*)(AnkusLibpqConnection *)) ankus_libpq_function("PQfinish");
             ankus_libpq.conninfo_parse = (AnkusLibpqOption *(*)(const char *, char **)) ankus_libpq_function("PQconninfoParse");
             ankus_libpq.conninfo = (AnkusLibpqOption *(*)(AnkusLibpqConnection *)) ankus_libpq_function("PQconninfo");
@@ -422,13 +433,23 @@ internal static class NativeReplicationBridge
         }
 
         static void
+        ankus_replication_release(AnkusLibpqResult **result)
+        {
+            if (*result != NULL)
+            {
+                ankus_libpq.clear(*result);
+                *result = NULL;
+            }
+        }
+
+        /* Frees the connection's results. A copy's error stays until the end of its results reports it, also through a
+         * command that libpq refuses meanwhile. */
+        static void
         ankus_replication_clear(AnkusReplicationConnection *entry)
         {
-            if (entry->result != NULL)
-            {
-                ankus_libpq.clear(entry->result);
-                entry->result = NULL;
-            }
+            if (entry->ending == 0)
+                ankus_replication_release(&entry->held);
+            ankus_replication_release(&entry->result);
         }
 
         /* Collects input until libpq has the command's next result without blocking, then takes it into
@@ -436,7 +457,7 @@ internal static class NativeReplicationBridge
         static int
         ankus_replication_next_result(AnkusReplicationConnection *entry, TimestampTz deadline, uint32 wait_event)
         {
-            ankus_replication_clear(entry);
+            ankus_replication_release(&entry->result);
             while (ankus_libpq.is_busy(entry->connection))
             {
                 int events = ankus_replication_wait(entry->connection, WL_SOCKET_READABLE, deadline, wait_event);
@@ -453,39 +474,36 @@ internal static class NativeReplicationBridge
             return 0;
         }
 
-        /* Keeps a command's last result in entry->result, stopping at a copy, as libpqsrv_get_result_last does. */
+        /* Keeps a command's last result in entry->result, stopping at a copy, as libpqsrv_get_result_last does. Each
+         * result waits in entry->held while the next one arrives, so the connection's close frees it when a cancel,
+         * statement_timeout or termination raises its error in that wait. */
         static int
         ankus_replication_last_result(AnkusReplicationConnection *entry, TimestampTz deadline, uint32 wait_event)
         {
-            AnkusLibpqResult *last = NULL;
             for (;;)
             {
                 int state = ankus_replication_next_result(entry, deadline, wait_event);
                 int status;
                 if (state < 0)
                 {
-                    if (last != NULL)
-                        ankus_libpq.clear(last);
+                    ankus_replication_release(&entry->held);
                     return state;
                 }
 
                 if (entry->result == NULL)
                 {
-                    entry->result = last;
+                    entry->result = entry->held;
+                    entry->held = NULL;
                     return 0;
                 }
 
-                if (last != NULL)
-                    ankus_libpq.clear(last);
-                last = entry->result;
-                entry->result = NULL;
-                status = ankus_libpq.result_status(last);
+                ankus_replication_release(&entry->held);
+                status = ankus_libpq.result_status(entry->result);
                 if (status == ANKUS_PGRES_COPY_IN || status == ANKUS_PGRES_COPY_OUT || status == ANKUS_PGRES_COPY_BOTH ||
                     ankus_libpq.status(entry->connection) == ANKUS_PQ_CONNECTION_BAD)
-                {
-                    entry->result = last;
                     return 0;
-                }
+                entry->held = entry->result;
+                entry->result = NULL;
             }
         }
 
@@ -511,6 +529,7 @@ internal static class NativeReplicationBridge
                 entry->received = NULL;
             }
 
+            entry->ending = 0;
             ankus_replication_clear(entry);
             ankus_replication_finish(entry->connection);
             entry->connection = NULL;
@@ -779,101 +798,123 @@ internal static class NativeReplicationBridge
             return value % (bound + 1);
         }
 
-        static void
-        ankus_replication_add_attempt(AnkusReplicationAttempt **attempts, int *count, int *capacity, const char *host,
-            const char *hostaddr, const char *port)
-        {
-            if (*count == *capacity)
-            {
-                *capacity *= 2;
-                *attempts = repalloc(*attempts, sizeof(AnkusReplicationAttempt) * *capacity);
-            }
-
-            (*attempts)[*count].host = pstrdup(host);
-            (*attempts)[*count].hostaddr = pstrdup(hostaddr);
-            (*attempts)[*count].port = pstrdup(port);
-            (*count)++;
-        }
-
-        /* Lists each address libpq would try, in its order, as libpq's connectOptions2 splits the host, hostaddr and
-         * port lists and PQconnectPoll resolves each host name, so every address gets its own connect_timeout as
-         * libpq's synchronous connect gives it. Returns NULL when the lists don't match, which libpq then reports. */
+        /* Lists the hosts libpq would try, in its order, as libpq's connectOptions2 splits the host, hostaddr and port
+         * lists. Returns NULL when the lists don't match, which libpq then reports. */
         static AnkusReplicationAttempt *
-        ankus_replication_attempts(const char *host, const char *hostaddr, const char *port, bool shuffle, int *count,
-            StringInfo errors)
+        ankus_replication_hosts(const char *host, const char *hostaddr, const char *port, bool shuffle, int *count)
         {
             List *hosts = host != NULL && host[0] != '\0' ? ankus_replication_split(host) : NIL;
             List *addresses = hostaddr != NULL && hostaddr[0] != '\0' ? ankus_replication_split(hostaddr) : NIL;
             List *ports = port != NULL && port[0] != '\0' ? ankus_replication_split(port) : NIL;
             int slots = addresses != NIL ? list_length(addresses) : hosts != NIL ? list_length(hosts) : 1;
-            int capacity = 4;
-            int *order = palloc(sizeof(int) * slots);
-            AnkusReplicationAttempt *attempts = palloc(sizeof(AnkusReplicationAttempt) * capacity);
-            *count = 0;
+            AnkusReplicationAttempt *entries = palloc(sizeof(AnkusReplicationAttempt) * slots);
             if ((hosts != NIL && list_length(hosts) != slots) ||
                 (ports != NIL && list_length(ports) != 1 && list_length(ports) != slots))
                 return NULL;
             for (int slot = 0; slot < slots; slot++)
-                order[slot] = slot;
+            {
+                char *name = hosts != NIL ? (char *) list_nth(hosts, slot) : "";
+                char *address = addresses != NIL ? (char *) list_nth(addresses, slot) : "";
+                entries[slot].host = name[0] != '\0' || address[0] != '\0' ? name :
+                    DEFAULT_PGSOCKET_DIR[0] != '\0' ? DEFAULT_PGSOCKET_DIR : "localhost";
+                entries[slot].hostaddr = address;
+                entries[slot].port = ports == NIL ? "" : (char *) list_nth(ports, list_length(ports) == 1 ? 0 : slot);
+            }
+
             /* load_balance_hosts=random shuffles the hosts, then each host's addresses, inside out. */
             for (int slot = 1; shuffle && slot < slots; slot++)
             {
                 int other = (int) ankus_replication_random((uint64) slot);
-                int moved = order[other];
-                order[other] = order[slot];
-                order[slot] = moved;
+                AnkusReplicationAttempt moved = entries[other];
+                entries[other] = entries[slot];
+                entries[slot] = moved;
             }
 
-            for (int position = 0; position < slots; position++)
+            *count = slots;
+            return entries;
+        }
+
+        /* Whether libpq takes the port as a number from 1 to 65535, as pqParseIntParam and PQconnectPoll read it. */
+        static bool
+        ankus_replication_port_valid(const char *port)
+        {
+            char *end;
+            long value;
+            if (port[0] == '\0')
+                return true;
+            errno = 0;
+            value = strtol(port, &end, 10);
+            while (*end != '\0' && isspace((unsigned char) *end))
+                end++;
+            return end != port && *end == '\0' && errno == 0 && value >= 1 && value <= 65535;
+        }
+
+        /* Lists the addresses to try for one host when its turn comes, as PQconnectPoll resolves each host only then,
+         * so every address gets its own connect_timeout as libpq's synchronous connect gives it. A host name lookup
+         * blocks, so interrupts and a worker's stop are checked first; a hostaddr, a socket path or a port libpq will
+         * reject needs no lookup. A failed lookup adds libpq's message to errors and lists nothing. */
+        static AnkusReplicationAttempt *
+        ankus_replication_addresses(const AnkusReplicationAttempt *host, bool shuffle, int *count, StringInfo errors)
+        {
+            AnkusReplicationAttempt *attempts;
+            struct addrinfo hints;
+            struct addrinfo *resolved = NULL;
+            char *numeric;
+            int found = 0;
+            int status;
+            *count = 0;
+            if (host->hostaddr[0] != '\0' || is_absolute_path(host->host) || host->host[0] == '@' ||
+                !ankus_replication_port_valid(host->port))
             {
-                int slot = order[position];
-                const char *name = hosts != NIL ? (const char *) list_nth(hosts, slot) : "";
-                const char *address = addresses != NIL ? (const char *) list_nth(addresses, slot) : "";
-                const char *number = ports == NIL ? "" : (const char *) list_nth(ports, list_length(ports) == 1 ? 0 : slot);
-                struct addrinfo hints;
-                struct addrinfo *resolved = NULL;
-                int first = *count;
-                int status;
-                if (address[0] != '\0')
-                {
-                    ankus_replication_add_attempt(&attempts, count, &capacity, name, address, number);
-                    continue;
-                }
+                attempts = palloc(sizeof(AnkusReplicationAttempt));
+                attempts[0] = *host;
+                *count = 1;
+                return attempts;
+            }
 
-                if (name[0] == '\0')
-                    name = DEFAULT_PGSOCKET_DIR[0] != '\0' ? DEFAULT_PGSOCKET_DIR : "localhost";
-                if (is_absolute_path(name) || name[0] == '@')
-                {
-                    ankus_replication_add_attempt(&attempts, count, &capacity, name, "", number);
-                    continue;
-                }
+            CHECK_FOR_INTERRUPTS();
+            if (ankus_replication_stopping())
+                return NULL;
+            memset(&hints, 0, sizeof(hints));
+            hints.ai_socktype = SOCK_STREAM;
+            hints.ai_family = AF_UNSPEC;
+            status = getaddrinfo(host->host, NULL, &hints, &resolved);
+            if (status != 0 || resolved == NULL)
+            {
+                appendStringInfo(errors, "could not translate host name \"%s\" to address: %s\n", host->host, gai_strerror(status));
+                return palloc(sizeof(AnkusReplicationAttempt));
+            }
 
-                memset(&hints, 0, sizeof(hints));
-                hints.ai_socktype = SOCK_STREAM;
-                hints.ai_family = AF_UNSPEC;
-                status = getaddrinfo(name, NULL, &hints, &resolved);
-                if (status != 0 || resolved == NULL)
-                {
-                    appendStringInfo(errors, "could not translate host name \"%s\" to address: %s\n", name, gai_strerror(status));
-                    continue;
-                }
-
-                for (struct addrinfo *candidate = resolved; candidate != NULL; candidate = candidate->ai_next)
-                {
-                    char numeric[NI_MAXHOST];
-                    if (getnameinfo(candidate->ai_addr, (int) candidate->ai_addrlen, numeric, sizeof(numeric), NULL, 0,
-                        NI_NUMERICHOST) == 0)
-                        ankus_replication_add_attempt(&attempts, count, &capacity, name, numeric, number);
-                }
-
+            for (struct addrinfo *candidate = resolved; candidate != NULL; candidate = candidate->ai_next)
+                found++;
+            /* One allocation that can't raise an error holds the list and each numeric address, so nothing between the
+             * lookup and freeaddrinfo raises one. */
+            attempts = palloc_extended((sizeof(AnkusReplicationAttempt) + NI_MAXHOST) * found, MCXT_ALLOC_NO_OOM);
+            if (attempts == NULL)
+            {
                 freeaddrinfo(resolved);
-                for (int index = first + 1; shuffle && index < *count; index++)
-                {
-                    int other = first + (int) ankus_replication_random((uint64) (index - first));
-                    AnkusReplicationAttempt moved = attempts[other];
-                    attempts[other] = attempts[index];
-                    attempts[index] = moved;
-                }
+                ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
+            }
+
+            numeric = (char *) (attempts + found);
+            for (struct addrinfo *candidate = resolved; candidate != NULL; candidate = candidate->ai_next)
+            {
+                if (getnameinfo(candidate->ai_addr, (int) candidate->ai_addrlen, numeric, NI_MAXHOST, NULL, 0, NI_NUMERICHOST) != 0)
+                    continue;
+                attempts[*count].host = host->host;
+                attempts[*count].hostaddr = numeric;
+                attempts[*count].port = host->port;
+                (*count)++;
+                numeric += NI_MAXHOST;
+            }
+
+            freeaddrinfo(resolved);
+            for (int index = 1; shuffle && index < *count; index++)
+            {
+                int other = (int) ankus_replication_random((uint64) index);
+                AnkusReplicationAttempt moved = attempts[other];
+                attempts[other] = attempts[index];
+                attempts[index] = moved;
             }
 
             return attempts;
@@ -901,17 +942,20 @@ internal static class NativeReplicationBridge
         }
 
         /* Polls one libpq connection attempt as libpqsrv_connect_internal does, until it succeeds or fails, its time
-         * runs out or the worker stops. */
+         * runs out or the worker stops. connecting tells whether it failed before the server answered: libpq leaves
+         * its starting state only once the connect itself succeeds, and the server's answer always takes another poll. */
         static int
-        ankus_replication_poll(AnkusLibpqConnection *connection, TimestampTz deadline)
+        ankus_replication_poll(AnkusLibpqConnection *connection, TimestampTz deadline, bool *connecting)
         {
             int state = ANKUS_PQ_POLLING_WRITING;
+            *connecting = true;
             if (ankus_libpq.status(connection) == ANKUS_PQ_CONNECTION_BAD)
                 return ANKUS_REPLICATION_FAILED;
             while (state == ANKUS_PQ_POLLING_READING || state == ANKUS_PQ_POLLING_WRITING)
             {
                 int io = state == ANKUS_PQ_POLLING_READING ? WL_SOCKET_READABLE : WL_SOCKET_WRITEABLE;
                 int events;
+                *connecting = ankus_libpq.status(connection) == ANKUS_PQ_CONNECTION_STARTED;
         #ifdef WIN32
                 /* As in libpqrcv_connect, Windows waits for the connect itself while it is in progress. */
                 if (state == ANKUS_PQ_POLLING_WRITING && ankus_libpq.status(connection) == ANKUS_PQ_CONNECTION_STARTED)
@@ -927,14 +971,19 @@ internal static class NativeReplicationBridge
         }
 
         /* Makes one attempt. A failed or timed-out attempt adds libpq's message to errors, as libpq's synchronous
-         * connect accumulates one message per address. */
+         * connect accumulates one message per address. With a sentinel, the attempt lists one more host with port 0,
+         * which libpq rejects without connecting, so a failure that leaves libpq at that host is one after which
+         * PQconnectPoll would go on: to the next address after a failed connect, or to the next host after the
+         * server answered, as it does after SQLSTATE 57P03 or a target_session_attrs mismatch. The sentinel's own
+         * message is the last line, and is dropped. Any other failure, such as a rejected login, ends the connect. */
         static int
-        ankus_replication_try(const char *const *keys, const char *const *values, int seconds,
+        ankus_replication_try(const char *const *keys, const char *const *values, int seconds, bool sentinel,
             AnkusLibpqConnection **connected, StringInfo errors)
         {
             TimestampTz deadline = seconds > 0 ? TimestampTzPlusMilliseconds(GetCurrentTimestamp(), (int64) seconds * 1000) : 0;
             AnkusLibpqConnection *connection;
             volatile int state = 0;
+            bool connecting = true;
         #if PG_VERSION_NUM >= 180000
             if (!AcquireExternalFD())
             {
@@ -965,7 +1014,7 @@ internal static class NativeReplicationBridge
         #endif
             PG_TRY();
             {
-                state = ankus_replication_poll(connection, deadline);
+                state = ankus_replication_poll(connection, deadline, &connecting);
             }
             PG_CATCH();
             {
@@ -979,11 +1028,25 @@ internal static class NativeReplicationBridge
                 return 0;
             }
 
-            if (state != ANKUS_REPLICATION_STOPPED)
+            if (state == ANKUS_REPLICATION_FAILED)
+            {
+                const char *message = ankus_libpq.error_message(connection);
+                int length = (int) strlen(message);
+                if (sentinel && strcmp(ankus_libpq.port(connection), "0") == 0)
+                {
+                    if (length > 0)
+                        length--;
+                    while (length > 0 && message[length - 1] != '\n')
+                        length--;
+                    state = connecting ? ANKUS_REPLICATION_NEXT_ADDRESS : ANKUS_REPLICATION_NEXT_HOST;
+                }
+
+                appendBinaryStringInfo(errors, message, length);
+            }
+            else if (state == ANKUS_REPLICATION_TIMED_OUT)
             {
                 appendStringInfoString(errors, ankus_libpq.error_message(connection));
-                if (state == ANKUS_REPLICATION_TIMED_OUT)
-                    appendStringInfoString(errors, "timeout expired\n");
+                appendStringInfoString(errors, "timeout expired\n");
             }
 
             ankus_replication_finish(connection);
@@ -1052,7 +1115,8 @@ internal static class NativeReplicationBridge
         }
 
         /* Writes the connection string's own options, except those each attempt sets, as a connection string. Returns
-         * NULL for a string libpq will reject. */
+         * NULL for a string libpq will reject. Each attempt sets load_balance_hosts itself, since the hosts are
+         * already in order. */
         static char *
         ankus_replication_base(const char *conninfo, bool session_attributes)
         {
@@ -1075,13 +1139,42 @@ internal static class NativeReplicationBridge
             for (const AnkusLibpqOption *option = options; option->keyword != NULL; option++)
             {
                 if (option->val == NULL || strcmp(option->keyword, "host") == 0 || strcmp(option->keyword, "hostaddr") == 0 ||
-                    strcmp(option->keyword, "port") == 0 || (session_attributes && strcmp(option->keyword, "target_session_attrs") == 0))
+                    strcmp(option->keyword, "port") == 0 || strcmp(option->keyword, "load_balance_hosts") == 0 ||
+                    (session_attributes && strcmp(option->keyword, "target_session_attrs") == 0))
                     continue;
                 ankus_replication_append_option(&base, option->keyword, option->val);
             }
 
             ankus_libpq.conninfo_free(options);
             return base.data;
+        }
+
+        /* Whether PQconnectPoll would go on to another address or host after an attempt. */
+        static bool
+        ankus_replication_go_on(int state)
+        {
+            return state == ANKUS_REPLICATION_TIMED_OUT || state == ANKUS_REPLICATION_NEXT_ADDRESS ||
+                state == ANKUS_REPLICATION_NEXT_HOST;
+        }
+
+        /* Writes one attempt's connection string: the string's own options, the address, the sentinel host that
+         * ankus_replication_try looks for, the load_balance_hosts value that keeps the sentinel last, and for
+         * prefer-standby the pass's target. */
+        static char *
+        ankus_replication_target(const char *base, const AnkusReplicationAttempt *attempt, const char *balance,
+            const char *session)
+        {
+            StringInfoData target;
+            initStringInfo(&target);
+            appendStringInfoString(&target, base);
+            ankus_replication_append_option(&target, "host", psprintf("%s,", attempt->host));
+            ankus_replication_append_option(&target, "hostaddr", psprintf("%s,", attempt->hostaddr));
+            ankus_replication_append_option(&target, "port", psprintf("%s,0", attempt->port));
+            if (balance != NULL)
+                ankus_replication_append_option(&target, "load_balance_hosts", balance);
+            if (session != NULL)
+                ankus_replication_append_option(&target, "target_session_attrs", session);
+            return target.data;
         }
 
         static void
@@ -1105,7 +1198,7 @@ internal static class NativeReplicationBridge
             bool ordinary = request->value == 1;
             AnkusReplicationFailure failure;
             AnkusReplicationConnection *entry;
-            AnkusReplicationAttempt *attempts = NULL;
+            AnkusReplicationAttempt *hosts = NULL;
             AnkusLibpqOption *effective;
             AnkusLibpqConnection *connection = NULL;
             StringInfoData errors;
@@ -1115,10 +1208,13 @@ internal static class NativeReplicationBridge
             char *base;
             char *options = NULL;
             const char *attributes;
+            const char *balance;
             bool two_passes;
+            bool shuffle;
             volatile int seconds = 0;
             int count = 0;
-            volatile int state = ANKUS_REPLICATION_FAILED;
+            /* Nothing tried yet, so the connect goes on to the first host. */
+            volatile int state = ANKUS_REPLICATION_NEXT_HOST;
             MemoryContext caller = CurrentMemoryContext;
             if (ankus_replication_connecting == NULL)
                 ankus_replication_connecting = AllocSetContextCreate(TopMemoryContext, "Ankus replication connect", ALLOCSET_SMALL_SIZES);
@@ -1177,57 +1273,66 @@ internal static class NativeReplicationBridge
             attributes = ankus_replication_option(effective, "target_session_attrs");
             /* libpq 14 and later try every host for a standby, then every host for any server. */
             two_passes = attributes != NULL && strcmp(attributes, "prefer-standby") == 0 && ankus_libpq.library_version() >= 140000;
+            balance = ankus_replication_option(effective, "load_balance_hosts");
+            shuffle = balance != NULL && strcmp(balance, "random") == 0;
+            /* libpq 16 and later read load_balance_hosts, which may also come from a service file; an invalid value
+             * stays, so libpq rejects it. */
+            if (ankus_libpq.library_version() < 160000)
+                balance = NULL;
+            else
+                balance = balance == NULL || shuffle || strcmp(balance, "disable") == 0 ? "disable" : pstrdup(balance);
             base = effective != NULL ? ankus_replication_base(conninfo, two_passes) : NULL;
             if (base != NULL)
-            {
-                const char *balance = ankus_replication_option(effective, "load_balance_hosts");
-                attempts = ankus_replication_attempts(ankus_replication_option(effective, "host"),
-                    ankus_replication_option(effective, "hostaddr"), ankus_replication_option(effective, "port"),
-                    balance != NULL && strcmp(balance, "random") == 0, &count, &errors);
-            }
-
+                hosts = ankus_replication_hosts(ankus_replication_option(effective, "host"),
+                    ankus_replication_option(effective, "hostaddr"), ankus_replication_option(effective, "port"), shuffle, &count);
             if (effective != NULL)
                 ankus_libpq.conninfo_free(effective);
-            for (int pass = 0; pass < (attempts != NULL && two_passes ? 2 : 1) && state != 0 && state != ANKUS_REPLICATION_STOPPED; pass++)
+            /* PQconnectPoll's order: each host in turn, each of its addresses, and for prefer-standby a pass for a
+             * standby, then one for any server. */
+            for (int pass = 0; pass < (hosts != NULL && two_passes ? 2 : 1) && ankus_replication_go_on(state); pass++)
             {
-                for (int index = 0; index < (attempts != NULL ? count : 1) && state != 0 && state != ANKUS_REPLICATION_STOPPED; index++)
+                for (int host = 0; host < (hosts != NULL ? count : 1) && ankus_replication_go_on(state); host++)
                 {
-                    const char *keys[7];
-                    const char *values[7];
-                    int key = 0;
-                    StringInfoData target;
-                    initStringInfo(&target);
-                    if (attempts != NULL)
+                    int addresses = 1;
+                    AnkusReplicationAttempt *attempts = hosts != NULL ? ankus_replication_addresses(&hosts[host], shuffle,
+                        &addresses, &errors) : NULL;
+                    if (hosts != NULL && attempts == NULL)
                     {
-                        appendStringInfoString(&target, base);
-                        ankus_replication_append_option(&target, "host", attempts[index].host);
-                        ankus_replication_append_option(&target, "hostaddr", attempts[index].hostaddr);
-                        ankus_replication_append_option(&target, "port", attempts[index].port);
-                        if (two_passes)
-                            ankus_replication_append_option(&target, "target_session_attrs", pass == 0 ? "standby" : "any");
-                    }
-                    else
-                        appendStringInfoString(&target, conninfo);
-                    keys[key] = "dbname";
-                    values[key++] = target.data;
-                    if (!ordinary)
-                    {
-                        keys[key] = "replication";
-                        values[key++] = "database";
-                        keys[key] = "client_encoding";
-                        values[key++] = GetDatabaseEncodingName();
-                        if (options != NULL)
-                        {
-                            keys[key] = "options";
-                            values[key++] = options;
-                        }
+                        state = ANKUS_REPLICATION_STOPPED;
+                        break;
                     }
 
-                    keys[key] = "fallback_application_name";
-                    values[key++] = application;
-                    keys[key] = NULL;
-                    values[key] = NULL;
-                    state = ankus_replication_try(keys, values, seconds, &connection, &errors);
+                    for (int address = 0; address < addresses; address++)
+                    {
+                        const char *keys[7];
+                        const char *values[7];
+                        int key = 0;
+                        keys[key] = "dbname";
+                        values[key++] = attempts != NULL ?
+                            ankus_replication_target(base, &attempts[address], balance, two_passes ? (pass == 0 ? "standby" : "any") : NULL) :
+                            conninfo;
+                        if (!ordinary)
+                        {
+                            keys[key] = "replication";
+                            values[key++] = "database";
+                            keys[key] = "client_encoding";
+                            values[key++] = GetDatabaseEncodingName();
+                            if (options != NULL)
+                            {
+                                keys[key] = "options";
+                                values[key++] = options;
+                            }
+                        }
+
+                        keys[key] = "fallback_application_name";
+                        values[key++] = application;
+                        keys[key] = NULL;
+                        values[key] = NULL;
+                        state = ankus_replication_try(keys, values, seconds, attempts != NULL, &connection, &errors);
+                        /* A failed or timed-out connect goes on to the host's next address; anything else ends its turn. */
+                        if (state != ANKUS_REPLICATION_TIMED_OUT && state != ANKUS_REPLICATION_NEXT_ADDRESS)
+                            break;
+                    }
                 }
             }
 
@@ -1400,21 +1505,95 @@ internal static class NativeReplicationBridge
             ankus_replication_return(&buffer, result);
         }
 
-        /* Reads the next message of a copy as libpqrcv_receive does: its length, 0 when none is complete yet, or
-         * ANKUS_REPLICATION_ENDED. A remote error or a failure fills failure and returns ANKUS_REPLICATION_FAILED; a
-         * remote error leaves the connection open. */
+        /* Takes the results that follow a copy's data as libpqrcv_receive does, as far as libpq has them without
+         * waiting: 0 while libpq needs more input, so a later read picks up where this one stopped and a timeout leaves
+         * the connection open. Returns ANKUS_REPLICATION_ENDED once the copy is over. A remote error or a failure fills
+         * failure and returns ANKUS_REPLICATION_FAILED; a remote error leaves the connection ready for the next
+         * command. */
         static int
-        ankus_replication_read(AnkusReplicationConnection *entry, TimestampTz deadline, AnkusReplicationFailure *failure)
+        ankus_replication_copy_results(AnkusReplicationConnection *entry, AnkusReplicationFailure *failure)
+        {
+            AnkusLibpqConnection *connection = entry->connection;
+            for (;;)
+            {
+                int status;
+                /* A failed read leaves libpq's error as the next result. */
+                if (ankus_libpq.is_busy(connection) && ankus_libpq.consume_input(connection) != 0 &&
+                    ankus_libpq.is_busy(connection))
+                    return 0;
+                ankus_replication_release(&entry->result);
+                entry->result = ankus_libpq.get_result(connection);
+                if (entry->ending == 2)
+                {
+                    /* A server that closed the connection in order ends the copy; the next call reports it. */
+                    if (entry->result != NULL && ankus_libpq.status(connection) != ANKUS_PQ_CONNECTION_BAD)
+                    {
+                        ankus_replication_clear(entry);
+                        ankus_replication_lose(entry, failure, ANKUS_REPLICATION_FAILED, "08P01", "unexpected result after CommandComplete");
+                        return ANKUS_REPLICATION_FAILED;
+                    }
+
+                    entry->ending = 0;
+                    entry->copy = 0;
+                    if (entry->held == NULL)
+                    {
+                        ankus_replication_clear(entry);
+                        return ANKUS_REPLICATION_ENDED;
+                    }
+
+                    /* The server reported the error and is ready for the next command. */
+                    ankus_replication_release(&entry->result);
+                    entry->result = entry->held;
+                    entry->held = NULL;
+                    ankus_replication_remote(entry, failure, NULL);
+                    ankus_replication_clear(entry);
+                    return ANKUS_REPLICATION_FAILED;
+                }
+
+                status = entry->result != NULL ? ankus_libpq.result_status(entry->result) : ANKUS_PGRES_FATAL_ERROR;
+                if (status == ANKUS_PGRES_COPY_IN)
+                {
+                    ankus_replication_clear(entry);
+                    entry->ending = 0;
+                    entry->copy = ANKUS_COPY_SERVER_ENDED;
+                    return ANKUS_REPLICATION_ENDED;
+                }
+
+                if (status != ANKUS_PGRES_COMMAND_OK &&
+                    (entry->result == NULL || ankus_libpq.result_error_field(entry->result, PG_DIAG_SQLSTATE) == NULL))
+                {
+                    ankus_replication_clear(entry);
+                    ankus_replication_lose(entry, failure, ANKUS_REPLICATION_FAILED, "08P01", "could not receive data from WAL stream");
+                    return ANKUS_REPLICATION_FAILED;
+                }
+
+                /* The command's results end with libpq's NULL; a server's error waits in entry->held until then. */
+                if (status != ANKUS_PGRES_COMMAND_OK)
+                {
+                    entry->held = entry->result;
+                    entry->result = NULL;
+                }
+
+                entry->ending = 2;
+            }
+        }
+
+        /* Reads the next message of a copy as libpqrcv_receive does, without waiting: its length, 0 when none is
+         * complete yet, or ANKUS_REPLICATION_ENDED. A remote error or a failure fills failure and returns
+         * ANKUS_REPLICATION_FAILED; a remote error leaves the connection open. */
+        static int
+        ankus_replication_read(AnkusReplicationConnection *entry, AnkusReplicationFailure *failure)
         {
             AnkusLibpqConnection *connection = entry->connection;
             int length;
-            int state;
             if (entry->received != NULL)
             {
                 ankus_libpq.free_memory(entry->received);
                 entry->received = NULL;
             }
 
+            if (entry->ending != 0)
+                return ankus_replication_copy_results(entry, failure);
             length = ankus_libpq.get_copy_data(connection, &entry->received, 1);
             if (length == 0)
             {
@@ -1437,53 +1616,9 @@ internal static class NativeReplicationBridge
                 return ANKUS_REPLICATION_FAILED;
             }
 
-            /* The copy ended: a completed command, or a streaming copy whose server half ended. */
-            state = ankus_replication_next_result(entry, deadline, WAIT_EVENT_LIBPQWALRECEIVER_RECEIVE);
-            if (state < 0)
-            {
-                ankus_replication_lose(entry, failure, state, NULL, NULL);
-                return ANKUS_REPLICATION_FAILED;
-            }
-
-            switch (entry->result != NULL ? ankus_libpq.result_status(entry->result) : ANKUS_PGRES_FATAL_ERROR)
-            {
-                case ANKUS_PGRES_COMMAND_OK:
-                    state = ankus_replication_next_result(entry, deadline, WAIT_EVENT_LIBPQWALRECEIVER_RECEIVE);
-                    if (state < 0)
-                    {
-                        ankus_replication_lose(entry, failure, state, NULL, NULL);
-                        return ANKUS_REPLICATION_FAILED;
-                    }
-
-                    /* A server that closed the connection in order ends the copy; the next call reports it. */
-                    if (entry->result != NULL && ankus_libpq.status(connection) != ANKUS_PQ_CONNECTION_BAD)
-                    {
-                        ankus_replication_clear(entry);
-                        ankus_replication_lose(entry, failure, ANKUS_REPLICATION_FAILED, "08P01", "unexpected result after CommandComplete");
-                        return ANKUS_REPLICATION_FAILED;
-                    }
-
-                    ankus_replication_clear(entry);
-                    entry->copy = 0;
-                    return ANKUS_REPLICATION_ENDED;
-                case ANKUS_PGRES_COPY_IN:
-                    ankus_replication_clear(entry);
-                    entry->copy = ANKUS_COPY_SERVER_ENDED;
-                    return ANKUS_REPLICATION_ENDED;
-                default:
-                    if (entry->result != NULL && ankus_libpq.result_error_field(entry->result, PG_DIAG_SQLSTATE) != NULL)
-                    {
-                        /* The server reported the error and is ready for the next command. */
-                        ankus_replication_remote(entry, failure, NULL);
-                        ankus_replication_clear(entry);
-                        entry->copy = 0;
-                        return ANKUS_REPLICATION_FAILED;
-                    }
-
-                    ankus_replication_clear(entry);
-                    ankus_replication_lose(entry, failure, ANKUS_REPLICATION_FAILED, "08P01", "could not receive data from WAL stream");
-                    return ANKUS_REPLICATION_FAILED;
-            }
+            /* The copy's data ended: a completed command, or a streaming copy whose server half ended. */
+            entry->ending = 1;
+            return ankus_replication_copy_results(entry, failure);
         }
 
         /* Returns one message, borrowed until the connection's next call, or waits for the socket or the latch.
@@ -1511,7 +1646,7 @@ internal static class NativeReplicationBridge
                 int events;
                 long remaining = -1;
                 CHECK_FOR_INTERRUPTS();
-                length = ankus_replication_read(entry, deadline, &failure);
+                length = ankus_replication_read(entry, &failure);
                 if (length == ANKUS_REPLICATION_FAILED)
                 {
                     StringInfoData buffer;
@@ -1678,6 +1813,8 @@ internal static class NativeReplicationBridge
                 return;
             }
 
+            /* Ending the copy replaces the end of the server's half that a read had not yet taken. */
+            entry->ending = 0;
             if (ankus_libpq.put_copy_end(entry->connection, NULL) <= 0)
             {
                 state = ANKUS_REPLICATION_FAILED;
@@ -1781,7 +1918,7 @@ internal static class NativeReplicationBridge
                 if (ankus_replication_copy_ended)
                     break;
                 CHECK_FOR_INTERRUPTS();
-                length = ankus_replication_read(ankus_replication_copy_source, 0, &failure);
+                length = ankus_replication_read(ankus_replication_copy_source, &failure);
                 if (length > 0)
                 {
                     ankus_replication_copy_pending = ankus_replication_copy_source->received;
