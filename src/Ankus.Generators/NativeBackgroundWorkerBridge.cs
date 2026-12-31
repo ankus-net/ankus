@@ -325,6 +325,27 @@ internal static class NativeBackgroundWorkerBridge
             memcpy(target, source, strlen(source) + 1);
         }
 
+        /* Fills bgw_extra from raw bytes, which zero bytes follow, or else from the extra text. */
+        static void
+        ankus_worker_copy_extra(BackgroundWorker *worker, const AnkusWorkerDefinition *definition)
+        {
+            if (definition->extra_length > sizeof(worker->bgw_extra) || (definition->extra_length > 0 &&
+                (definition->extra_data == NULL || definition->extra == NULL || definition->extra[0] != '\0')))
+            {
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                    errmsg("background-worker extra data must fit the selected PostgreSQL field and replace the extra text")));
+            }
+
+            if (definition->extra_length > 0)
+            {
+                memcpy(worker->bgw_extra, definition->extra_data, definition->extra_length);
+            }
+            else
+            {
+                ankus_worker_copy(worker->bgw_extra, sizeof(worker->bgw_extra), definition->extra, true, "extra text");
+            }
+        }
+
         static void
         ankus_worker_register(AnkusMemoryRequest *request, AnkusMemoryResult *result)
         {
@@ -339,22 +360,7 @@ internal static class NativeBackgroundWorkerBridge
             ankus_worker_copy(worker.bgw_type, sizeof(worker.bgw_type), definition->type, false, "type");
             ankus_worker_copy(worker.bgw_library_name, sizeof(worker.bgw_library_name), definition->library, false, "library");
             ankus_worker_copy(worker.bgw_function_name, sizeof(worker.bgw_function_name), definition->entry, false, "entry");
-            if (definition->extra_length > sizeof(worker.bgw_extra) || (definition->extra_length > 0 &&
-                (definition->extra_data == NULL || definition->extra == NULL || definition->extra[0] != '\0')))
-            {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                    errmsg("background-worker extra data must fit the selected PostgreSQL field and replace the extra text")));
-            }
-
-            if (definition->extra_length > 0)
-            {
-                memcpy(worker.bgw_extra, definition->extra_data, definition->extra_length);
-            }
-            else
-            {
-                ankus_worker_copy(worker.bgw_extra, sizeof(worker.bgw_extra), definition->extra, true, "extra text");
-            }
-
+            ankus_worker_copy_extra(&worker, definition);
             if (definition->start_time < 0 || definition->start_time > 2 ||
                 definition->database_access < 0 || definition->database_access > 1 || definition->notify_pid < 0 ||
                 (definition->database_access && definition->start_time == 0) ||
