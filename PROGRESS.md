@@ -310,8 +310,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   selection tests passed with PostgreSQL 13.23, 18.7 and 19.0, and the full
   suite with 18.7 ran 15,614 tests, 15,554 passed, 60 skipped and none failed
   (exit 0); its mixed-major cases used 19.0 beside 18.7, and with 13.23 they
-  used 14.25. The TLS cases report inconclusive on `ankus init` source builds,
-  which lack OpenSSL.
+  used 14.25. #313's first CI run (52965343045) passed all 15,614 tests on
+  Linux x64 and macOS ARM64 with 18.7 and failed one on Windows x64 with 17.12,
+  where PostgreSQL reports `data_directory` with forward slashes; the restart
+  test now normalizes the path. The TLS cases report inconclusive on `ankus
+  init` source builds, which lack OpenSSL.
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
   failed to build with them on, 857 of 1,076 errors in generated code

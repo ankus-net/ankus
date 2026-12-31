@@ -42,7 +42,8 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
         await using NpgsqlConnection recovered = await cluster.OpenConnectionAsync(token);
         Assert.AreEqual("1,2", await ScalarAsync<string>(recovered, "SELECT string_agg(id::text, ',' ORDER BY id) FROM kept", token));
         Assert.IsGreaterThan(started, await ScalarAsync<DateTime>(recovered, "SELECT pg_postmaster_start_time()", token));
-        Assert.AreEqual(data, await ScalarAsync<string>(recovered, "SHOW data_directory", token));
+        // PostgreSQL reports the directory with forward slashes on Windows.
+        Assert.AreEqual(data, Path.GetFullPath(await ScalarAsync<string>(recovered, "SHOW data_directory", token)));
         Assert.Contains(Recovery, cluster.ReadServerLog());
     }
 
