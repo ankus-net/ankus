@@ -117,6 +117,9 @@ public sealed class MessageChannelTests(TestContext context)
             worker = await StartAsync(backend, "serve", token);
             handle = await ScalarAsync<long>(backend, "SELECT channel_handle()", token);
             Assert.IsTrue(await ScalarAsync<bool>(observer, $"SELECT channel_segment_exists({handle})", token));
+            // A reply proves the worker attached, so the observer is the second peer.
+            Assert.AreEqual("Success", await SendAsync(backend, Command('E', "before refusal"u8.ToArray()), null, token));
+            Assert.AreEqual(Describe("before refusal"u8.ToArray()), await ReceiveAsync(backend, null, token));
             PostgresException second = await Assert.ThrowsExactlyAsync<PostgresException>(
                 () => ScalarAsync<bool>(observer, $"SELECT channel_try_attach({handle})", token));
             Assert.AreEqual("another process has already attached to the message channel", second.MessageText);

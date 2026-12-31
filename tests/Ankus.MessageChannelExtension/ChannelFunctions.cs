@@ -43,12 +43,10 @@ public static unsafe class ChannelFunctions
             s_channel = channel;
             return state.ProcessId ?? 0;
         }
-        finally
+        catch
         {
-            if (s_channel != channel)
-            {
-                channel.Dispose();
-            }
+            channel.Dispose();
+            throw;
         }
     }
 

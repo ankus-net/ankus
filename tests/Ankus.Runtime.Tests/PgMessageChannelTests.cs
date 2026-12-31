@@ -163,7 +163,7 @@ public sealed unsafe class PgMessageChannelTests
             NativeMemoryOperation.BackgroundWorker when request._flags == 1 => new() { _value = 1, _context = 71 },
             _ => default,
         };
-        PgMessageChannel channel = PgMessageChannel.Create(4096);
+        using PgMessageChannel channel = PgMessageChannel.Create(4096);
         Assert.IsTrue(PgBackgroundWorker.TryStart(new("worker", "library", "Run") { NotifyProcessId = 311 },
             out PgBackgroundWorkerHandle? worker));
         channel.SetWorker(worker);
