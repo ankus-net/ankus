@@ -232,6 +232,10 @@ replication extensions, can be written in ordinary C#:
   executor's replication helpers, finds rows with their commit origin and time,
   and tracks progress with replication origins. A pgrx extension builds executor
   state and calls those functions through `pg_sys` for each PostgreSQL version.
+- [Message queues](/message-queues/) pass messages of any size between a backend
+  and its worker through `shm_mq` in a dynamic shared memory segment, and
+  `PgLatch` wakes another process by PID. A pgrx extension calls the `shm_mq`,
+  `dsm` and latch functions through `pg_sys` itself.
 
 ## Coming from pgrx 0.20
 

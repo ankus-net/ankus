@@ -524,6 +524,14 @@ internal enum NativeMemoryOperation
     /// Runs a program and waits for it.
     /// </summary>
     ChildProcess = 49,
+    /// <summary>
+    /// Creates, attaches, sends on, receives from or detaches a message queue in dynamic shared memory.
+    /// </summary>
+    MessageQueue = 50,
+    /// <summary>
+    /// Sets another process's latch or waits on this process's latch.
+    /// </summary>
+    Latch = 51,
 }
 
 /// <summary>

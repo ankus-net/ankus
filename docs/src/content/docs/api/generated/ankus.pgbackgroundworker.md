@@ -264,6 +264,21 @@ public static string Extra { get; }
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="member-bd149e47511d0a03"></a>
+
+### ExtraData
+
+Gets a copy of the current worker's whole 128-byte extra-data field, as
+[ExtraData](/api/ankus.pgbackgroundworkeroptions/#member-b5c4bf0ca805f8b5) filled it.
+
+```csharp
+public static ReadOnlyMemory<byte> ExtraData { get; }
+```
+
+Value: [ReadOnlyMemory&lt;byte&gt;](https://learn.microsoft.com/dotnet/api/system.readonlymemory-1)
+
+A worker registered with extra text gets that text's UTF-8 bytes and a terminating zero, followed by zero bytes.
+
 <a id="member-3b30155c2dd68ec3"></a>
 
 ### Name

@@ -75,6 +75,7 @@
     <Project Path="tests/Ankus.GucShowExtension/Ankus.GucShowExtension.csproj" />
     <Project Path="tests/Ankus.GucUnicodePrefixExtension/Ankus.GucUnicodePrefixExtension.csproj" />
     <Project Path="tests/Ankus.IntegrationTests/Ankus.IntegrationTests.csproj" />
+    <Project Path="tests/Ankus.MessageChannelExtension/Ankus.MessageChannelExtension.csproj" />
     <Project Path="tests/Ankus.PgConfig.Tests/Ankus.PgConfig.Tests.csproj" />
     <Project Path="tests/Ankus.Runtime.Tests/Ankus.Runtime.Tests.csproj" />
     <Project Path="tests/Ankus.TestExtension/Ankus.TestExtension.csproj" />
