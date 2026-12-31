@@ -286,11 +286,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   after the harness's own, which accepts the superuser from `127.0.0.1` with a
   random password; initdb stores it as a SCRAM secret with
   `--auth-host=scram-sha-256`, which also sets `password_encryption` on
-  PostgreSQL 13. Server processes get the password as `PGPASSWORD`, so a
-  backend still reaches its own server. `PostgresTestCertificateAuthority` makes
-  a CA, a server certificate for `127.0.0.1` and client certificates for named
-  roles with `System.Security.Cryptography`, and writes each private key
-  readable only by its owner. A cluster given one copies the server key into its
+  PostgreSQL 13. Server processes find the password through `PGPASSFILE`, an
+  owner-only libpq password file in the data directory whose one line names
+  this server's address, port and superuser, so a backend still reaches its own
+  server with only a database name and a connection to another server, such as
+  a spoke's subscription to a hub, is offered no password. `PGPASSWORD` stays
+  cleared, so child processes inherit none.
+  `PostgresTestCertificateAuthority` makes a CA, a server certificate for
+  `127.0.0.1` and client certificates for named roles with
+  `System.Security.Cryptography`, and writes each private key readable only by
+  its owner. A cluster given one copies the server key into its
   data directory as the server's account, and `InstallClientCertificateAsync`
   does the same for a client certificate its backends use. `StopAsync` takes a
   `PostgresShutdownMode`, and `StartAsync` starts the server again on the same
@@ -298,23 +303,32 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   cluster's or fixture's installation, so a run can mix majors, and a fixture
   publishes its extension for that major. Integration tests start real servers
   and check `pg_hba_file_rules` order, that a connection no line matches fails
-  with 28000 and a wrong password with 28P01, that verify-full accepts
-  `127.0.0.1` and fails for `localhost` in Npgsql and in a backend's libpq, that
-  a certificate logs in as its role while another role's, a missing one and one
-  from another authority fail, that a cluster run as another account serves TLS
-  and connects a subscription with a certificate, that an immediate stop keeps
-  committed rows through crash recovery and loses an open transaction, that
-  fast and smart stops restart without recovery, and that clusters and a
-  fixture on another major report that major's `server_version_num`. On Debian
-  13 x64 with SDK 10.0.405, Clang 23 and a run-as account, the 34 cluster and
-  selection tests passed with PostgreSQL 13.23, 18.7 and 19.0, and the full
-  suite with 18.7 ran 15,614 tests, 15,554 passed, 60 skipped and none failed
-  (exit 0); its mixed-major cases used 19.0 beside 18.7, and with 13.23 they
-  used 14.25. #313's first CI run (52965343045) passed all 15,614 tests on
-  Linux x64 and macOS ARM64 with 18.7 and failed one on Windows x64 with 17.12,
-  where PostgreSQL reports `data_directory` with forward slashes; the restart
-  test now normalizes the path. The TLS cases report inconclusive on `ankus
-  init` source builds, which lack OpenSSL.
+  with 28000 and a wrong password with 28P01, that a spoke's backend connecting
+  to a hub with no password in its conninfo gets libpq's "no password supplied"
+  as the superuser and as a role a `password` line accepts, that the password
+  file escapes a colon in the superuser's name as libpq reads it, that a
+  backend's child process inherits the password file and no password, as on
+  Linux does the postmaster, that verify-full accepts `127.0.0.1` and fails for
+  `localhost` in Npgsql and in a backend's libpq, that a certificate logs in as
+  its role while another role's, a missing one and one from another authority
+  fail, that a cluster run as another account serves TLS, connects a
+  subscription with a certificate and reaches itself through its password file,
+  that an immediate stop keeps committed rows through crash recovery and loses
+  an open transaction, that fast and smart stops restart without recovery, and
+  that clusters and a fixture on another major report that major's
+  `server_version_num`. On Debian 13 x64 with SDK 10.0.405, Clang 23 and a
+  run-as account, the 36 cluster and selection tests passed with PostgreSQL
+  13.23, 18.7 and 19.0, and with an 18.7 that `ankus init
+  --configure-flag=--with-ssl=openssl` built from source, where the TLS cases
+  ran and passed; the mixed-major cases used 14.25 beside 13.23 and 19.0 beside
+  18.7. Before the password file, the full suite with 18.7 ran 15,614 tests,
+  15,554 passed, 60 skipped and none failed (exit 0), and #313's first CI run
+  (52965343045) passed all 15,614 tests on Linux x64 and macOS ARM64 with 18.7
+  and failed one on Windows x64 with 17.12, where PostgreSQL reports
+  `data_directory` with forward slashes; the restart test now normalizes the
+  path, and the second run (52973162399) passed all three. The TLS cases report
+  inconclusive on servers without OpenSSL, which `ankus init` source builds on
+  Linux and macOS are unless given `--configure-flag=--with-ssl=openssl`.
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
   failed to build with them on, 857 of 1,076 errors in generated code

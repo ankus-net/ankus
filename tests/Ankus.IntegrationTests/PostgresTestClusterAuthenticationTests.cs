@@ -18,28 +18,29 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
 {
     /// <summary>
     /// The harness's line comes first and keeps its connections and the server's own backends working, the configured
-    /// lines apply to every other connection, and one that no line allows is rejected, including a backend of another
-    /// cluster logging in as the superuser.
+    /// lines apply to every other connection, and one that no line allows is rejected. A spoke cluster's backend gets no
+    /// password from the harness when it connects to the hub, as the superuser or as a role with a password there.
     /// </summary>
     [TestMethod]
     public async Task HostRulesFollowTheHarnessLine()
     {
         CancellationToken token = context.CancellationToken;
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
-        await using PostgresTestCluster spoke = await PostgresTestCluster.StartAsync(
-            Configure(defaults, ["host all alice 127.0.0.1/32 scram-sha-256"]), token);
-        await using PostgresTestCluster other = await PostgresTestCluster.StartAsync(Configure(defaults, []), token);
-        Assert.MatchesRegex("^[0-9A-F]{48}$", spoke.Password);
-        Assert.AreNotEqual(spoke.Password, other.Password);
-        await using NpgsqlConnection connection = await spoke.OpenConnectionAsync(token);
+        await using PostgresTestCluster hub = await PostgresTestCluster.StartAsync(
+            Configure(defaults, ["host all alice 127.0.0.1/32 scram-sha-256", "host all spoke1 127.0.0.1/32 password"]), token);
+        await using PostgresTestCluster spoke = await PostgresTestCluster.StartAsync(Configure(defaults, []), token);
+        Assert.MatchesRegex("^[0-9A-F]{48}$", hub.Password);
+        Assert.AreNotEqual(hub.Password, spoke.Password);
+        await using NpgsqlConnection connection = await hub.OpenConnectionAsync(token);
         await ExecuteAsync(connection, """
             CREATE ROLE alice LOGIN PASSWORD 'alice-secret';
             CREATE ROLE bob LOGIN PASSWORD 'bob-secret';
+            CREATE ROLE spoke1 LOGIN PASSWORD 'spoke1-secret';
             CREATE SCHEMA datatype;
             CREATE EXTENSION ankus_test WITH SCHEMA datatype;
             """, token);
         Assert.AreEqual(
-            "host all,replication postgres 127.0.0.1 scram-sha-256;host all alice 127.0.0.1 scram-sha-256",
+            "host all,replication postgres 127.0.0.1 scram-sha-256;host all alice 127.0.0.1 scram-sha-256;host all spoke1 127.0.0.1 password",
             await ScalarAsync<string>(connection, """
                 SELECT string_agg(type || ' ' || array_to_string(database, ',') || ' ' || array_to_string(user_name, ',') || ' ' ||
                     address || ' ' || auth_method, ';' ORDER BY line_number)
@@ -53,12 +54,12 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
             "SELECT string_agg(split_part(rolpassword, '$', 1), '|' ORDER BY rolname) FROM pg_authid WHERE rolname IN ('alice', 'postgres')",
             token));
 
-        Assert.AreEqual("alice", await LogInAsync(spoke, "alice", "alice-secret", token));
-        PostgresException unlisted = await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(spoke, "bob", "bob-secret", token));
+        Assert.AreEqual("alice", await LogInAsync(hub, "alice", "alice-secret", token));
+        PostgresException unlisted = await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(hub, "bob", "bob-secret", token));
         Assert.AreEqual(PostgresErrorCodes.InvalidAuthorizationSpecification, unlisted.SqlState);
         Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"bob\", database \"ankus_tests\"", unlisted.MessageText);
         PostgresException wrongPassword = await Assert.ThrowsExactlyAsync<PostgresException>(
-            () => LogInAsync(spoke, "postgres", "wrong", token));
+            () => LogInAsync(hub, "postgres", "wrong", token));
         Assert.AreEqual(PostgresErrorCodes.InvalidPassword, wrongPassword.SqlState);
         Assert.AreEqual("password authentication failed for user \"postgres\"", wrongPassword.MessageText);
 
@@ -66,36 +67,99 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
         Assert.AreEqual("postgres", await ScalarAsync<string>(connection,
             "SELECT datatype.ordinary_query('dbname=ankus_tests', 'SELECT current_user', 1)", token));
 
-        // Another cluster's backend has that cluster's password, so it can log in only through a configured line.
-        await using NpgsqlConnection otherConnection = await other.OpenConnectionAsync(token);
-        await ExecuteAsync(otherConnection, """
-            CREATE ROLE alice LOGIN PASSWORD 'alice-secret';
+        // The spoke's backends find a password only for the spoke itself, so a connection to the hub sends none unless its
+        // conninfo has one, and the hub's password method never receives the spoke's superuser password.
+        await using NpgsqlConnection spokeConnection = await spoke.OpenConnectionAsync(token);
+        await ExecuteAsync(spokeConnection, """
             CREATE SCHEMA datatype;
             CREATE EXTENSION ankus_test WITH SCHEMA datatype;
             """, token);
-        string target = Conninfo(("host", "127.0.0.1"), ("port", spoke.Port.ToString(CultureInfo.InvariantCulture)), ("dbname", "ankus_tests"));
-        PostgresException superuser = await Assert.ThrowsExactlyAsync<PostgresException>(() => ScalarAsync<string>(otherConnection,
-            "SELECT datatype.ordinary_query(@connection, 'SELECT 1', 1)", token, target));
-        Assert.StartsWith("could not connect to the server:", superuser.MessageText);
-        Assert.Contains("password authentication failed for user \"postgres\"", superuser.MessageText);
-        Assert.AreEqual("alice", await ScalarAsync<string>(otherConnection, "SELECT datatype.ordinary_query(@connection, 'SELECT current_user', 1)",
+        string target = Conninfo(("host", "127.0.0.1"), ("port", hub.Port.ToString(CultureInfo.InvariantCulture)), ("dbname", "ankus_tests"));
+        await AssertNoPasswordSuppliedAsync(spokeConnection, target + " " + Conninfo(("user", "postgres")), token);
+        await AssertNoPasswordSuppliedAsync(spokeConnection, target + " " + Conninfo(("user", "spoke1")), token);
+        Assert.AreEqual("spoke1", await ScalarAsync<string>(spokeConnection, "SELECT datatype.ordinary_query(@connection, 'SELECT current_user', 1)",
+            token, target + " " + Conninfo(("user", "spoke1"), ("password", "spoke1-secret"))));
+        Assert.AreEqual("alice", await ScalarAsync<string>(spokeConnection, "SELECT datatype.ordinary_query(@connection, 'SELECT current_user', 1)",
             token, target + " " + Conninfo(("user", "alice"), ("password", "alice-secret"))));
-        Assert.Contains("FATAL:  password authentication failed for user \"postgres\"", spoke.ReadServerLog());
 
         // An empty list leaves only the harness's line.
-        Assert.AreEqual("postgres", await ScalarAsync<string>(otherConnection,
+        Assert.AreEqual("postgres", await ScalarAsync<string>(spokeConnection,
             "SELECT datatype.ordinary_query('dbname=ankus_tests', 'SELECT current_user', 1)", token));
-        PostgresException rejected = await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(other, "alice", "alice-secret", token));
+        PostgresException rejected = await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(spoke, "alice", "alice-secret", token));
         Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"alice\"", rejected.MessageText);
 
         // The server's password and rules stay in force across a restart.
         await connection.CloseAsync();
-        await spoke.StopAsync(PostgresShutdownMode.Fast, token);
-        await spoke.StartAsync(token);
-        await using NpgsqlConnection restarted = await spoke.OpenConnectionAsync(token);
+        await hub.StopAsync(PostgresShutdownMode.Fast, token);
+        await hub.StartAsync(token);
+        await using NpgsqlConnection restarted = await hub.OpenConnectionAsync(token);
         Assert.AreEqual("postgres", await ScalarAsync<string>(restarted,
             "SELECT datatype.ordinary_query('dbname=ankus_tests', 'SELECT current_user', 1)", token));
-        await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(spoke, "bob", "bob-secret", token));
+        await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(hub, "bob", "bob-secret", token));
+    }
+
+    /// <summary>
+    /// The server's processes get the superuser's password from an owner-only password file in the data directory, whose
+    /// one line escapes the colon in the superuser's name as libpq reads it, so a backend reaches its own server with only
+    /// a database name. PostgreSQL rejects a backslash in the name of the superuser that owns plpgsql.
+    /// </summary>
+    [TestMethod]
+    public async Task BackendsReadThePasswordFile()
+    {
+        CancellationToken token = context.CancellationToken;
+        PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
+        const string userName = "hub:admin";
+        PostgresTestClusterOptions options = Configure(defaults, []);
+        await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+        {
+            Installation = options.Installation,
+            DataDirectoryBase = options.DataDirectoryBase,
+            LogDirectory = options.LogDirectory,
+            StartupTimeout = options.StartupTimeout,
+            PostgreSqlConfiguration = options.PostgreSqlConfiguration,
+            HostBasedAuthentication = options.HostBasedAuthentication,
+            UserName = userName,
+        }, token);
+        string passwordFile = Path.Join(cluster.DataDirectory, PostgresTestCluster.PasswordFileName);
+        Assert.AreEqual(passwordFile, cluster.PasswordFilePath);
+        AssertOwnerOnly(passwordFile);
+        Assert.AreEqual($"127.0.0.1:{cluster.Port}:*:hub\\:admin:{cluster.Password}\n", await File.ReadAllTextAsync(passwordFile, token));
+
+        await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(token);
+        await ExecuteAsync(connection, "CREATE SCHEMA datatype; CREATE EXTENSION ankus_test WITH SCHEMA datatype;", token);
+        Assert.AreEqual(userName, await ScalarAsync<string>(connection,
+            "SELECT datatype.ordinary_query('dbname=ankus_tests', 'SELECT current_user', 1)", token));
+
+        // The file's line names the server by its address, so a connection that names it otherwise finds no password.
+        await AssertNoPasswordSuppliedAsync(connection, "host=localhost hostaddr=127.0.0.1 dbname=ankus_tests", token);
+    }
+
+    /// <summary>
+    /// A backend's child process, as <c>pg_dump</c> would be, inherits the password file and no password. On Linux the
+    /// postmaster's own environment shows the same; a backend's is overwritten by its process title.
+    /// </summary>
+    [TestMethod]
+    public async Task ServerEnvironmentsHoldNoPassword()
+    {
+        CancellationToken token = context.CancellationToken;
+        PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
+        await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(Configure(defaults, []), token);
+        string password = cluster.Password ?? throw new InvalidOperationException("A cluster with rules has a password.");
+        await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(token);
+
+        // CSV with a delimiter and quote that never occur keeps each line whole, and LATIN1 accepts any byte.
+        string program = OperatingSystem.IsWindows() ? "set" : "env";
+        await ExecuteAsync(connection, $"""
+            CREATE TEMPORARY TABLE child_environment (entry text);
+            COPY child_environment FROM PROGRAM '{program}' WITH (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02', ENCODING 'LATIN1');
+            """, token);
+        string child = await ScalarAsync<string>(connection, "SELECT string_agg(entry, E'\\n') FROM child_environment", token);
+        AssertHoldsNoPassword(child.Split('\n'), cluster, password);
+        if (OperatingSystem.IsLinux())
+        {
+            int postmaster = int.Parse(File.ReadLines(Path.Join(cluster.DataDirectory, "postmaster.pid")).First(), CultureInfo.InvariantCulture);
+            AssertHoldsNoPassword((await File.ReadAllTextAsync($"/proc/{postmaster}/environ", token)).Split('\0'), cluster, password);
+        }
     }
 
     /// <summary>
@@ -310,6 +374,7 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
             PostgresTestClientCertificate installed = await cluster.InstallClientCertificateAsync(carol, token);
             Assert.AreEqual($"{account} 600", await StatAsAsync(account, Path.Join(cluster.DataDirectory, "server.key"), token));
             Assert.AreEqual($"{account} 600", await StatAsAsync(account, installed.KeyPath, token));
+            Assert.AreEqual($"{account} 600", await StatAsAsync(account, Path.Join(cluster.DataDirectory, PostgresTestCluster.PasswordFileName), token));
             Assert.IsFalse(File.Exists(installed.KeyPath), "The data directory is private to the account.");
 
             await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(token);
@@ -327,6 +392,15 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
                 """, token);
             Assert.Contains("replication connection authorized: user=carol application_name=pulled SSL enabled",
                 await WaitForLogAsync(cluster, "replication connection authorized: user=carol", token));
+
+            // A subscription to its own server with only a database name logs in with the account's password file.
+            await ExecuteAsync(connection, """
+                CREATE SUBSCRIPTION own CONNECTION 'dbname=ankus_tests' PUBLICATION everything
+                    WITH (connect = true, create_slot = false, enabled = false, slot_name = NONE);
+                DROP SUBSCRIPTION own;
+                """, token);
+            Assert.Contains("replication connection authorized: user=postgres application_name=own",
+                await WaitForLogAsync(cluster, "application_name=own", token));
         }
         finally
         {
@@ -406,6 +480,27 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
         }
 
         Assert.AreEqual(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+    }
+
+    /// <summary>
+    /// Asserts that a backend's connection fails because libpq has no password to send.
+    /// </summary>
+    private static async Task AssertNoPasswordSuppliedAsync(NpgsqlConnection connection, string conninfo, CancellationToken token)
+    {
+        PostgresException missing = await Assert.ThrowsExactlyAsync<PostgresException>(() => ScalarAsync<string>(connection,
+            "SELECT datatype.ordinary_query(@connection, 'SELECT 1', 1)", token, conninfo));
+        Assert.StartsWith("could not connect to the server:", missing.MessageText);
+        Assert.Contains("fe_sendauth: no password supplied", missing.MessageText);
+    }
+
+    /// <summary>
+    /// Asserts that an environment names the cluster's password file and holds no password.
+    /// </summary>
+    private static void AssertHoldsNoPassword(string[] environment, PostgresTestCluster cluster, string password)
+    {
+        Assert.Contains("PGPASSFILE=" + cluster.PasswordFilePath, environment);
+        Assert.DoesNotContain(static entry => entry.StartsWith("PGPASSWORD=", StringComparison.OrdinalIgnoreCase), environment);
+        Assert.DoesNotContain(entry => entry.Contains(password, StringComparison.Ordinal), environment);
     }
 
     private static bool BuildChain(X509Certificate2 certificate, PostgresTestCertificateAuthority authority)

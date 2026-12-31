@@ -428,9 +428,14 @@ home directory. Grant a dedicated runner's account the same rule for
 `ankus-runas`, and make sure that account can search its workspace's parents.
 
 The TLS cases in `PostgresTestClusterAuthenticationTests` need a server built
-with OpenSSL. Distribution, Homebrew and EDB packages are; `ankus init` source
-builds are not, and the tests report inconclusive when `SHOW ssl_library` is
-empty. The cases in `PostgresTestClusterMajorTests` start a second installed
+with OpenSSL and report inconclusive when `SHOW ssl_library` is empty.
+Distribution, Homebrew and EDB packages have OpenSSL, and so does an `ankus init`
+source build on Windows when meson finds it. On Linux and macOS, `ankus init`
+builds without it unless given `--configure-flag=--with-ssl=openssl`, which on
+Linux needs the OpenSSL development package, such as `libssl-dev`. Homebrew's
+`openssl@3` is keg-only, so macOS also needs
+`--configure-flag=--with-includes=$(brew --prefix openssl@3)/include` and
+`--configure-flag=--with-libraries=$(brew --prefix openssl@3)/lib`. The cases in `PostgresTestClusterMajorTests` start a second installed
 major beside the selected one, nearest first, and report inconclusive when
 discovery finds no other major with its server headers.
 

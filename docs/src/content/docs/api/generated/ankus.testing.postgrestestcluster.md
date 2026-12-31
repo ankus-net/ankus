@@ -337,8 +337,10 @@ public string? Password { get; }
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-The server's own processes have it as <code>PGPASSWORD</code>, so a backend's connection to its own server needs only a
-database name, while another cluster's backends cannot log in as this superuser.
+The server's own processes find it through <code>PGPASSFILE</code>, a libpq password file in the data directory that
+only the server's account can read. Its one line names this server's address, port and superuser, so a backend's
+connection to its own server needs only a database name, and a connection to any other server gets no password
+from it. Another cluster's backends cannot log in as this superuser.
 
 <a id="member-6d4577af6f62c281"></a>
 

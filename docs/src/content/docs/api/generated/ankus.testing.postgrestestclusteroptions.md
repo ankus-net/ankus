@@ -90,12 +90,13 @@ Value: [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/syst
 
 When set, the cluster's superuser gets a random password, [Password](/api/ankus.testing.postgrestestcluster/#member-2035e776318a6fd3), and the
 first line accepts that superuser from <code>127.0.0.1</code> with <code>scram-sha-256</code>, for physical replication
-too. That line keeps the harness's connections working and lets the server's own backends connect, since their
-environment carries the password. PostgreSQL uses the first line that matches a connection's type, database,
-role and address, so these lines never apply to the superuser connecting over loopback TCP, and a connection no
-line matches is rejected. An empty list rejects every connection except the superuser's. Lines must not contain
-line breaks. As <code>initdb --auth-host=scram-sha-256</code> does, this sets <code>password_encryption</code> to
-<code>scram-sha-256</code>, which is already the default after PostgreSQL 13.
+too. That line keeps the harness's connections working and lets the server's own backends connect, since a
+password file in the data directory gives them the password for this server alone. PostgreSQL uses the first
+line that matches a connection's type, database, role and address, so these lines never apply to the superuser
+connecting over loopback TCP, and a connection no line matches is rejected. An empty list rejects every
+connection except the superuser's. Lines must not contain line breaks. As
+<code>initdb --auth-host=scram-sha-256</code> does, this sets <code>password_encryption</code> to <code>scram-sha-256</code>,
+which is already the default after PostgreSQL 13.
 
 <a id="member-9a1e31faf9342dff"></a>
 

@@ -62,12 +62,13 @@ public sealed class PostgresTestClusterOptions
     /// <remarks>
     /// When set, the cluster's superuser gets a random password, <see cref="PostgresTestCluster.Password"/>, and the
     /// first line accepts that superuser from <c>127.0.0.1</c> with <c>scram-sha-256</c>, for physical replication
-    /// too. That line keeps the harness's connections working and lets the server's own backends connect, since their
-    /// environment carries the password. PostgreSQL uses the first line that matches a connection's type, database,
-    /// role and address, so these lines never apply to the superuser connecting over loopback TCP, and a connection no
-    /// line matches is rejected. An empty list rejects every connection except the superuser's. Lines must not contain
-    /// line breaks. As <c>initdb --auth-host=scram-sha-256</c> does, this sets <c>password_encryption</c> to
-    /// <c>scram-sha-256</c>, which is already the default after PostgreSQL 13.
+    /// too. That line keeps the harness's connections working and lets the server's own backends connect, since a
+    /// password file in the data directory gives them the password for this server alone. PostgreSQL uses the first
+    /// line that matches a connection's type, database, role and address, so these lines never apply to the superuser
+    /// connecting over loopback TCP, and a connection no line matches is rejected. An empty list rejects every
+    /// connection except the superuser's. Lines must not contain line breaks. As
+    /// <c>initdb --auth-host=scram-sha-256</c> does, this sets <c>password_encryption</c> to <c>scram-sha-256</c>,
+    /// which is already the default after PostgreSQL 13.
     /// </remarks>
     public IReadOnlyList<string>? HostBasedAuthentication
     {

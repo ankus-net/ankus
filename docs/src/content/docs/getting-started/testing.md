@@ -395,10 +395,15 @@ var options = new PostgresExtensionTestOptions
 
 `Cluster.Password` is the superuser's password, and `CreateConnectionStringBuilder()`
 returns the harness's connection settings, which include it, for a test to change.
-The server's own processes have the password as `PGPASSWORD`, so a backend still
-reaches its own server with only `dbname=`. Another cluster's backends have their
-own password, so they log in to this one only through your lines. Such a cluster
-stores role passwords as SCRAM secrets on every major, as
+The server's own processes find the password through `PGPASSFILE`, a libpq
+password file in the data directory that only the server's account can read. Its
+one line names this server's address, port and superuser, so a backend still
+reaches its own server with only `dbname=`, while a connection it opens to another
+server gets no password unless its conninfo has one. `PGPASSWORD` stays cleared,
+so child processes such as `pg_dump` inherit no password, and another cluster's
+backends log in to this one only through your lines.
+
+Such a cluster stores role passwords as SCRAM secrets on every major, as
 `initdb --auth-host=scram-sha-256` arranges, including PostgreSQL 13, whose
 default is MD5.
 
@@ -408,9 +413,21 @@ Create a `PostgresTestCertificateAuthority` and set it as `CertificateAuthority`
 The cluster serves TLS with a server certificate the authority issues for
 `127.0.0.1`, the address it listens on, so a client that trusts the authority can
 connect with `sslmode=verify-full`, and a connection to another name for the same
-server, such as `localhost`, fails verification. The installation must be built
-with OpenSSL. The authority makes its keys with `System.Security.Cryptography`
-and deletes its directory when disposed.
+server, such as `localhost`, fails verification. The authority makes its keys
+with `System.Security.Cryptography` and deletes its directory when disposed.
+
+The installation must be built with OpenSSL, as distribution, Homebrew and EDB
+packages are. On Windows, a PostgreSQL that `ankus init` builds from source has
+OpenSSL when meson finds it. On Linux and macOS, `ankus init` builds without
+OpenSSL unless you add `--configure-flag=--with-ssl=openssl`, and Linux then
+needs the OpenSSL development package, such as `libssl-dev`. Homebrew's
+`openssl@3` is keg-only, so on macOS configure also needs its paths:
+
+```console
+ankus init --pg18 download --configure-flag=--with-ssl=openssl \
+  --configure-flag=--with-includes=$(brew --prefix openssl@3)/include \
+  --configure-flag=--with-libraries=$(brew --prefix openssl@3)/lib
+```
 
 ```csharp
 using PostgresTestCertificateAuthority authority = PostgresTestCertificateAuthority.Create();
@@ -418,17 +435,17 @@ await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(n
 {
     PostgresMajor = 18,
     CertificateAuthority = authority,
-    HostBasedAuthentication = ["hostssl all hub 127.0.0.1/32 cert"],
+    HostBasedAuthentication = ["hostssl all spoke1 127.0.0.1/32 cert"],
 }, context.CancellationToken);
 
-PostgresTestClientCertificate hub = authority.CreateClientCertificate("hub");
+PostgresTestClientCertificate spoke = authority.CreateClientCertificate("spoke1");
 NpgsqlConnectionStringBuilder builder = cluster.CreateConnectionStringBuilder();
-builder.Username = hub.UserName;
+builder.Username = spoke.UserName;
 builder.Password = null;
 builder.SslMode = SslMode.VerifyFull;
-builder.RootCertificate = hub.RootCertificatePath;
-builder.SslCertificate = hub.CertificatePath;
-builder.SslKey = hub.KeyPath;
+builder.RootCertificate = spoke.RootCertificatePath;
+builder.SslCertificate = spoke.CertificatePath;
+builder.SslKey = spoke.KeyPath;
 ```
 
 A `cert` line logs a client in as the role its certificate's common name names.

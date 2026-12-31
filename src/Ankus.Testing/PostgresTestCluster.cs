@@ -39,6 +39,11 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// </summary>
     private const string ClientCertificateDirectory = "ankus-client-certificates";
 
+    /// <summary>
+    /// The libpq password file in the data directory that gives the server's own processes the superuser's password.
+    /// </summary>
+    internal const string PasswordFileName = "ankus-pgpass";
+
     private readonly PostgresTestClusterOptions _options;
     private readonly IReadOnlyDictionary<string, string?> _environment;
 
@@ -93,11 +98,12 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         _useValgrind = options.UseValgrind || TestCommandContext.UseValgrind;
         _account = PostgresServerAccount.Create(options.RunAs ?? TestCommandContext.RunAs);
         Port = port;
-        // Hexadecimal digits need no quoting in a connection string, a password file or the environment.
+        // Hexadecimal digits need no quoting in a connection string.
         Password = options.HostBasedAuthentication is null ? null : Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         string invocation = $"{installation.Version.Major}-{Environment.ProcessId}-{Guid.NewGuid():N}";
         string? session = TestCommandContext.SessionDirectory;
         DataDirectory = Path.GetFullPath(Path.Join(TestCommandContext.DataDirectory ?? options.DataDirectoryBase, invocation));
+        PasswordFilePath = Password is null ? null : Path.Join(DataDirectory, PasswordFileName);
         LogFilePath = Path.GetFullPath(Path.Join(options.LogDirectory, $"{invocation}.log"));
         // Another account writes its server log beside the data directory it owns; reads copy it to the retained log.
         _log = _account.Name is null ? new(LogFilePath) : new(LogFilePath, _account, DataDirectory + ".log");
@@ -145,10 +151,18 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <see cref="PostgresTestClusterOptions.HostBasedAuthentication"/> is null.
     /// </summary>
     /// <remarks>
-    /// The server's own processes have it as <c>PGPASSWORD</c>, so a backend's connection to its own server needs only a
-    /// database name, while another cluster's backends cannot log in as this superuser.
+    /// The server's own processes find it through <c>PGPASSFILE</c>, a libpq password file in the data directory that
+    /// only the server's account can read. Its one line names this server's address, port and superuser, so a backend's
+    /// connection to its own server needs only a database name, and a connection to any other server gets no password
+    /// from it. Another cluster's backends cannot log in as this superuser.
     /// </remarks>
     public string? Password { get; }
+
+    /// <summary>
+    /// Gets the password file that <c>PGPASSFILE</c> names for the server's processes, or null when
+    /// <see cref="Password"/> is null.
+    /// </summary>
+    internal string? PasswordFilePath { get; }
 
     /// <summary>
     /// Gets the copy of <see cref="PostgresTestClusterOptions.CertificateAuthority"/>'s certificate in the data
@@ -677,16 +691,19 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// Creates the server's environment. As in pg_regress's temporary instance, <c>PGHOST</c>, <c>PGPORT</c> and
     /// <c>PGUSER</c> name this server and its superuser, and the other libpq variables are cleared, so a connection a
     /// backend opens with only a database name, such as a test's second session, reaches this server. When the
-    /// superuser has a password, <c>PGPASSWORD</c> carries it. Variables in
+    /// superuser has a password, <c>PGPASSFILE</c> names the password file that holds it for this server alone, and
+    /// <c>PGPASSWORD</c> stays cleared, so a connection to another server is never offered it and child processes
+    /// such as <c>pg_dump</c> do not inherit it. Variables in
     /// <see cref="PostgresTestClusterOptions.ProcessEnvironment"/> take precedence.
     /// </summary>
     /// <returns>The environment for <c>pg_ctl start</c>.</returns>
     private Dictionary<string, string?> CreateServerEnvironment()
     {
         Dictionary<string, string?> environment = new(_environment, StringComparer.Ordinal);
-        if (Password is not null)
+        if (PasswordFilePath is not null)
         {
-            environment.TryAdd("PGPASSWORD", Password);
+            // This comes before the cleared variables, which include PGPASSFILE.
+            environment.TryAdd("PGPASSFILE", PasswordFilePath);
         }
 
         foreach (string name in s_clearedClientVariables)
@@ -748,6 +765,13 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         if (_options.HostBasedAuthentication is IReadOnlyList<string> rules)
         {
             await _account.WriteFileAsync(Path.Join(DataDirectory, "pg_hba.conf"), CreateHostBasedAuthentication(rules), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (Password is not null && PasswordFilePath is not null)
+        {
+            // libpq ignores a password file that its group or other accounts can read.
+            await _account.WritePrivateFileAsync(PasswordFilePath, CreatePasswordFile(Port, _options.UserName, Password), cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -1202,6 +1226,26 @@ public sealed class PostgresTestCluster : IAsyncDisposable
 
         return text.ToString();
     }
+
+    /// <summary>
+    /// Creates the libpq password file line that matches only this server's address and port and its superuser, for
+    /// every database.
+    /// </summary>
+    /// <param name="port">The server's port.</param>
+    /// <param name="userName">The superuser's name.</param>
+    /// <param name="password">The superuser's password.</param>
+    /// <returns>The file's text.</returns>
+    private static string CreatePasswordFile(int port, string userName, string password)
+        => string.Join(':', ServerAddress, port.ToString(CultureInfo.InvariantCulture), "*", EscapePasswordFileField(userName),
+            EscapePasswordFileField(password)) + "\n";
+
+    /// <summary>
+    /// Escapes a password file field, where a backslash makes the next character literal, including a colon.
+    /// </summary>
+    /// <param name="value">The field's value.</param>
+    /// <returns>The escaped field.</returns>
+    private static string EscapePasswordFileField(string value)
+        => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal);
 
     private bool HasPortCollision(string log)
         => log.Contains("could not bind IPv4 address \"127.0.0.1\":", StringComparison.Ordinal) &&
