@@ -145,6 +145,7 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(options.Configuration);
         ArgumentNullException.ThrowIfNull(options.BuildProperties);
         ArgumentNullException.ThrowIfNull(options.PostgreSqlConfiguration);
+        PostgresTestCluster.ValidateHostBasedAuthentication(options.HostBasedAuthentication);
         if (options.Port is int port)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
@@ -249,7 +250,12 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
         PostgresInstallation installation = await PostgresTestSelection.ResolveAsync(options, properties, cancellationToken).ConfigureAwait(false);
         properties["AnkusPostgresMajor"] = installation.Version.Major.ToString(CultureInfo.InvariantCulture);
         properties["AnkusPgConfigPath"] = installation.PgConfigPath;
-        TestCommandContext.ValidateInstallation(installation);
+        bool chosen = options.PostgresMajor is not null || options.PgConfigPath is not null;
+        if (!chosen)
+        {
+            TestCommandContext.ValidateInstallation(installation);
+        }
+
         string? session = TestCommandContext.SessionDirectory;
         string? commandData = TestCommandContext.DataDirectory;
         string root = Path.GetDirectoryName(projectPath)!;
@@ -357,11 +363,14 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
             cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
             {
                 Installation = clusterInstallation,
+                ChosenInstallation = chosen,
                 Port = options.Port,
                 DataDirectoryBase = dataDirectoryBase,
                 LogDirectory = logs,
                 PostgreSqlConfiguration = configuration,
                 UseValgrind = options.UseValgrind,
+                HostBasedAuthentication = options.HostBasedAuthentication,
+                CertificateAuthority = options.CertificateAuthority,
             }, cancellationToken).ConfigureAwait(false);
             await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             string name = Path.GetFileNameWithoutExtension(manifest.Control);

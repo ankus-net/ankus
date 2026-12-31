@@ -11,9 +11,91 @@ namespace Ankus.Testing;
 public sealed class PostgresTestClusterOptions
 {
     /// <summary>
-    /// Gets or sets the configured PostgreSQL installation used by the cluster.
+    /// Gets or sets the configured PostgreSQL installation used by the cluster, or null to choose one by
+    /// <see cref="PostgresMajor"/> or <see cref="PgConfigPath"/>.
     /// </summary>
-    public required PostgresInstallation Installation
+    /// <remarks>
+    /// Under <c>ankus test</c>, an installation of a major other than the run's selection is rejected as a likely mistake.
+    /// Choose a cluster's PostgreSQL with <see cref="PostgresMajor"/> or <see cref="PgConfigPath"/> to run another major
+    /// on purpose.
+    /// </remarks>
+    public PostgresInstallation? Installation
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the PostgreSQL major version, from 13 through 19, that serves the cluster when <see cref="Installation"/> is
+    /// null, so one test run can start clusters of several majors.
+    /// </summary>
+    /// <remarks>
+    /// When <see cref="PgConfigPath"/> is also set, it must report this major. Otherwise the run's own selection serves the
+    /// cluster when it is this major, as <c>ankus test --pg</c> or <c>AnkusPgConfigPath</c> chose it, and discovery
+    /// finds an installed one when it is another. Discovery looks in <c>ankus init</c>'s managed home first, then on
+    /// <c>PATH</c> and in the platform's usual locations, and reports a missing major as
+    /// <see cref="System.IO.FileNotFoundException"/>.
+    /// </remarks>
+    public int? PostgresMajor
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the <c>pg_config</c> of the installation that serves the cluster when <see cref="Installation"/> is null.
+    /// </summary>
+    /// <remarks>
+    /// The installation may be another major than the run's selection, so one test run can start clusters of several
+    /// majors.
+    /// </remarks>
+    public string? PgConfigPath
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the <c>pg_hba.conf</c> lines that follow the harness's own line, or null to keep the <c>trust</c> rules that
+    /// <c>initdb</c> writes.
+    /// </summary>
+    /// <remarks>
+    /// When set, the cluster's superuser gets a random password, <see cref="PostgresTestCluster.Password"/>, and the
+    /// first line accepts that superuser from <c>127.0.0.1</c> with <c>scram-sha-256</c>, for physical replication
+    /// too. That line keeps the harness's connections working and lets the server's own backends connect, since their
+    /// environment carries the password. PostgreSQL uses the first line that matches a connection's type, database,
+    /// role and address, so these lines never apply to the superuser connecting over loopback TCP, and a connection no
+    /// line matches is rejected. An empty list rejects every connection except the superuser's. Lines must not contain
+    /// line breaks. As <c>initdb --auth-host=scram-sha-256</c> does, this sets <c>password_encryption</c> to
+    /// <c>scram-sha-256</c>, which is already the default after PostgreSQL 13.
+    /// </remarks>
+    public IReadOnlyList<string>? HostBasedAuthentication
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the certificate authority whose server certificate the cluster serves TLS with, or null to leave TLS off.
+    /// </summary>
+    /// <remarks>
+    /// The server certificate is valid for <c>127.0.0.1</c>, where the cluster listens, so a client that trusts
+    /// <see cref="PostgresTestCertificateAuthority.CertificatePath"/> can connect with <c>sslmode=verify-full</c>. The
+    /// server also verifies client certificates against the authority, which <c>cert</c> lines in
+    /// <see cref="HostBasedAuthentication"/> use. The cluster copies the files it needs into its data directory, and its
+    /// private key there is readable only by the server's account. The PostgreSQL installation must be built with
+    /// OpenSSL, or startup fails and its log reports that SSL is not supported.
+    /// </remarks>
+    public PostgresTestCertificateAuthority? CertificateAuthority
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets whether the installation was chosen for this cluster alone, so the run's selection does not constrain it.
+    /// </summary>
+    internal bool ChosenInstallation
     {
         get;
         init;

@@ -233,6 +233,22 @@ public sealed partial class ToolCommandTests
                         InvalidOperationException clusterMismatch = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => PostgresTestCluster.StartAsync(
                             new PostgresTestClusterOptions { Installation = installation }, context.CancellationToken));
                         Assert.AreEqual(mismatch.Message, clusterMismatch.Message);
+
+                        // A cluster chosen by pg_config or major runs that installation on purpose, whatever the run selected.
+                        foreach (PostgresTestClusterOptions chosen in new[]
+                        {
+                            new PostgresTestClusterOptions { PgConfigPath = installation.PgConfigPath },
+                            new PostgresTestClusterOptions { PostgresMajor = installation.Version.Major },
+                        })
+                        {
+                            await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(chosen, context.CancellationToken);
+                            Assert.AreEqual(installation.PgConfigPath, cluster.Installation.PgConfigPath);
+                        }
+
+                        ArgumentException twice = await Assert.ThrowsExactlyAsync<ArgumentException>(() => PostgresExtensionTest.StartAsync(
+                            new PostgresExtensionTestOptions { ProjectPath = project, Installation = installation, PostgresMajor = installation.Version.Major },
+                            context.CancellationToken));
+                        Assert.StartsWith("Installation already selects the PostgreSQL", twice.Message);
                     }
                     finally
                     {

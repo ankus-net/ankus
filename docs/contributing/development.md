@@ -427,6 +427,13 @@ lets other accounts search the directories above it, including the runner's
 home directory. Grant a dedicated runner's account the same rule for
 `ankus-runas`, and make sure that account can search its workspace's parents.
 
+The TLS cases in `PostgresTestClusterAuthenticationTests` need a server built
+with OpenSSL. Distribution, Homebrew and EDB packages are; `ankus init` source
+builds are not, and the tests report inconclusive when `SHOW ssl_library` is
+empty. The cases in `PostgresTestClusterMajorTests` start a second installed
+major beside the selected one, nearest first, and report inconclusive when
+discovery finds no other major with its server headers.
+
 For a separate PostgreSQL 18 build, set `ANKUS_TEST_PG_CONFIG` to its `pg_config`
 path for the integration test process. The fixture uses that installation for
 both native publishing and cluster startup, preserving the user's registered

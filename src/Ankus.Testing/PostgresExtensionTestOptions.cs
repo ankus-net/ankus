@@ -20,7 +20,41 @@ public sealed class PostgresExtensionTestOptions
     /// <summary>
     /// Gets the selected PostgreSQL installation, or null for ordinary fixture discovery.
     /// </summary>
+    /// <remarks>
+    /// It must match the run's selection, as <c>ankus test --pg</c> or <see cref="BuildProperties"/> chose it. Choose
+    /// the fixture's PostgreSQL with <see cref="PostgresMajor"/> or <see cref="PgConfigPath"/> to run another major on
+    /// purpose.
+    /// </remarks>
     public PostgresInstallation? Installation
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the PostgreSQL major version, from 13 through 19, that this fixture publishes for and runs, or null for the
+    /// run's selection.
+    /// </summary>
+    /// <remarks>
+    /// The fixture publishes the extension for this major and replaces <c>AnkusPostgresMajor</c> and
+    /// <c>AnkusPgConfigPath</c> in <see cref="BuildProperties"/>, so one test run can mix majors. The installation is
+    /// found as <see cref="PostgresTestClusterOptions.PostgresMajor"/> describes.
+    /// </remarks>
+    public int? PostgresMajor
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the <c>pg_config</c> of the installation that this fixture publishes for and runs, or null for the run's
+    /// selection.
+    /// </summary>
+    /// <remarks>
+    /// When <see cref="PostgresMajor"/> is also set, the installation must report that major. The fixture replaces
+    /// <c>AnkusPostgresMajor</c> and <c>AnkusPgConfigPath</c> in <see cref="BuildProperties"/>.
+    /// </remarks>
+    public string? PgConfigPath
     {
         get;
         init;
@@ -115,4 +149,24 @@ public sealed class PostgresExtensionTestOptions
         get;
         init;
     } = [];
+
+    /// <summary>
+    /// Gets the cluster's <c>pg_hba.conf</c> lines after the harness's own, or null to keep the <c>trust</c> rules that
+    /// <c>initdb</c> writes. See <see cref="PostgresTestClusterOptions.HostBasedAuthentication"/>.
+    /// </summary>
+    public IReadOnlyList<string>? HostBasedAuthentication
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the certificate authority whose server certificate the cluster serves TLS with, or null to leave TLS off.
+    /// See <see cref="PostgresTestClusterOptions.CertificateAuthority"/>.
+    /// </summary>
+    public PostgresTestCertificateAuthority? CertificateAuthority
+    {
+        get;
+        init;
+    }
 }

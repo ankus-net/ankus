@@ -136,6 +136,50 @@ internal sealed class PostgresServerAccount
     }
 
     /// <summary>
+    /// Writes UTF-8 text to a new file that only this account can read, as PostgreSQL and libpq require of a private
+    /// key on Unix.
+    /// </summary>
+    /// <param name="path">The absolute path of a file that does not exist yet.</param>
+    /// <param name="contents">The text to write.</param>
+    /// <param name="cancellationToken">Cancels writing.</param>
+    /// <returns>A task completing after the file is written.</returns>
+    internal async Task WritePrivateFileAsync(string path, string contents, CancellationToken cancellationToken)
+    {
+        if (Name is null)
+        {
+            PrivateFile.Write(path, contents);
+            return;
+        }
+
+        // The file is created with no access for others, so it is never readable by them, even briefly.
+        string[] arguments = ["sh", "-c", "umask 077 && set -C && cat > \"$1\"", "sh", path];
+        using Process process = StartSudo(arguments, redirectInput: true);
+        await using (StreamWriter input = process.StandardInput)
+        {
+            await input.WriteAsync(contents.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        await CompleteAsync(process, arguments, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Deletes a file this account owns. A missing file is already deleted.
+    /// </summary>
+    /// <param name="path">The absolute file path.</param>
+    /// <param name="cancellationToken">Cancels deletion.</param>
+    /// <returns>A task completing after deletion.</returns>
+    internal async Task DeleteFileAsync(string path, CancellationToken cancellationToken)
+    {
+        if (Name is null)
+        {
+            File.Delete(path);
+            return;
+        }
+
+        await RunSudoCheckedAsync(["rm", "-f", "--", path], cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Reads a file that this account owns, or returns an empty string when it does not exist.
     /// </summary>
     /// <param name="path">The absolute file path.</param>

@@ -1,3 +1,4 @@
+using Ankus.PgConfig;
 using Ankus.Testing;
 using Npgsql;
 
@@ -23,10 +24,12 @@ internal static class PostgresFixture
     {
         await IntegrationEnvironment.PublishSampleAsync(context.CancellationToken);
         PostgresTestClusterOptions options = await IntegrationEnvironment.CreateOptionsAsync(context.CancellationToken);
-        await AllocatorFixtureCompiler.BuildAsync(options.Installation, context.CancellationToken);
-        await AllocatorFaultFixtureCompiler.CompileAsync(options.Installation, context.CancellationToken);
-        await NativeRawCallFixtureCompiler.CompileAsync(options.Installation, context.CancellationToken);
-        await NativeValueOwnershipFixtureCompiler.CompileAsync(options.Installation, context.CancellationToken);
+        PostgresInstallation installation = options.Installation
+            ?? throw new InvalidOperationException("The integration cluster options select no installation.");
+        await AllocatorFixtureCompiler.BuildAsync(installation, context.CancellationToken);
+        await AllocatorFaultFixtureCompiler.CompileAsync(installation, context.CancellationToken);
+        await NativeRawCallFixtureCompiler.CompileAsync(installation, context.CancellationToken);
+        await NativeValueOwnershipFixtureCompiler.CompileAsync(installation, context.CancellationToken);
         s_cluster = await PostgresTestCluster.StartAsync(options, context.CancellationToken);
         try
         {

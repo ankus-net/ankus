@@ -307,8 +307,9 @@ await extension.Cluster.RunInTransactionAsync("addition", async (connection, tra
 The fixture passes the same PostgreSQL installation to native compilation and
 cluster startup, then executes `CREATE EXTENSION ... CASCADE`, so extensions
 that your control file `requires` are created first when the installation
-provides them. It leaves the selected installation untouched. Supply an explicit `PostgresInstallation` to test a
-particular version.
+provides them. It leaves the selected installation untouched. Set `PostgresMajor` to test a
+particular version, as [Run several PostgreSQL majors](#run-several-postgresql-majors)
+describes.
 
 If your control file declares a custom SQL `directory`, the fixture remaps it
 inside its temporary storage. It stages the declared installation SQL, upgrades
@@ -350,6 +351,112 @@ This starts the fixture on `33018`. You can also pass a literal port from `1`
 through `65535`, or set `PostgresTestClusterOptions.Port` when creating a cluster
 directly. An occupied explicit port fails startup; it never switches to another
 port. Use different ports for concurrent fixtures, or leave port selection automatic.
+
+## Run several PostgreSQL majors
+
+Set `PostgresMajor` or `PgConfigPath` on the fixture or cluster options to choose
+that test's PostgreSQL from the installed ones, so one run can start clusters of
+different majors, such as an extension on PostgreSQL 17 that replicates to 18:
+
+```csharp
+await using PostgresExtensionTest older = await PostgresExtensionTest.StartAsync(
+    new PostgresExtensionTestOptions { ProjectPath = projectPath, PostgresMajor = 17 },
+    context.CancellationToken);
+await using PostgresTestCluster newer = await PostgresTestCluster.StartAsync(
+    new PostgresTestClusterOptions { PgConfigPath = "/usr/lib/postgresql/18/bin/pg_config" },
+    context.CancellationToken);
+```
+
+A major alone uses the run's own installation when it is that major, as
+`ankus test --pg` or `AnkusPgConfigPath` chose it. Another major is found as
+`ankus init` finds installations: in the Ankus home first, then on `PATH` and in
+the platform's usual locations. A fixture publishes the extension for its chosen
+major, replacing `AnkusPostgresMajor` and `AnkusPgConfigPath` in its build
+properties. Under `ankus test`, an explicit `Installation` whose major differs
+from the run's is rejected as a likely mistake, while these two options choose
+one on purpose.
+
+## Restrict connections
+
+Set `HostBasedAuthentication` to the lines of the cluster's `pg_hba.conf`. The
+harness writes its own line first, which lets the superuser connect from
+`127.0.0.1` with a random SCRAM password, so `OpenConnectionAsync` and
+`RunInTransactionAsync` keep working. PostgreSQL uses the first line that matches
+a connection, so your lines apply to every other connection, and one that no
+line matches is rejected. An empty list rejects everything except the harness:
+
+```csharp
+var options = new PostgresExtensionTestOptions
+{
+    ProjectPath = projectPath,
+    HostBasedAuthentication = ["host all hub_reader 127.0.0.1/32 scram-sha-256"],
+};
+```
+
+`Cluster.Password` is the superuser's password, and `CreateConnectionStringBuilder()`
+returns the harness's connection settings, which include it, for a test to change.
+The server's own processes have the password as `PGPASSWORD`, so a backend still
+reaches its own server with only `dbname=`. Another cluster's backends have their
+own password, so they log in to this one only through your lines. Such a cluster
+stores role passwords as SCRAM secrets on every major, as
+`initdb --auth-host=scram-sha-256` arranges, including PostgreSQL 13, whose
+default is MD5.
+
+## Serve TLS
+
+Create a `PostgresTestCertificateAuthority` and set it as `CertificateAuthority`.
+The cluster serves TLS with a server certificate the authority issues for
+`127.0.0.1`, the address it listens on, so a client that trusts the authority can
+connect with `sslmode=verify-full`, and a connection to another name for the same
+server, such as `localhost`, fails verification. The installation must be built
+with OpenSSL. The authority makes its keys with `System.Security.Cryptography`
+and deletes its directory when disposed.
+
+```csharp
+using PostgresTestCertificateAuthority authority = PostgresTestCertificateAuthority.Create();
+await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+{
+    PostgresMajor = 18,
+    CertificateAuthority = authority,
+    HostBasedAuthentication = ["hostssl all hub 127.0.0.1/32 cert"],
+}, context.CancellationToken);
+
+PostgresTestClientCertificate hub = authority.CreateClientCertificate("hub");
+NpgsqlConnectionStringBuilder builder = cluster.CreateConnectionStringBuilder();
+builder.Username = hub.UserName;
+builder.Password = null;
+builder.SslMode = SslMode.VerifyFull;
+builder.RootCertificate = hub.RootCertificatePath;
+builder.SslCertificate = hub.CertificatePath;
+builder.SslKey = hub.KeyPath;
+```
+
+A `cert` line logs a client in as the role its certificate's common name names.
+`CreateClientCertificate` writes a key only the current account can read, as
+libpq requires on Unix. For a connection that a server's backend opens, such as a
+subscription, call `InstallClientCertificateAsync` on that cluster: it copies the
+files into its data directory for the server's account and returns their paths.
+`RootCertificatePath` names the authority's certificate there, for a backend that
+logs in with a password over `verify-full`. The harness's own connections do not
+use TLS.
+
+## Stop and start a cluster
+
+`StopAsync` stops the server in a `PostgresShutdownMode` and keeps its data, and
+`StartAsync` starts it again on the same data directory, port and settings:
+
+```csharp
+await cluster.StopAsync(PostgresShutdownMode.Immediate, context.CancellationToken);
+await cluster.StartAsync(context.CancellationToken);
+```
+
+`Smart` waits for connected clients and refuses new ones, `Fast` disconnects them
+and shuts down cleanly, and `Immediate` ends every server process at once, as a
+crash would. A stop that outlasts `ShutdownTimeout` throws, and a smart stop left
+waiting keeps refusing connections until a fast or immediate stop ends it. After an immediate stop, the next start replays the write-ahead log,
+keeping committed transactions and losing open ones. While a server is stopped,
+connections fail and another process can take its port. Disposing a stopped
+cluster removes its data as usual.
 
 ## Failures and cleanup
 

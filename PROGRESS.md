@@ -279,6 +279,39 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
 
 ## Active validation and work
 
+- Test clusters and fixtures take `pg_hba.conf` lines, serve TLS, stop and
+  start again, and choose their PostgreSQL by major or `pg_config`
+  ([#309](https://github.com/ankus-net/ankus/issues/309)), which worf's pull mode
+  needs for a hub and its spokes. `HostBasedAuthentication` writes its lines
+  after the harness's own, which accepts the superuser from `127.0.0.1` with a
+  random password; initdb stores it as a SCRAM secret with
+  `--auth-host=scram-sha-256`, which also sets `password_encryption` on
+  PostgreSQL 13. Server processes get the password as `PGPASSWORD`, so a
+  backend still reaches its own server. `PostgresTestCertificateAuthority` makes
+  a CA, a server certificate for `127.0.0.1` and client certificates for named
+  roles with `System.Security.Cryptography`, and writes each private key
+  readable only by its owner. A cluster given one copies the server key into its
+  data directory as the server's account, and `InstallClientCertificateAsync`
+  does the same for a client certificate its backends use. `StopAsync` takes a
+  `PostgresShutdownMode`, and `StartAsync` starts the server again on the same
+  data directory and port. `PostgresMajor` and `PgConfigPath` choose one
+  cluster's or fixture's installation, so a run can mix majors, and a fixture
+  publishes its extension for that major. Integration tests start real servers
+  and check `pg_hba_file_rules` order, that a connection no line matches fails
+  with 28000 and a wrong password with 28P01, that verify-full accepts
+  `127.0.0.1` and fails for `localhost` in Npgsql and in a backend's libpq, that
+  a certificate logs in as its role while another role's, a missing one and one
+  from another authority fail, that a cluster run as another account serves TLS
+  and connects a subscription with a certificate, that an immediate stop keeps
+  committed rows through crash recovery and loses an open transaction, that
+  fast and smart stops restart without recovery, and that clusters and a
+  fixture on another major report that major's `server_version_num`. On Debian
+  13 x64 with SDK 10.0.405, Clang 23 and a run-as account, the 34 cluster and
+  selection tests passed with PostgreSQL 13.23, 18.7 and 19.0, and the full
+  suite with 18.7 ran 15,614 tests, 15,554 passed, 60 skipped and none failed
+  (exit 0); its mixed-major cases used 19.0 beside 18.7, and with 13.23 they
+  used 14.25. The TLS cases report inconclusive on `ankus init` source builds,
+  which lack OpenSSL.
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
   failed to build with them on, 857 of 1,076 errors in generated code

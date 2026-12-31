@@ -11,7 +11,13 @@ Assembly: `Ankus.Testing.dll`
 
 - [PostgresExtensionTest](/api/ankus.testing.postgresextensiontest/)
 - [PostgresExtensionTestOptions](/api/ankus.testing.postgresextensiontestoptions/)
+- [PostgresTestCertificateAuthority](/api/ankus.testing.postgrestestcertificateauthority/)
+- [PostgresTestClientCertificate](/api/ankus.testing.postgrestestclientcertificate/)
 - [PostgresTestCluster](/api/ankus.testing.postgrestestcluster/)
 - [PostgresTestClusterOptions](/api/ankus.testing.postgrestestclusteroptions/)
 - [PostgresTestException](/api/ankus.testing.postgrestestexception/)
 - [PostgresTestInstallation](/api/ankus.testing.postgrestestinstallation/)
+
+## Enums
+
+- [PostgresShutdownMode](/api/ankus.testing.postgresshutdownmode/)
