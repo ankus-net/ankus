@@ -621,7 +621,9 @@ calls outside any transaction. See
 `PgReplicationConnection` connects from a backend to another server through
 PostgreSQL's own `libpqwalreceiver`, as the built-in subscriber does, to run SQL,
 copy tables and stream logical changes with no client library. An ordinary
-connection runs SQL and copies tables without taking a WAL sender.
+connection runs SQL and copies tables without taking a WAL sender, with bind
+parameters, binary results and `COPY ... FROM STDIN`. Each call takes a
+timeout, and a worker asked to stop leaves any wait at once.
 `PgRelationWriter` applies rows as the built-in apply worker does, finds the
 row an insert would collide with and batches inserts through PostgreSQL's
 multi-insert, and `PgReplicationOrigin` tracks how far each source has been

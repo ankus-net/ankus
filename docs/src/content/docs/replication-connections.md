@@ -5,11 +5,11 @@ description: Connect from a backend to a PostgreSQL server to run SQL, copy tabl
 
 A logical replication extension needs to reach another server from inside
 PostgreSQL: to read its catalog, copy a table's rows and stream changes from a
-replication slot. `PgReplicationConnection` makes that connection through
-PostgreSQL's own `libpqwalreceiver` module, the same way the built-in logical
-replication subscriber connects. The extension needs no client library of its
-own, and the connection behaves the same on every platform and supported
-PostgreSQL version.
+replication slot. `PgReplicationConnection` makes that connection with the
+libpq that PostgreSQL's own `libpqwalreceiver` module loads, with the checks and
+settings the built-in logical replication subscriber uses. The extension needs
+no client library of its own, and the connection behaves the same on every
+platform and supported PostgreSQL version.
 
 pgrx has no equivalent. A pgrx extension links libpq or another client itself.
 
@@ -28,9 +28,6 @@ The connection is a logical replication connection to the database the
 connection string names, which also runs ordinary SQL. `Query` returns each row's
 values as the server formats them, with `null` for SQL NULL, and requires the
 query's exact column count. `Execute` runs a command that returns no rows.
-Commands take no bind parameters, so quote values with
-[`Spi.QuoteLiteral`](/spi/) and `Spi.QuoteIdentifier`, which also work in a
-background worker between transactions.
 
 Pass `replication: false` for an ordinary connection when the work needs no
 WAL sender, such as reading another server's catalog:
@@ -41,29 +38,77 @@ using PgReplicationConnection catalog =
 ```
 
 An ordinary connection opens for a role without the `REPLICATION` attribute and
-does not use one of the server's `max_wal_senders`. It runs SQL and `COPY ...
-TO STDOUT`, with the same search path, encoding and date settings as a
-replication connection, but not replication commands such as
-`START_REPLICATION`. On PostgreSQL 13–16, where `libpqwalreceiver` connects only
-for replication, Ankus opens it with the libpq that `libpqwalreceiver` loaded.
-
-`Query` needs a transaction, because PostgreSQL looks up the result's column
-types in the catalog, as the built-in subscriber does inside its transactions.
-A background worker runs such queries inside `PgBackgroundWorker.RunTransaction`.
-Commands without rows, `StartCopy`, `Receive`, `Send` and `EndStreaming` work
-outside transactions, so a worker can stream while idle.
+does not use one of the server's `max_wal_senders`. It runs SQL and `COPY`, with
+the same search path, encoding and date settings as a replication connection,
+but not replication commands such as `START_REPLICATION`. Both kinds use the
+libpq that `libpqwalreceiver` loads and check the connection string as
+`libpqwalreceiver` does. Every call works outside a transaction, so a
+background worker can query and stream while idle.
 
 A command that fails on the server throws `PgRemoteException` with the server's
-SQLSTATE and message. That failure belongs to the server, so the backend's own
-transaction is unaffected and the connection stays usable. PostgreSQL 13 does not
-pass the SQLSTATE on, so `SqlState` is null there. A connection that cannot be
-made, or that breaks, raises a PostgreSQL error in the backend, as it does for
-the built-in subscriber.
+SQLSTATE, message, `Detail`, `Hint` and `Context`. That failure belongs to the
+server, so the backend's own transaction is unaffected and the connection stays
+usable. A connection that cannot be made, or that breaks, throws `PgException`
+with SQLSTATE `08006` and libpq's message, as the built-in subscriber reports it.
+
+## Bind parameters and binary values
+
+`Execute` and `Query` take bind parameters, and `QueryBinary` returns each value
+in its type's binary format:
+
+```csharp
+TimeSpan timeout = TimeSpan.FromSeconds(30);
+connection.Execute("INSERT INTO uploads (id, payload) VALUES ($1, $2)", timeout,
+    PgReplicationParameter.Text("42", (uint)PgBuiltInOid.Int4Oid),
+    PgReplicationParameter.Binary(payload, (uint)PgBuiltInOid.ByteaOid));
+
+IReadOnlyList<byte[]?[]> batches = connection.QueryBinary(
+    "SELECT payload FROM next_batches($1)", columns: 1, timeout, PgReplicationParameter.Text(cursor));
+```
+
+A text parameter is read by its type's input function and a binary one by its
+receive function, so a `bytea` value travels as its bytes, with no escaping. A
+type OID of zero lets the server infer the type, and a `null` value or
+`default(PgReplicationParameter)` is SQL NULL. Parameters use the extended query
+protocol, which a replication connection refuses with SQLSTATE `08P01`, as
+PostgreSQL's WAL sender does; open the connection with `replication: false`.
+
+## Timeouts and stopping
+
+`connect_timeout` in the connection string limits each address a connection
+tries, as libpq's own connect does, so a host that drops packets fails after the
+timeout and the next host in the list is tried. `Execute`, `Query`,
+`QueryBinary`, `StartCopy`, `Send`, `EndCopy` and `EndStreaming` each take a
+timeout, or `Timeout.InfiniteTimeSpan`; the overloads without one wait without a
+limit.
+
+Each wait watches the socket and the backend's latch together. A canceled
+statement or `statement_timeout` raises the usual PostgreSQL error, and a
+background worker asked to stop gets `OperationCanceledException` at once. A
+timeout throws `TimeoutException`. A timeout, a stop, a lost connection or a
+PostgreSQL error during a call closes the connection, which then throws
+`InvalidOperationException` until it is disposed. The server ends a command it
+was running when it next writes to the closed connection, or at its own
+`statement_timeout`.
+
+```csharp
+try
+{
+    rows = connection.QueryBinary("SELECT payload FROM wait_for_batches($1)", 1, TimeSpan.FromSeconds(70), cursorParameter);
+}
+catch (OperationCanceledException) when (!PgBackgroundWorker.CanContinue)
+{
+    return;
+}
+```
+
+A worker between transactions can catch the `PgQueryCanceledException` that
+`pg_cancel_backend` raises during a call and open a new connection.
 
 ## Copying and streaming
 
-`StartCopy` starts `COPY ... TO STDOUT` or `START_REPLICATION`, and `Receive`
-returns its messages:
+`StartCopy` starts `COPY ... TO STDOUT`, `COPY ... FROM STDIN` or
+`START_REPLICATION`, and `Receive` returns the messages a copy sends:
 
 ```csharp
 connection.StartCopy("START_REPLICATION SLOT \"shop\" LOGICAL 0/0 (proto_version '1', publication_names 'shop')");
@@ -95,6 +140,25 @@ positions and the output plugin's bytes, and `k` for a keepalive that may ask
 for a status update. The output plugin, such as `pgoutput`, decides what the
 change bytes contain.
 
+For `COPY ... FROM STDIN`, `Send` sends rows in COPY's format and `EndCopy`
+finishes the copy and returns the server's command tag:
+
+```csharp
+connection.StartCopy("COPY staging (id, payload) FROM STDIN (FORMAT binary)");
+foreach (ReadOnlyMemory<byte> chunk in chunks)
+{
+    connection.Send(chunk.Span, timeout);
+}
+
+string tag = connection.EndCopy(timeout); // "COPY 1000"
+```
+
+One message may hold many rows, and a row may span messages. The server reports
+a row it rejects when the copy ends, so `EndCopy` throws `PgRemoteException`
+with the error and its context, such as the line number, and the copy is rolled
+back. A send returns once the socket has taken its data, so a server that stops
+reading holds it until its timeout.
+
 ## Copying a table
 
 A subscriber usually starts by copying each table's existing rows. `CopyInto`
@@ -112,8 +176,8 @@ constraints, indexes, partition routing and triggers behave as they do for
 columns, in order; other columns get their defaults. The copy must use COPY's
 text format. It needs `INSERT` on the table and, like the built-in subscriber,
 refuses a table whose row-level security applies to the user, because `COPY
-FROM` does not apply policies. If the copy fails, the server's side is left
-unfinished, so dispose the connection.
+FROM` does not apply policies. A failed copy raises its error in the backend and
+closes the connection.
 
 ## Lifetime
 

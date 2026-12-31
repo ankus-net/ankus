@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
@@ -272,6 +273,234 @@ public static class ReplicationConnectionFunctions
         replication.StartCopy(command);
         long rows = replication.CopyInto(table, columns?.Split(','));
         return rows.ToString(CultureInfo.InvariantCulture) + "|" + replication.Query("SELECT 'ready'", 1)[0][0];
+    }
+
+    /// <summary>
+    /// Uploads rows with text, binary and NULL bind parameters over an ordinary connection, then reads them back as
+    /// text and in binary format.
+    /// </summary>
+    /// <param name="connection">The connection string.</param>
+    /// <returns>The text rows, then the binary rows in hexadecimal, then the errors misuse raises.</returns>
+    [PgFunction]
+    public static string OrdinaryParameters(string connection)
+    {
+        using PgReplicationConnection ordinary = PgReplicationConnection.Connect(connection, "ankus_parameters", replication: false);
+        TimeSpan timeout = TimeSpan.FromSeconds(60);
+        byte[] payload = [0, 1, 2, 0xff, (byte)'\'', (byte)'\\'];
+        byte[] number = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(number, -7);
+        ordinary.Execute("CREATE TEMPORARY TABLE uploaded (id integer, payload bytea, note text)", timeout);
+        ordinary.Execute("INSERT INTO uploaded VALUES ($1, $2, $3)", timeout,
+            PgReplicationParameter.Binary(number, (uint)PgBuiltInOid.Int4Oid),
+            PgReplicationParameter.Binary(payload.AsMemory(1, 4), (uint)PgBuiltInOid.ByteaOid),
+            PgReplicationParameter.Text("café 😀"));
+        ordinary.Execute("INSERT INTO uploaded VALUES ($1, $2, $3)", timeout,
+            PgReplicationParameter.Text("8", (uint)PgBuiltInOid.Int4Oid),
+            PgReplicationParameter.Binary(null, (uint)PgBuiltInOid.ByteaOid),
+            default);
+        string text = Format(ordinary.Query("SELECT id, payload, note FROM uploaded WHERE id > $1 ORDER BY id", 3, timeout,
+            PgReplicationParameter.Text("-100")));
+        string binary = string.Join(';', ordinary.QueryBinary("SELECT payload, $1::bytea, note FROM uploaded ORDER BY id", 3, timeout,
+            PgReplicationParameter.Binary(payload, (uint)PgBuiltInOid.ByteaOid))
+            .Select(static row => string.Join('|', row.Select(static value => value is null ? "<null>" : Convert.ToHexString(value)))));
+        string invalid = Describe(() => ordinary.Query("SELECT $1::integer", 1, timeout, PgReplicationParameter.Text("forty")));
+        string rows = Describe(() => ordinary.Execute("SELECT $1", timeout, PgReplicationParameter.Text("x")));
+        string width = Describe(() => ordinary.QueryBinary("SELECT 1, 2", 1, timeout));
+        string count = ordinary.Query("SELECT count(*) FROM uploaded", 1, timeout)[0][0]!;
+        return text + "#" + binary + "#" + invalid + "#" + rows + "#" + width + "#" + count;
+    }
+
+    /// <summary>
+    /// Sends bind parameters over a replication connection, which refuses the extended query protocol, then runs a
+    /// query on the same connection.
+    /// </summary>
+    /// <param name="connection">The connection string.</param>
+    /// <returns>The refusal, then the later query's result.</returns>
+    [PgFunction]
+    public static string ReplicationParameters(string connection)
+    {
+        using PgReplicationConnection replication = PgReplicationConnection.Connect(connection, "ankus_test");
+        string refused = Describe(() => replication.Query("SELECT $1", 1, TimeSpan.FromSeconds(60), PgReplicationParameter.Text("x")));
+        return refused + "#" + Format(replication.Query("SELECT 'after'", 1));
+    }
+
+    /// <summary>
+    /// Raises an error with a detail, a hint and a context on the server.
+    /// </summary>
+    /// <param name="connection">The connection string.</param>
+    /// <param name="replication">Whether to use a replication connection or an ordinary one.</param>
+    /// <returns>The remote SQLSTATE, message, detail, hint and context, then a later query's result.</returns>
+    [PgFunction]
+    public static string ReplicationRemoteFields(string connection, bool replication)
+    {
+        using PgReplicationConnection remote = PgReplicationConnection.Connect(connection, "ankus_test", replication);
+        string failure = Describe(() => remote.Execute(
+            "DO $$BEGIN RAISE EXCEPTION 'remote failure' USING ERRCODE = '22023', DETAIL = 'the detail', HINT = 'the hint'; END$$"));
+        return failure + "#" + Format(remote.Query("SELECT 'after'", 1));
+    }
+
+    /// <summary>
+    /// Copies rows into a table with <c>COPY ... FROM STDIN</c>, one message per row and then several rows in one
+    /// message, and reports what a later query sees.
+    /// </summary>
+    /// <param name="connection">The connection string.</param>
+    /// <param name="table">The table to copy into.</param>
+    /// <param name="rows">The rows in COPY's text format, without their newlines.</param>
+    /// <returns>The command tag or the remote failure, the errors misuse raises, then the table's row count.</returns>
+    [PgFunction]
+    public static string OrdinaryCopyIn(string connection, string table, string[] rows)
+    {
+        using PgReplicationConnection ordinary = PgReplicationConnection.Connect(connection, "ankus_copy_in", replication: false);
+        TimeSpan timeout = TimeSpan.FromSeconds(60);
+        string outside = Describe(() => ordinary.Send("1\n"u8)) + "|" + Describe(() => ordinary.EndCopy());
+        ordinary.StartCopy("COPY " + table + " FROM STDIN", timeout);
+        string result;
+        try
+        {
+            int half = rows.Length / 2;
+            for (int index = 0; index < half; index++)
+            {
+                ordinary.Send(Encoding.UTF8.GetBytes(rows[index] + "\n"), timeout);
+            }
+
+            ordinary.Send(Encoding.UTF8.GetBytes(string.Concat(rows.Skip(half).Select(static row => row + "\n"))), timeout);
+            result = ordinary.EndCopy(timeout);
+        }
+        catch (PgRemoteException exception)
+        {
+            result = Describe(exception);
+        }
+
+        return result + "#" + outside + "#" + ordinary.Query("SELECT count(*) FROM " + table, 1)[0][0];
+    }
+
+    /// <summary>
+    /// Runs a command that outlasts its timeout, then shows the connection is closed.
+    /// </summary>
+    /// <param name="connection">The connection string.</param>
+    /// <param name="mode"><c>execute</c> or <c>query</c>.</param>
+    /// <param name="command">The command.</param>
+    /// <param name="milliseconds">The timeout, or -1 for none.</param>
+    /// <returns>The error, the milliseconds the call took, then the error a later call raises.</returns>
+    [PgFunction]
+    public static string OrdinaryTimeout(string connection, string mode, string command, int milliseconds)
+    {
+        using PgReplicationConnection ordinary = PgReplicationConnection.Connect(connection, "ankus_timeout", replication: false);
+        TimeSpan timeout = milliseconds < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
+        long started = Stopwatch.GetTimestamp();
+        string failure = Describe(() =>
+        {
+            if (mode == "execute")
+            {
+                ordinary.Execute(command, timeout);
+            }
+            else
+            {
+                _ = ordinary.Query(command, 1, timeout);
+            }
+        });
+        long elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return failure + "#" + elapsed.ToString(CultureInfo.InvariantCulture) + "#" + Describe(() => ordinary.Query("SELECT 1", 1));
+    }
+
+    /// <summary>
+    /// Sends rows to a <c>COPY ... FROM STDIN</c> whose server stopped reading until a send cannot finish in time.
+    /// </summary>
+    /// <param name="connection">The connection string.</param>
+    /// <param name="table">A table whose insert trigger blocks.</param>
+    /// <param name="milliseconds">Each send's timeout, or -1 for none.</param>
+    /// <returns>The error, the milliseconds the last send took, then the error a later call raises.</returns>
+    [PgFunction]
+    public static string OrdinarySendTimeout(string connection, string table, int milliseconds)
+    {
+        using PgReplicationConnection ordinary = PgReplicationConnection.Connect(connection, "ankus_send_timeout", replication: false);
+        TimeSpan timeout = milliseconds < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
+        ordinary.StartCopy("COPY " + table + " FROM STDIN", TimeSpan.FromSeconds(60));
+        byte[] rows = Rows();
+        long started = Stopwatch.GetTimestamp();
+        string failure = "the server read every row";
+        try
+        {
+            for (long sent = 0; sent < 1L << 30; sent += rows.Length)
+            {
+                started = Stopwatch.GetTimestamp();
+                ordinary.Send(rows, timeout);
+            }
+        }
+        catch (TimeoutException exception)
+        {
+            failure = Describe(exception);
+        }
+
+        long elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return failure + "#" + elapsed.ToString(CultureInfo.InvariantCulture) + "#" + Describe(() => ordinary.Send(rows));
+    }
+
+    /// <summary>
+    /// Opens a connection and reports how long it took.
+    /// </summary>
+    /// <param name="connection">The connection string.</param>
+    /// <param name="replication">Whether to open a replication connection or an ordinary one.</param>
+    /// <returns>The outcome, then the milliseconds the connect took.</returns>
+    [PgFunction]
+    public static string ReplicationConnectElapsed(string connection, bool replication)
+    {
+        long started = Stopwatch.GetTimestamp();
+        string outcome;
+        try
+        {
+            using PgReplicationConnection opened = PgReplicationConnection.Connect(connection, "ankus_connect", replication);
+            outcome = "connected|" + opened.Query("SELECT 'ready'", 1)[0][0];
+        }
+        catch (PgException exception)
+        {
+            outcome = Describe(exception);
+        }
+
+        long elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return outcome + "#" + elapsed.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Runs an action and describes the exception it throws.
+    /// </summary>
+    internal static string Describe(Action action)
+    {
+        try
+        {
+            action();
+            return "no error";
+        }
+        catch (Exception exception) when (exception is PgException or PgRemoteException or InvalidOperationException or TimeoutException)
+        {
+            return Describe(exception);
+        }
+    }
+
+    /// <summary>
+    /// Describes an exception as its type and, for PostgreSQL errors, its SQLSTATE and fields, separated by bars.
+    /// </summary>
+    internal static string Describe(Exception exception) => exception switch
+    {
+        PgRemoteException remote => string.Join('|', "remote", remote.SqlState ?? "<null>", remote.Message, remote.Detail ?? "<null>",
+            remote.Hint ?? "<null>", remote.Context ?? "<null>"),
+        PgException local => string.Join('|', local.GetType().Name, local.SqlState, local.Message, local.Detail ?? "<null>"),
+        _ => exception.GetType().Name,
+    };
+
+    /// <summary>
+    /// Creates 64 KiB of rows for a one-column text table.
+    /// </summary>
+    internal static byte[] Rows()
+    {
+        byte[] rows = new byte[64 * 1024];
+        rows.AsSpan().Fill((byte)'x');
+        for (int end = 1023; end < rows.Length; end += 1024)
+        {
+            rows[end] = (byte)'\n';
+        }
+
+        return rows;
     }
 
     /// <summary>
