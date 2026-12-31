@@ -319,7 +319,13 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   after. On Linux x64 with PostgreSQL 13.23, 14.25, 15.20, 16.16, 17.12, 18.7
   and 19.0, `RoleTests` passed 9 of 9 on each, at 0.22 to 0.58 µs per check,
   and on 14 through 19 the backend used no more memory after 140,000 checks
-  than after the first 14,000.
+  than after the first 14,000. #311's CI (52950131805) ran all 15,622 tests on
+  Linux x64 and macOS ARM64 with PostgreSQL 18 and Windows x64 with 17, with
+  none failed; macOS needed a second attempt after two build tests could not
+  resolve `api.nuget.org`. The checks took 0.14 to 0.28 µs each there.
+  CodeQL on the branch (52953436172), including the generated C, reported no
+  findings. Full suites on Linux x64 with PostgreSQL 13.23 and 19.0 ran all
+  15,622 tests with none failed and exit code 0.
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
   failed to build with them on, 857 of 1,076 errors in generated code
