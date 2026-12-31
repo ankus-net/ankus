@@ -604,6 +604,39 @@ internal static class NativeReplicationBridge
             result->length = (uintptr_t) buffer->len;
         }
 
+        /* Writes a result's rows: its width and row count, then each value's length and bytes, -1 for NULL. */
+        static void
+        ankus_replication_send_tuples(StringInfo buffer, const AnkusLibpqResult *result, bool binary)
+        {
+            int width = ankus_libpq.field_count(result);
+            int rows = ankus_libpq.tuple_count(result);
+            pq_sendint32(buffer, ANKUS_OUTCOME_TUPLES);
+            pq_sendint32(buffer, width);
+            pq_sendint32(buffer, rows);
+            for (int row = 0; row < rows; row++)
+            {
+                for (int column = 0; column < width; column++)
+                {
+                    const char *value = ankus_libpq.value(result, row, column);
+                    int length = ankus_libpq.value_length(result, row, column);
+                    if (ankus_libpq.value_is_null(result, row, column))
+                        pq_sendint32(buffer, -1);
+                    else if (binary)
+                    {
+                        pq_sendint32(buffer, length);
+                        pq_sendbytes(buffer, value, length);
+                    }
+                    else
+                    {
+                        /* A text column's input function checked its encoding before; the server sent it in this
+                         * database's encoding, so a value that isn't valid there is an error. */
+                        (void) pg_verifymbstr(value, length, false);
+                        ankus_replication_send_text(buffer, value, length);
+                    }
+                }
+            }
+        }
+
         /* Writes a command's outcome as libpqrcv_exec maps its last result: rows, a copy, a completed command with its
          * tag, or a failure. */
         static void
@@ -617,37 +650,8 @@ internal static class NativeReplicationBridge
                 case ANKUS_PGRES_TUPLES_OK:
                 case ANKUS_PGRES_SINGLE_TUPLE:
                 case ANKUS_PGRES_TUPLES_CHUNK:
-                {
-                    int width = ankus_libpq.field_count(result);
-                    int rows = ankus_libpq.tuple_count(result);
-                    pq_sendint32(buffer, ANKUS_OUTCOME_TUPLES);
-                    pq_sendint32(buffer, width);
-                    pq_sendint32(buffer, rows);
-                    for (int row = 0; row < rows; row++)
-                    {
-                        for (int column = 0; column < width; column++)
-                        {
-                            const char *value = ankus_libpq.value(result, row, column);
-                            int length = ankus_libpq.value_length(result, row, column);
-                            if (ankus_libpq.value_is_null(result, row, column))
-                                pq_sendint32(buffer, -1);
-                            else if (binary)
-                            {
-                                pq_sendint32(buffer, length);
-                                pq_sendbytes(buffer, value, length);
-                            }
-                            else
-                            {
-                                /* A text column's input function checked its encoding before; the server sent it in
-                                 * this database's encoding, so a value that isn't valid there is an error. */
-                                (void) pg_verifymbstr(value, length, false);
-                                ankus_replication_send_text(buffer, value, length);
-                            }
-                        }
-                    }
-
+                    ankus_replication_send_tuples(buffer, result, binary);
                     break;
-                }
                 case ANKUS_PGRES_COPY_IN:
                     entry->copy = ANKUS_OUTCOME_COPY_IN;
                     pq_sendint32(buffer, entry->copy);
