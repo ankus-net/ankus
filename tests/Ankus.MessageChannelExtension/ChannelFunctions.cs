@@ -68,12 +68,37 @@ public static unsafe class ChannelFunctions
         => Channel.Send(message, Timeout(timeout)).ToString();
 
     /// <summary>
-    /// Receives one message from the worker.
+    /// Receives one message from the worker, receiving again after each latch wakeup until the timeout passes.
     /// </summary>
     /// <param name="timeout">The timeout in milliseconds, or null to wait for a message.</param>
     /// <returns>The result's name, then the message's length and SHA-256 hash when one arrived.</returns>
     [PgFunction(Name = "channel_receive")]
     public static string Receive(int? timeout)
+    {
+        long deadline = Stopwatch.GetTimestamp() + (timeout ?? 0) * Stopwatch.Frequency / 1000;
+        int? remaining = timeout;
+        while (true)
+        {
+            string result = ReceiveOnce(remaining);
+            if (result != nameof(PgMessageChannelResult.Woken))
+            {
+                return result;
+            }
+
+            if (timeout is not null)
+            {
+                remaining = (int)Math.Max(0, (deadline - Stopwatch.GetTimestamp()) * 1000 / Stopwatch.Frequency);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Receives once from the worker, which a latch wakeup ends with <c>Woken</c>.
+    /// </summary>
+    /// <param name="timeout">The timeout in milliseconds, or null to wait for a message or a wakeup.</param>
+    /// <returns>The result's name, then the message's length and SHA-256 hash when one arrived.</returns>
+    [PgFunction(Name = "channel_receive_once")]
+    public static string ReceiveOnce(int? timeout)
     {
         PgMessageChannelResult result = Channel.Receive(out byte[] message, Timeout(timeout));
         return result == PgMessageChannelResult.Success ? Describe(message) : result.ToString();

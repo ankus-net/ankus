@@ -402,6 +402,46 @@ public sealed class MessageChannelTests(TestContext context)
     }
 
     /// <summary>
+    /// Setting a backend's latch from another session ends its receive with <c>Woken</c>, which consumes the wakeup, and
+    /// the channel then carries messages as before. A send keeps waiting through a wakeup.
+    /// </summary>
+    [TestMethod]
+    public async Task LatchWakesABackendWaitingToReceive()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection backend = await Cluster.OpenConnectionAsync(token);
+        await using NpgsqlConnection waker = await Cluster.OpenConnectionAsync(token);
+        int worker = await StartAsync(backend, "serve", token);
+        // A reply proves the worker attached, so its attachment no longer sets this backend's latch.
+        Assert.AreEqual("Success", await SendAsync(backend, Command('E', [7]), null, token));
+        Assert.AreEqual(Describe([7]), await ReceiveAsync(backend, null, token));
+        // The echo may have left this backend's latch set, and a zero wait clears it.
+        _ = await ScalarAsync<bool>(backend, "SELECT latch_wait(0)", token);
+
+        long started = Stopwatch.GetTimestamp();
+        Task<string> receive = ScalarAsync<string>(backend, "SELECT channel_receive_once(30000)", token);
+        await WaitForWaitEventAsync(waker, backend.ProcessID, "MessageQueueReceive", token);
+        Assert.IsTrue(await ScalarAsync<bool>(waker, $"SELECT latch_set({backend.ProcessID})", token));
+        Assert.AreEqual("Woken", await receive);
+        Assert.IsLessThan(TimeSpan.FromSeconds(30), Stopwatch.GetElapsedTime(started));
+        Assert.AreEqual("TimedOut", await ScalarAsync<string>(backend, "SELECT channel_receive_once(300)", token));
+        Assert.AreEqual("Success", await SendAsync(backend, Command('E', [8]), null, token));
+        Assert.AreEqual(Describe([8]), await ReceiveAsync(backend, null, token));
+
+        await HoldAsync(backend, waker, worker, token);
+        byte[] message = Sized('E', 100_000);
+        started = Stopwatch.GetTimestamp();
+        Task<string> send = SendAsync(backend, message, 2000, token);
+        await WaitForWaitEventAsync(waker, backend.ProcessID, "MessageQueueSend", token);
+        Assert.IsTrue(await ScalarAsync<bool>(waker, $"SELECT latch_set({backend.ProcessID})", token));
+        Assert.AreEqual("TimedOut", await send);
+        Assert.IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(2000), Stopwatch.GetElapsedTime(started));
+        await ReleaseAsync(waker, worker, token);
+        Assert.AreEqual("Success", await SendAsync(backend, message, null, token));
+        Assert.AreEqual(Describe(Pattern(100_000)), await ReceiveAsync(backend, null, token));
+    }
+
+    /// <summary>
     /// A backend sets another backend's latch by process ID, which wakes that backend's long poll; a poll with nothing to
     /// wake it times out; and cancellation ends a latch wait. A long poll rechecks after every wakeup, because
     /// PostgreSQL also sets latches for its own reasons.

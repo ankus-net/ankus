@@ -168,7 +168,7 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 | Error context and exit cleanup | `PgErrorContext` adds lines to errors and messages raised while it is active, including managed exceptions. `PgProcess.OnExit` runs managed callbacks at process exit through one `before_shmem_exit` callback per process. `PG_ENSURE_ERROR_CLEANUP`'s FATAL case is covered by ordinary `try`/`finally`, because Ankus unwinds managed code before reporting a FATAL raised in a backend call. | Done; context and exit-callback tests pass on PostgreSQL 13, 18 and 19 |
 | Child processes | `PgChildProcess.Run` starts a program such as `pg_dump` with `posix_spawn` (Unix) or `CreateProcessW` (Windows), without .NET `Process` and its `SIGCHLD` handling, and waits on the latch so cancellation and termination stop it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
 | Output plugin aliases | `AnkusOutputPluginAlias` items publish a generated C library per name, such as `pglogical_output`, that loads the extension library and forwards `_PG_output_plugin_init` to its managed plugin; install and package copy it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
-| Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend or worker. `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | Done; channel tests pass on PostgreSQL 13 through 19 (Linux x64), and full suites on 18 (Linux x64, macOS ARM64) and 17 (Windows x64) |
+| Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. A receive returns `Woken` when the latch is set and no whole message is ready. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend or worker. `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | Done; channel tests pass on PostgreSQL 13 through 19 (Linux x64), and full suites on 18 (Linux x64, macOS ARM64) and 17 (Windows x64) |
 
 Order: the replication connection first, tested against the test cluster
 itself, then relation writes, origins and long-lived worker transactions. The
@@ -294,30 +294,40 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   `shm_mq_receive` without waiting, then wait on the latch as
   `MessageQueueSend` or `MessageQueueReceive`, so messages larger than the
   queue pass in pieces and cancellation, `statement_timeout`, termination and
-  timeouts end every wait. A send that ends early must be repeated with the same
-  bytes. In a worker a termination request returns `Terminated`, and a
-  cancellation outside a transaction is recovered as for
-  `PgBackgroundWorker.Wait`. `PgLatch.Set` looks a PID up with
-  `BackendPidGetProc` and then every `PGPROC`, which finds workers without
-  database access, and `PgLatch.Wait` waits on the caller's latch in a backend
-  or a worker. `PgBackgroundWorkerOptions.ExtraData` and
-  `PgBackgroundWorker.ExtraData` carry the 128-byte `bgw_extra` field. pgrx has
-  no counterpart. The `ankus_message_channel` test extension's 18 integration
+  timeouts end every wait. A receive that finds the latch set and no whole
+  message ready returns `Woken`, as `PgReplicationConnection.Receive` does, so
+  a process can wait for a message and a `PgLatch.Set` wakeup together. The
+  queue also sets the latch as the other side writes and reads, so callers
+  check their condition and receive again. A send keeps waiting and clears a
+  wakeup. A send that ends early must be repeated with the same bytes. In a
+  worker a termination request returns `Terminated`, and a cancellation outside
+  a transaction is recovered as for `PgBackgroundWorker.Wait`. `PgLatch.Set`
+  looks a PID up with `BackendPidGetProc` and then every `PGPROC`, which finds
+  workers without database access, and `PgLatch.Wait` waits on the caller's
+  latch in a backend or a worker. `PgBackgroundWorkerOptions.ExtraData` and
+  `PgBackgroundWorker.ExtraData` carry the 128-byte `bgw_extra` field. The
+  native operations are numbers 51 and 52, after the role operation's 50
+  ([#311](https://github.com/ankus-net/ankus/pull/311)), and a generator test
+  checks that each native operation number matches the runtime's. pgrx has no
+  counterpart. The `ankus_message_channel` test extension's 19 integration
   tests cover messages of 0 bytes to 3 MB through 1,024-byte queues both ways, a
   worker that exits partway through a message, a backend session that ends
   partway through one, cancellation and termination of each side while it
   waits to send and to receive, `statement_timeout`, timeouts with the resend
   rule, a worker that stops before attaching, a refused second peer, segment
-  removal at session end and after `Dispose`, and latch wakeups of a backend and
-  of a worker outside the process array. On Linux x64 with SDK 10.0.405 they
-  passed 18 of 18 with exit code 0 on each of PostgreSQL 13 through 19, and
-  with the background-worker, backend signal and subscriber tests, 29 tests
-  passed on 13 through 17 and 19 with 1 macOS-only test skipped and exit code
-  0. The runtime unit tests for the new APIs and worker options passed 65 of
-  65, and the complete PostgreSQL 18 suite ran 15,628 tests with none failed
-  and exit code 0. #312's CI (52977331711) ran all 15,628 tests on Linux x64 and
-  macOS ARM64 with PostgreSQL 18 and Windows x64 with PostgreSQL 17 with none
-  failed, and CodeQL (52977367324), with its C analysis, reported no findings.
+  removal at session end and after `Dispose`, a backend woken in `Receive` by
+  `PgLatch.Set` from another session and a send that keeps waiting through one,
+  and latch wakeups of a backend and of a worker outside the process array.
+  Before the wakeup change, the receive kept waiting after `PgLatch.Set` until
+  the 30-second command timeout. On Linux x64 with SDK 10.0.405, these tests and
+  the background-worker, backend signal and subscriber tests, 30 in all, passed
+  on each of PostgreSQL 13 through 19 with 1 macOS-only test skipped and exit
+  code 0. The runtime unit tests for the new APIs and worker options passed 65
+  of 65, and the complete PostgreSQL 18 suite ran 15,630 tests with none failed
+  and exit code 0. Before the wakeup change, #312's CI (52977331711) ran all
+  15,628 tests on Linux x64 and macOS ARM64 with PostgreSQL 18 and Windows x64
+  with PostgreSQL 17 with none failed, and CodeQL (52977367324), with its C
+  analysis, reported no findings.
 
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions

@@ -25,7 +25,7 @@ The other side has detached or exited, or the worker it was waiting for stopped 
 returns every whole message the other side sent before it reports this.
 
 ```csharp
-Detached = 2
+Detached = 3
 ```
 
 <a id="member-4f9f40364a3aa8ca"></a>
@@ -46,7 +46,7 @@ This background worker has been asked to stop, or the postmaster has exited. Onl
 result; a backend ends such waits as PostgreSQL ends its other waits.
 
 ```csharp
-Terminated = 3
+Terminated = 4
 ```
 
 <a id="member-c966dee8dcaa60ea"></a>
@@ -58,4 +58,16 @@ message.
 
 ```csharp
 TimedOut = 1
+```
+
+<a id="member-e08a44932d1095a3"></a>
+
+### Woken
+
+This process's latch was set before a whole message was ready to receive, as [Set(int)](/api/ankus.pglatch/#member-ca6af10ff6d7cd35) does to
+wake it. Only [Receive(out byte[], TimeSpan?)](/api/ankus.pgmessagechannel/#member-8c9c759ae4ad9901) returns this, and the queue also sets the latch as the
+other side writes, so check what the wakeup may be for and receive again.
+
+```csharp
+Woken = 2
 ```

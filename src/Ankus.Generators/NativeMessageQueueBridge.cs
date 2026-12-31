@@ -266,8 +266,9 @@ internal static class NativeMessageQueueBridge
             return ankus_worker_active && (ShutdownRequestPending || ankus_worker_term || !PostmasterIsAlive());
         }
 
-        /* Waits once on the latch for a send or receive. Returns 1 to try again, 0 when the timeout has passed and 3
-         * when a worker has been asked to stop. A backend whose postmaster has died exits as other backends do. */
+        /* Waits once on the latch for a send or receive. Returns 0 when the timeout has passed, 1 to try again after
+         * the timeout's own wakeup, 2 when the latch was set and 3 when a worker has been asked to stop. A backend
+         * whose postmaster has died exits as other backends do. */
         static int
         ankus_queue_wait(long timeout, TimestampTz deadline, uint32 wait_event)
         {
@@ -296,11 +297,12 @@ internal static class NativeMessageQueueBridge
             }
 
             CHECK_FOR_INTERRUPTS();
-            return 1;
+            return (events & WL_LATCH_SET) != 0 ? 2 : 1;
         }
 
         /* result->value: 0 sent, 1 timed out with the message possibly partly written, 2 the receiver has detached and
-         * 3 this worker has been asked to stop. */
+         * 3 this worker has been asked to stop. A send keeps waiting after a latch wakeup, which it clears, because the
+         * receiver sets the latch as it reads. */
         static void
         ankus_queue_send(struct AnkusMessageQueue *queue, AnkusMemoryRequest *request, AnkusMemoryResult *result)
         {
@@ -324,7 +326,7 @@ internal static class NativeMessageQueueBridge
                 }
 
                 waited = ankus_queue_wait(timeout, deadline, ANKUS_QUEUE_WAIT_SEND);
-                if (waited != 1)
+                if (waited == 0 || waited == 3)
                 {
                     result->value = waited == 0 ? 1 : 3;
                     return;
@@ -332,13 +334,15 @@ internal static class NativeMessageQueueBridge
             }
         }
 
-        /* result->value as for sends; a received message is borrowed until the queue's next receive. A sender that
-         * detaches after writing whole messages leaves them to be received first. */
+        /* result->value as for sends, or 4 when the latch was set and no whole message was ready, such as after
+         * PgLatch.Set; the sender also sets it as it writes. A received message is borrowed until the queue's next
+         * receive. A sender that detaches after writing whole messages leaves them to be received first. */
         static void
         ankus_queue_receive(struct AnkusMessageQueue *queue, AnkusMemoryRequest *request, AnkusMemoryResult *result)
         {
             long timeout = (long) request->value;
             TimestampTz deadline = timeout > 0 ? TimestampTzPlusMilliseconds(GetCurrentTimestamp(), timeout) : 0;
+            bool woken = false;
             for (;;)
             {
                 shm_mq_result received;
@@ -361,8 +365,20 @@ internal static class NativeMessageQueueBridge
                     return;
                 }
 
+                /* The wakeup is reported once the queue has been checked again, and a stop request, which also sets the
+                 * latch, takes precedence. */
+                if (woken)
+                {
+                    result->value = ankus_queue_stopping() ? 3 : 4;
+                    return;
+                }
+
                 waited = ankus_queue_wait(timeout, deadline, ANKUS_QUEUE_WAIT_RECEIVE);
-                if (waited != 1)
+                if (waited == 2)
+                {
+                    woken = true;
+                }
+                else if (waited != 1)
                 {
                     result->value = waited == 0 ? 1 : 3;
                     return;

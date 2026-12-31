@@ -48,7 +48,9 @@ Exceptions:
 
 - [ArgumentOutOfRangeException](https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception): <code class="paramref">processId</code> is not positive.
 
-Backends and background workers are found, including workers without database access. A process that has just
+The process wakes from [Wait(TimeSpan?)](/api/ankus.pglatch/#member-151eda2390788d3a), and from [Receive(out byte[], TimeSpan?)](/api/ankus.pgmessagechannel/#member-8c9c759ae4ad9901) with
+[Woken](/api/ankus.pgmessagechannelresult/#member-e08a44932d1095a3); a [Send(ReadOnlySpan&lt;byte&gt;, TimeSpan?)](/api/ankus.pgmessagechannel/#member-89d47aed4e916457) keeps waiting and clears the
+wakeup. Backends and background workers are found, including workers without database access. A process that has just
 started is found once PostgreSQL has set up its process entry. The process may exit between the lookup and the
 wakeup, and another process may reuse its entry; that process sees a wakeup it rechecks and ignores.
 

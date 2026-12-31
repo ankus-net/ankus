@@ -15,6 +15,12 @@ public enum PgMessageChannelResult
     /// </summary>
     TimedOut,
     /// <summary>
+    /// This process's latch was set before a whole message was ready to receive, as <see cref="PgLatch.Set"/> does to
+    /// wake it. Only <see cref="PgMessageChannel.Receive"/> returns this, and the queue also sets the latch as the
+    /// other side writes, so check what the wakeup may be for and receive again.
+    /// </summary>
+    Woken,
+    /// <summary>
     /// The other side has detached or exited, or the worker it was waiting for stopped before attaching. A receive
     /// returns every whole message the other side sent before it reports this.
     /// </summary>

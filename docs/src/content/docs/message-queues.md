@@ -62,8 +62,19 @@ public static class Apply
     {
         PgBackgroundWorker.Connect(PgBackgroundWorker.Extra);
         using PgMessageChannel channel = PgMessageChannel.Attach((uint)handle);
-        while (channel.Receive(out byte[] batch) == PgMessageChannelResult.Success)
+        while (true)
         {
+            PgMessageChannelResult result = channel.Receive(out byte[] batch);
+            if (result == PgMessageChannelResult.Woken)
+            {
+                continue;
+            }
+
+            if (result != PgMessageChannelResult.Success)
+            {
+                break;
+            }
+
             PgBackgroundWorker.RunTransaction(() => ApplyBatch(batch));
         }
     }
@@ -95,8 +106,15 @@ and zero does not wait. They return a `PgMessageChannelResult`:
 | --- | --- |
 | `Success` | The whole message was sent or received. |
 | `TimedOut` | The timeout passed first. |
+| `Woken` | A receive found the latch set and no whole message ready. |
 | `Detached` | The other side detached or exited, or its worker stopped before attaching. |
 | `Terminated` | This background worker was asked to stop, or the postmaster exited. |
+
+`Woken` lets a process wait for a message and a [`PgLatch.Set`](#waking-other-processes)
+wakeup at once. The queue sets the latch too, when the other side writes part
+of a long message or reads what this side sent, so after `Woken` check what a
+wakeup may be for and call `Receive` again. A send keeps waiting when the latch
+is set and clears the wakeup, so check the same thing after a send.
 
 A receive returns every whole message the other side sent before it reports
 `Detached`. A message the other side had only partly sent when it left is
@@ -139,6 +157,7 @@ including workers without database access, and returns false when no PostgreSQL
 process has that ID. A process that has just started is found once PostgreSQL
 has set up its process entry.
 
+A process waiting in `PgMessageChannel.Receive` returns `Woken`.
 `PgLatch.Wait` waits on this process's latch in a SQL call or a background
 worker. It returns true when the latch is set and false when the timeout
 passes. Cancellation and `statement_timeout` end it with an exception, and a

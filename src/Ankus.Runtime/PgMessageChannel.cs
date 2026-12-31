@@ -144,6 +144,8 @@ public sealed unsafe class PgMessageChannel : IDisposable
     /// After <see cref="PgMessageChannelResult.TimedOut"/>, <see cref="PgMessageChannelResult.Terminated"/> or an
     /// exception such as a cancellation, part of the message may already be in the queue, and the next send must pass
     /// the same bytes to finish it. Sending a different message first throws <see cref="InvalidOperationException"/>.
+    /// A send keeps waiting when this process's latch is set and clears the wakeup, so after a send, check anything
+    /// that <see cref="PgLatch.Set"/> may have signaled.
     /// </remarks>
     /// <exception cref="ArgumentException">The message is longer than PostgreSQL's 1 GB allocation limit, or the
     /// timeout is negative, fractional or too long.</exception>
@@ -179,7 +181,7 @@ public sealed unsafe class PgMessageChannel : IDisposable
                     _value = milliseconds,
                 };
                 NativeMemoryContext.Invoke(ref request, out NativeMemoryResult result);
-                outcome = Outcome(result._value);
+                outcome = Outcome(result._value, receiving: false);
             }
 
             return outcome;
@@ -198,12 +200,18 @@ public sealed unsafe class PgMessageChannel : IDisposable
     }
 
     /// <summary>
-    /// Receives the next message, waiting until one arrives.
+    /// Receives the next message, waiting until one arrives or this process's latch is set.
     /// </summary>
     /// <param name="message">A copy of the received message, or an empty array when none was received.</param>
-    /// <param name="timeout">How long to wait in whole milliseconds; null waits for a message, and zero only checks.
-    /// </param>
+    /// <param name="timeout">How long to wait in whole milliseconds; null waits for a message or a wakeup, and zero
+    /// only checks.</param>
     /// <returns>How the receive ended.</returns>
+    /// <remarks>
+    /// <see cref="PgMessageChannelResult.Woken"/> means the latch was set and no whole message was ready, so a process
+    /// can wait for a message and a <see cref="PgLatch.Set"/> wakeup together. The queue sets the latch too, as the other
+    /// side writes the pieces of a long message and reads what this side sent, so check what you were waiting for and
+    /// receive again.
+    /// </remarks>
     /// <exception cref="ArgumentException">The timeout is negative, fractional or too long.</exception>
     /// <exception cref="PgQueryCanceledException">PostgreSQL canceled the wait.</exception>
     public PgMessageChannelResult Receive(out byte[] message, TimeSpan? timeout = null)
@@ -218,7 +226,7 @@ public sealed unsafe class PgMessageChannel : IDisposable
             _value = milliseconds,
         };
         NativeMemoryContext.Invoke(ref request, out NativeMemoryResult result);
-        PgMessageChannelResult outcome = Outcome(result._value);
+        PgMessageChannelResult outcome = Outcome(result._value, receiving: true);
         if (outcome != PgMessageChannelResult.Success || result._length == 0)
         {
             message = [];
@@ -274,12 +282,13 @@ public sealed unsafe class PgMessageChannel : IDisposable
         return new PgMessageChannel(result._context, (uint)result._length);
     }
 
-    private static PgMessageChannelResult Outcome(nint value) => value switch
+    private static PgMessageChannelResult Outcome(nint value, bool receiving) => value switch
     {
         0 => PgMessageChannelResult.Success,
         1 => PgMessageChannelResult.TimedOut,
         2 => PgMessageChannelResult.Detached,
         3 => PgMessageChannelResult.Terminated,
+        4 when receiving => PgMessageChannelResult.Woken,
         _ => throw new InvalidOperationException("PostgreSQL returned an invalid message channel result."),
     };
 }

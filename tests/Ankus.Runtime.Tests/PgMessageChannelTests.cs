@@ -108,7 +108,8 @@ public sealed unsafe class PgMessageChannelTests
     }
 
     /// <summary>
-    /// Receives copy the borrowed message, return an empty array for every other result and reject malformed replies.
+    /// Receives copy the borrowed message, return an empty array for every other result, including a latch wakeup, and
+    /// reject malformed replies.
     /// </summary>
     [TestMethod]
     public void ReceivesCopyMessages()
@@ -136,15 +137,20 @@ public sealed unsafe class PgMessageChannelTests
             Assert.AreEqual(PgMessageChannelResult.Detached, channel.Receive(out _));
             reply = new() { _value = 3 };
             Assert.AreEqual(PgMessageChannelResult.Terminated, channel.Receive(out _));
+            reply = new() { _value = 4, _data = data, _length = 4 };
+            Assert.AreEqual(PgMessageChannelResult.Woken, channel.Receive(out byte[] woken));
+            Assert.IsEmpty(woken);
             reply = new() { _value = 0, _length = 4 };
             Assert.ThrowsExactly<InvalidOperationException>(() => channel.Receive(out _));
             reply = new() { _value = 0, _data = data, _length = 0x40000000 };
             Assert.ThrowsExactly<InvalidOperationException>(() => channel.Receive(out _));
             reply = new() { _value = -1 };
             Assert.ThrowsExactly<InvalidOperationException>(() => channel.Receive(out _));
+            reply = new() { _value = 5 };
+            Assert.ThrowsExactly<InvalidOperationException>(() => channel.Receive(out _));
         }
 
-        Assert.AreSequenceEqual([3, -1, 0, -1, -1, -1, -1, -1],
+        Assert.AreSequenceEqual([3, -1, 0, -1, -1, -1, -1, -1, -1, -1],
             fixture.Requests.Where(static request => request._flags == 4).Select(static request => (int)request._value));
     }
 

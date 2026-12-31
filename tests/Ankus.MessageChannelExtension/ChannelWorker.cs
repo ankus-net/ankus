@@ -85,6 +85,12 @@ public static class ChannelWorker
                 continue;
             }
 
+            if (result == PgMessageChannelResult.Woken)
+            {
+                // The backend's reads and writes set this latch too; the worker has nothing else to check.
+                continue;
+            }
+
             if (result != PgMessageChannelResult.Success)
             {
                 Log(process, "receive " + result);

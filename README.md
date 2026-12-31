@@ -755,7 +755,8 @@ See [background workers](https://ankus.net/background-workers/).
 the worker it starts, through PostgreSQL's shared memory message queues in a
 dynamic shared memory segment that lasts for the session. Waits end on
 cancellation, timeouts and termination, and either side learns when the other
-goes away. `PgLatch` wakes another process by PID. See
+goes away. `PgLatch` wakes another process by PID, including one waiting to
+receive from a channel. See
 [message queues and latches](https://ankus.net/message-queues/).
 
 Declare PostgreSQL settings with `[PgGucBool]`, `[PgGucInt]`, `[PgGucReal]`,

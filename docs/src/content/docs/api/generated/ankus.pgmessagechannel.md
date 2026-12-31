@@ -97,7 +97,7 @@ public void Dispose()
 
 ### Receive(out byte[], TimeSpan?)
 
-Receives the next message, waiting until one arrives.
+Receives the next message, waiting until one arrives or this process's latch is set.
 
 ```csharp
 public PgMessageChannelResult Receive(out byte[] message, TimeSpan? timeout = null)
@@ -111,7 +111,8 @@ A copy of the received message, or an empty array when none was received.
 
 `timeout` — [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)
 
-How long to wait in whole milliseconds; null waits for a message, and zero only checks.
+How long to wait in whole milliseconds; null waits for a message or a wakeup, and zero
+only checks.
 
 Returns: [PgMessageChannelResult](/api/ankus.pgmessagechannelresult/)
 
@@ -121,6 +122,11 @@ Exceptions:
 
 - [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The timeout is negative, fractional or too long.
 - [PgQueryCanceledException](/api/ankus.pgquerycanceledexception/): PostgreSQL canceled the wait.
+
+[Woken](/api/ankus.pgmessagechannelresult/#member-e08a44932d1095a3) means the latch was set and no whole message was ready, so a process
+can wait for a message and a [Set(int)](/api/ankus.pglatch/#member-ca6af10ff6d7cd35) wakeup together. The queue sets the latch too, as the other
+side writes the pieces of a long message and reads what this side sent, so check what you were waiting for and
+receive again.
 
 <a id="member-89d47aed4e916457"></a>
 
@@ -157,6 +163,8 @@ timeout is negative, fractional or too long.
 After [TimedOut](/api/ankus.pgmessagechannelresult/#member-c966dee8dcaa60ea), [Terminated](/api/ankus.pgmessagechannelresult/#member-79c332e27b4b06bb) or an
 exception such as a cancellation, part of the message may already be in the queue, and the next send must pass
 the same bytes to finish it. Sending a different message first throws [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception).
+A send keeps waiting when this process's latch is set and clears the wakeup, so after a send, check anything
+that [Set(int)](/api/ankus.pglatch/#member-ca6af10ff6d7cd35) may have signaled.
 
 <a id="member-d8b4e0a02d0ca59c"></a>
 
