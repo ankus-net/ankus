@@ -300,22 +300,26 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   again. Backend tests round-trip text, binary, bytea and NULL parameters and
   binary results, refuse parameters on a replication connection, check every
   remote error field, copy rows in with a rejected row's error and context, time
-  out commands, queries and a send to a server that stopped reading, end each
-  wait with a cancel and a statement timeout, connect to a loopback listener that
-  drops connection requests (a full listen queue on Linux and macOS, conditional
-  accept on Windows) alone and first in a host list, refuse an invalid timeout
-  and an option outside the safelist, and terminate a background worker during
-  its connect, command, query, send and end of copy, checking that it exits
-  cleanly without a restart; a canceled worker reconnects and records its query.
-  Unit tests cover the parameter block and timeout conversion. The 31
-  replication connection tests pass on Linux x64 with PostgreSQL 13.23, 18.7 and
-  19.0, each with its own release's libpq, and on Windows x64 with 13.23, 17.12
-  and 19.0, as do the subscriber sample's tests on Linux 19.0 and the four unit
-  tests. The generated C compiles with Clang and MSVC against the 13.23, 14.25,
-  15.20, 16.16, 17.12, 18.7 and 19.0 headers, and with MSVC against 17.11 and
-  18.6, and the allocator fault fixture that embeds it also with GCC. The full
-  suites passed in the first CI run on Linux x64 and macOS ARM64 with
-  PostgreSQL 18.
+  out commands, queries and a send to a server that stopped reading, end
+  command, query and send waits with a cancel or a statement timeout, connect to
+  a loopback listener that drops connection requests (a full listen queue on
+  Linux and macOS, conditional accept on Windows) alone and first in a host
+  list, refuse an invalid timeout and an option outside the safelist, and
+  terminate a background worker during its connect, command, query, send and end
+  of copy, checking that it exits cleanly without a restart; a canceled worker
+  reconnects and records its query. Unit tests cover the parameter block and
+  timeout conversion. The full suite passes in CI on Linux x64 and macOS ARM64
+  with PostgreSQL 18.7 and on Windows x64 with 17.12 (5,711 integration tests,
+  none failed), and on a Debian Linux x64 host with 18.7 (15,623 tests, none
+  failed, 60 skipped), where every server loads libpq 19. On that host the 31
+  connection tests pass with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0,
+  with the subscriber sample, the replication benchmark and the worker
+  cancellation tests beside them on the majors whose full suite it did not run.
+  Locally they pass on Linux x64 with 13.23, 18.7 and 19.0, each with its own
+  release's libpq, and on Windows x64 with 13.23, 17.12 and 19.0. The generated
+  C compiles with Clang and MSVC against the 13.23, 14.25, 15.20, 16.16, 17.12,
+  18.7 and 19.0 headers, with MSVC against 17.11 and 18.6, and with GCC in the
+  allocator fault fixture, and CodeQL reports no C or C# findings.
 
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
