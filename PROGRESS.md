@@ -299,7 +299,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   data directory as the server's account, and `InstallClientCertificateAsync`
   does the same for a client certificate its backends use. `StopAsync` takes a
   `PostgresShutdownMode`, and `StartAsync` starts the server again on the same
-  data directory and port. `PostgresMajor` and `PgConfigPath` choose one
+  data directory and port. While the server is stopped, the cluster binds its
+  port without listening, so connections are refused and the operating system
+  gives the port to no other cluster or outgoing connection; on Linux the
+  restarted server binds beside that socket, and on macOS and Windows the
+  cluster releases it just before `pg_ctl start`. A first start or restart that
+  runs out of `StartupTimeout` throws `InvalidOperationException` with the
+  server log's path and text, and only the caller's token produces
+  `OperationCanceledException`. A `HostBasedAuthentication` entry that ends
+  with a backslash is rejected with line breaks, because from PostgreSQL 14
+  such a line continues onto the next. `PostgresMajor` and `PgConfigPath` choose one
   cluster's or fixture's installation, so a run can mix majors, and a fixture
   publishes its extension for that major. Integration tests start real servers
   and check `pg_hba_file_rules` order, that a connection no line matches fails
@@ -314,21 +323,39 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   fail, that a cluster run as another account serves TLS, connects a
   subscription with a certificate and reaches itself through its password file,
   that an immediate stop keeps committed rows through crash recovery and loses
-  an open transaction, that fast and smart stops restart without recovery, and
-  that clusters and a fixture on another major report that major's
-  `server_version_num`. On Debian 13 x64 with SDK 10.0.405, Clang 23 and a
-  run-as account, the 36 cluster and selection tests passed with PostgreSQL
-  13.23, 18.7 and 19.0, and with an 18.7 that `ankus init
-  --configure-flag=--with-ssl=openssl` built from source, where the TLS cases
-  ran and passed; the mixed-major cases used 14.25 beside 13.23 and 19.0 beside
-  18.7. Before the password file, the full suite with 18.7 ran 15,614 tests,
-  15,554 passed, 60 skipped and none failed (exit 0), and #313's first CI run
-  (52965343045) passed all 15,614 tests on Linux x64 and macOS ARM64 with 18.7
-  and failed one on Windows x64 with 17.12, where PostgreSQL reports
-  `data_directory` with forward slashes; the restart test now normalizes the
-  path, and the second run (52973162399) passed all three. The TLS cases report
-  inconclusive on servers without OpenSSL, which `ankus init` source builds on
-  Linux and macOS are unless given `--configure-flag=--with-ssl=openssl`.
+  an open transaction, that fast and smart stops restart without recovery, that
+  a stopped cluster refuses connections and keeps another listener off its port
+  after each shutdown mode and serves the same port again, that a first start and a
+  restart left waiting in archive recovery on a `restore_command` fail with the
+  timeout and the server log when a test clock ends their budget, that entries
+  ending in a backslash are rejected, and that clusters and a fixture on another
+  major report that major's `server_version_num`. On Debian 13 x64 with SDK
+  10.0.405, Clang 23 and a run-as account, the 39 cluster and selection tests
+  passed with PostgreSQL 13.23, 18.7 and 19.0 from PGDG, where the TLS cases
+  run, and the 36 before the review fixes also passed with an 18.7 that `ankus
+  init --configure-flag=--with-ssl=openssl` built from source; the mixed-major
+  cases used 14.25 beside 13.23 and 19.0 beside 18.7. With the review fixes
+  reverted, all four of their tests failed on 18.7: a listener took the stopped
+  port, both timeouts surfaced as `TaskCanceledException`, and a rule split by a
+  trailing backslash joined the next entry and the server started. Bare
+  PostgreSQL servers restarted with the hold between stop and start bound their
+  port in 150 of 150 restarts on 18.7 with the hold released first, and in 150
+  on 18.7 and 50 on 13.23 binding beside it. One run of the cluster tests on a
+  host running three other suites had a restart fail to bind its port after the
+  hold was released, which led to keeping the hold through `pg_ctl start` on
+  Linux; the socket that took the port was not identified. The full suite with
+  18.7 ran 15,614 tests before the password file and 15,616 with it, none
+  failing (exit 0; 15,556 passed and 60 skipped with it), and 15,619 after the
+  review fixes, of which 15,559 passed, 60 skipped and none failed (exit 0). #313's first CI run (52965343045) passed all 15,614 tests on
+  Linux x64 and macOS ARM64 with 18.7 and failed one on Windows x64 with 17.12,
+  where PostgreSQL reports `data_directory` with forward slashes; the restart
+  test now normalizes the path. The second run (52973162399) passed all three,
+  and the third (53007314535), with the password file, passed all 15,616 tests
+  on each: 15,555 passed and 61 skipped on Linux x64 with 18.7, 15,540 and 76
+  on macOS ARM64 with 18.7, and 15,557 and 59 on Windows x64 with 17.12, with
+  CodeQL reporting no findings. The TLS cases report inconclusive on servers
+  without OpenSSL, which `ankus init` source builds on Linux and macOS are
+  unless given `--configure-flag=--with-ssl=openssl`.
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
   failed to build with them on, 857 of 1,076 errors in generated code

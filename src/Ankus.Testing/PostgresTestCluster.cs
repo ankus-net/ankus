@@ -63,6 +63,11 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     private Task? _transition;
 
     /// <summary>
+    /// The stopped server's port, bound without listening until the server starts again.
+    /// </summary>
+    private PortReservation? _stoppedPort;
+
+    /// <summary>
     /// The client certificates copied into the data directory.
     /// </summary>
     private int _clientCertificates;
@@ -216,6 +221,11 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <param name="options">The installation and invocation settings.</param>
     /// <param name="cancellationToken">Cancels startup.</param>
     /// <returns>The ready cluster, owned by the caller.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// PostgreSQL failed to start or did not finish within <see cref="PostgresTestClusterOptions.StartupTimeout"/>. The
+    /// message includes the server log's path and text.
+    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     public static Task<PostgresTestCluster> StartAsync(
         PostgresTestClusterOptions options,
         CancellationToken cancellationToken = default)
@@ -286,12 +296,12 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             }
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(useValgrind ? options.StartupTimeout + TimeSpan.FromMinutes(1) : options.StartupTimeout);
+        TimeSpan limit = useValgrind ? options.StartupTimeout + TimeSpan.FromMinutes(1) : options.StartupTimeout;
+        using var budget = new CancellationTokenSource(limit, options.TimeProvider);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         const int MaximumAttempts = 3;
         for (int attempt = 1; ; attempt++)
         {
-            timeout.Token.ThrowIfCancellationRequested();
             // A configured port is used as given; otherwise a free one stays reserved until the server binds it.
             int? configuredPort = options.Port;
             using PortReservation? reservation = configuredPort is null ? PortReservation.Create() : null;
@@ -333,9 +343,16 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                     throw new AggregateException($"Startup and diagnostic collection failed. Log: {cluster.LogFilePath}", error, diagnosticFailure);
                 }
 
-                if (error is OperationCanceledException)
+                if (error is OperationCanceledException && cancellationToken.IsCancellationRequested)
                 {
                     throw;
+                }
+
+                // The budget fires before pg_ctl's own -t, which starts counting later, and ends startup as a failure
+                // with its log.
+                if (budget.IsCancellationRequested)
+                {
+                    throw CreateStartupTimeout(limit, cluster.LogFilePath, log, error);
                 }
 
                 // A server process that read a partial pg_control can be an auxiliary one, whose exit restarts the server,
@@ -343,7 +360,6 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                 if (attempt < MaximumAttempts &&
                     ((options.Port is null && cluster.HasPortCollision(log)) || log.Contains(TornControlFileRead, StringComparison.Ordinal)))
                 {
-                    timeout.Token.ThrowIfCancellationRequested();
                     continue;
                 }
 
@@ -393,8 +409,9 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <remarks>
     /// This runs <c>pg_ctl stop -m</c> and waits up to <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>. A smart
     /// shutdown that times out while clients stay connected leaves the server refusing new connections, and a fast or
-    /// immediate stop can still end it. While the server is stopped, connections fail, and another process can take its
-    /// port.
+    /// immediate stop can still end it. While the server is stopped, the cluster binds its port without listening, so
+    /// connections are refused and the operating system assigns the port to no other cluster or outgoing connection
+    /// before <see cref="StartAsync(CancellationToken)"/>.
     /// </remarks>
     /// <param name="mode">How the server stops. The default is <see cref="PostgresShutdownMode.Fast"/>.</param>
     /// <param name="cancellationToken">Cancels waiting and ends <c>pg_ctl</c>; the server may still stop.</param>
@@ -421,6 +438,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             string[] arguments = ["stop", "-D", DataDirectory, "-m", name, "-w", "-t", GetTimeoutSeconds(_options.ShutdownTimeout)];
             await _account.RunCheckedAsync(Installation.PgCtlPath, arguments, _environment, cancellationToken).ConfigureAwait(false);
             await WaitForServerLogReleaseAsync().ConfigureAwait(false);
+            _stoppedPort = PortReservation.Hold(Port);
         }
         finally
         {
@@ -434,14 +452,21 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// first replays its write-ahead log, as after a crash.
     /// </summary>
     /// <remarks>
-    /// This waits up to <see cref="PostgresTestClusterOptions.StartupTimeout"/>. Startup fails if another process has
-    /// taken the port while the server was stopped.
+    /// This waits up to <see cref="PostgresTestClusterOptions.StartupTimeout"/>. On Linux PostgreSQL binds beside the
+    /// socket that held the port while the server was stopped, so the cluster keeps it until <c>pg_ctl start</c>
+    /// returns. On macOS and Windows the server cannot bind beside it, so the cluster releases it just before
+    /// <c>pg_ctl start</c>, and only the moment until PostgreSQL binds the port remains for another socket to take it.
+    /// A server that has not finished starting when the timeout ends can still be starting;
+    /// <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> or disposal stops it.
     /// </remarks>
     /// <param name="cancellationToken">Cancels waiting and ends <c>pg_ctl</c>; the server may still start.</param>
     /// <returns>A task completing when the server is ready.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The server is already running, another stop or start has not finished, or PostgreSQL failed to start.
+    /// The server is already running, another stop or start has not finished, or PostgreSQL failed to start or did not
+    /// finish within <see cref="PostgresTestClusterOptions.StartupTimeout"/>. A failure to start includes the server log's
+    /// path and text.
     /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="ObjectDisposedException">The cluster is disposed.</exception>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -453,31 +478,41 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                 throw new InvalidOperationException("The cluster's server is already running.");
             }
 
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(_useValgrind ? _options.StartupTimeout + TimeSpan.FromMinutes(1) : _options.StartupTimeout);
-            for (int attempt = 1; ; attempt++)
+            TimeSpan limit = _useValgrind ? _options.StartupTimeout + TimeSpan.FromMinutes(1) : _options.StartupTimeout;
+            using var budget = new CancellationTokenSource(limit, _options.TimeProvider);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+            try
             {
-                InvalidOperationException failure;
-                try
+                for (int attempt = 1; ; attempt++)
                 {
-                    await StartServerAsync(timeout.Token).ConfigureAwait(false);
-                    return;
-                }
-                catch (InvalidOperationException error)
-                {
-                    failure = error;
-                }
+                    InvalidOperationException failure;
+                    try
+                    {
+                        await StartServerAsync(timeout.Token).ConfigureAwait(false);
+                        return;
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        failure = error;
+                    }
 
-                // On Windows a server process can read a partial pg_control while the startup process rewrites it, and
-                // the server it ends can be started again.
-                if (attempt < MaximumConnectionAttempts && FindNewTornControlFileRead() &&
-                    !await IsRunningAsync(timeout.Token).ConfigureAwait(false))
-                {
-                    continue;
-                }
+                    // On Windows a server process can read a partial pg_control while the startup process rewrites it,
+                    // and the server it ends can be started again.
+                    if (attempt < MaximumConnectionAttempts && FindNewTornControlFileRead() &&
+                        !await IsRunningAsync(timeout.Token).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
 
-                throw new InvalidOperationException(
-                    $"PostgreSQL startup failed: {failure.Message}\nLog: {LogFilePath}\n{ReadServerLog()}", failure);
+                    throw new InvalidOperationException(
+                        $"PostgreSQL startup failed: {failure.Message}\nLog: {LogFilePath}\n{ReadServerLog()}", failure);
+                }
+            }
+            // The budget fires before pg_ctl's own -t, which starts counting later, and ends startup as a failure with
+            // its log. The caller's token still cancels.
+            catch (OperationCanceledException error) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw CreateStartupTimeout(limit, LogFilePath, ReadServerLog(), error);
             }
         }
         finally
@@ -517,6 +552,26 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         await _account.WritePrivateFileAsync(keyPath, keyText, cancellationToken).ConfigureAwait(false);
         await _account.WriteFileAsync(rootPath, rootText, cancellationToken).ConfigureAwait(false);
         return new PostgresTestClientCertificate(certificate.UserName, certificatePath, keyPath, rootPath);
+    }
+
+    /// <summary>
+    /// Creates the failure for a startup that did not finish within its budget.
+    /// </summary>
+    /// <param name="limit">The startup budget, including Valgrind's extra minute.</param>
+    /// <param name="logPath">The server log's path.</param>
+    /// <param name="log">The server log's text.</param>
+    /// <param name="cause">The cancellation the budget caused.</param>
+    /// <returns>The failure to throw.</returns>
+    private static InvalidOperationException CreateStartupTimeout(TimeSpan limit, string logPath, string log, Exception cause)
+        => new($"PostgreSQL startup exceeded StartupTimeout ({limit}).\nLog: {logPath}\n{log}", cause);
+
+    /// <summary>
+    /// Releases the stopped server's port so PostgreSQL can bind it again.
+    /// </summary>
+    private void ReleaseStoppedPort()
+    {
+        _stoppedPort?.Dispose();
+        _stoppedPort = null;
     }
 
     /// <summary>
@@ -877,12 +932,19 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             startupEnvironment = environment;
         }
 
-        await _account.RunCheckedAsync(
-            Installation.PgCtlPath,
-            startupArguments,
-            startupEnvironment,
-            cancellationToken,
-            captureOutput: !OperatingSystem.IsWindows()).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        PortReservation? stoppedPort = _stoppedPort;
+        _stoppedPort = null;
+        using (stoppedPort)
+        {
+            stoppedPort?.ShareWithServer();
+            await _account.RunCheckedAsync(
+                Installation.PgCtlPath,
+                startupArguments,
+                startupEnvironment,
+                cancellationToken,
+                captureOutput: !OperatingSystem.IsWindows()).ConfigureAwait(false);
+        }
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(string database, string sessionName, CancellationToken cancellationToken)
@@ -971,6 +1033,8 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             // A stop or start that is still running finishes first, so the server it leaves is stopped below.
             await transition.ConfigureAwait(false);
         }
+
+        ReleaseStoppedPort();
 
         if (_requiresShutdown)
         {
@@ -1186,7 +1250,8 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     private static string QuoteIdentifier(string value) => $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
     /// <summary>
-    /// Rejects a missing rule or one that would continue onto another line of <c>pg_hba.conf</c>.
+    /// Rejects a missing rule or one that would continue onto another line of <c>pg_hba.conf</c>: one with a line break,
+    /// or, from PostgreSQL 14, one that ends with a backslash.
     /// </summary>
     /// <param name="rules">The configured rules, or null.</param>
     internal static void ValidateHostBasedAuthentication(IReadOnlyList<string>? rules)
@@ -1199,10 +1264,12 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         for (int index = 0; index < rules.Count; index++)
         {
             string? rule = rules[index];
-            if (rule is null || rule.Contains('\r', StringComparison.Ordinal) || rule.Contains('\n', StringComparison.Ordinal))
+            if (rule is null || rule.Contains('\r', StringComparison.Ordinal) || rule.Contains('\n', StringComparison.Ordinal) ||
+                rule.EndsWith('\\'))
             {
                 throw new ArgumentException(
-                    $"HostBasedAuthentication line {index + 1} must be one line of pg_hba.conf.", nameof(rules));
+                    $"HostBasedAuthentication line {index + 1} must be one line of pg_hba.conf, without a line break or a trailing backslash.",
+                    nameof(rules));
             }
         }
     }

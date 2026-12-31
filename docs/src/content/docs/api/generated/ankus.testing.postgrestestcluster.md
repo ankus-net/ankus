@@ -209,6 +209,12 @@ Returns: [Task&lt;PostgresTestCluster&gt;](https://learn.microsoft.com/dotnet/ap
 
 The ready cluster, owned by the caller.
 
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): PostgreSQL failed to start or did not finish within [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). The
+message includes the server log's path and text.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): <code class="paramref">cancellationToken</code> was canceled.
+
 If another process claims an automatically selected port before PostgreSQL binds it, startup retries with a new
 cluster and port, up to three attempts within the same startup timeout. Explicit ports are never replaced;
 collisions and other startup failures are reported immediately.
@@ -241,11 +247,18 @@ A task completing when the server is ready.
 
 Exceptions:
 
-- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is already running, another stop or start has not finished, or PostgreSQL failed to start.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is already running, another stop or start has not finished, or PostgreSQL failed to start or did not
+finish within [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). A failure to start includes the server log's
+path and text.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): <code class="paramref">cancellationToken</code> was canceled.
 - [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
 
-This waits up to [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). Startup fails if another process has
-taken the port while the server was stopped.
+This waits up to [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). On Linux PostgreSQL binds beside the
+socket that held the port while the server was stopped, so the cluster keeps it until <code>pg_ctl start</code>
+returns. On macOS and Windows the server cannot bind beside it, so the cluster releases it just before
+<code>pg_ctl start</code>, and only the moment until PostgreSQL binds the port remains for another socket to take it.
+A server that has not finished starting when the timeout ends can still be starting;
+[StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal stops it.
 
 <a id="member-6a3978788033f9a0"></a>
 
@@ -279,8 +292,9 @@ Exceptions:
 
 This runs <code>pg_ctl stop -m</code> and waits up to [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6). A smart
 shutdown that times out while clients stay connected leaves the server refusing new connections, and a fast or
-immediate stop can still end it. While the server is stopped, connections fail, and another process can take its
-port.
+immediate stop can still end it. While the server is stopped, the cluster binds its port without listening, so
+connections are refused and the operating system assigns the port to no other cluster or outgoing connection
+before [StartAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2979d1cc4cdd7f6d).
 
 
 ## Properties

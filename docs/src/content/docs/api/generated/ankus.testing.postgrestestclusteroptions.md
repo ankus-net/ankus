@@ -94,7 +94,8 @@ too. That line keeps the harness's connections working and lets the server's own
 password file in the data directory gives them the password for this server alone. PostgreSQL uses the first
 line that matches a connection's type, database, role and address, so these lines never apply to the superuser
 connecting over loopback TCP, and a connection no line matches is rejected. An empty list rejects every
-connection except the superuser's. Lines must not contain line breaks. As
+connection except the superuser's. Lines must not contain line breaks or end with a backslash, which from
+PostgreSQL 14 continues a line onto the next. As
 <code>initdb --auth-host=scram-sha-256</code> does, this sets <code>password_encryption</code> to <code>scram-sha-256</code>,
 which is already the default after PostgreSQL 13.
 
@@ -265,6 +266,8 @@ Value: [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
 The default is 180 seconds, the default timeout of PostgreSQL's own TAP test framework
 (<code>PG_TEST_TIMEOUT_DEFAULT</code>), because these steps share one budget on hosts whose disks may be busy.
+[StartAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2979d1cc4cdd7f6d) gives a restart the same time. A startup that runs
+out of time fails with [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) and the server log.
 
 <a id="member-b3f57f2ddf9a1372"></a>
 

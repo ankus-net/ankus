@@ -16,6 +16,8 @@ namespace Ankus.IntegrationTests;
 [TestClass]
 public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
 {
+    private const string SingleLine = "must be one line of pg_hba.conf, without a line break or a trailing backslash.";
+
     /// <summary>
     /// The harness's line comes first and keeps its connections and the server's own backends working, the configured
     /// lines apply to every other connection, and one that no line allows is rejected. A spoke cluster's backend gets no
@@ -164,22 +166,28 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
 
     /// <summary>
     /// A cluster that keeps <c>initdb</c>'s rules has no password, and a rule that would continue onto another line of
-    /// <c>pg_hba.conf</c> is rejected before the cluster or a fixture's publication starts.
+    /// <c>pg_hba.conf</c> is rejected before the cluster or a fixture's publication starts. From PostgreSQL 14 a line that
+    /// ends with a backslash continues onto the next, whether it is a rule split across entries or a comment.
     /// </summary>
     [TestMethod]
     public async Task HostRulesAreSingleLines()
     {
         CancellationToken token = context.CancellationToken;
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
-        IReadOnlyList<string>[] invalid = [["host all all 127.0.0.1/32 trust\nlocal all all trust"], ["host\rall"], [null!]];
+        IReadOnlyList<string>[] invalid =
+        [
+            ["host all all 127.0.0.1/32 trust\nlocal all all trust"], ["host\rall"], [null!],
+            ["host all all \\", "127.0.0.1/32 trust"], ["# spokes \\", "host all spoke1 127.0.0.1/32 trust"],
+            ["host all all 127.0.0.1/32 trust \\"],
+        ];
         foreach (IReadOnlyList<string> rules in invalid)
         {
             ArgumentException error = await Assert.ThrowsExactlyAsync<ArgumentException>(
                 () => PostgresTestCluster.StartAsync(Configure(defaults, ["host all all 127.0.0.1/32 trust", .. rules]), token));
-            Assert.StartsWith("HostBasedAuthentication line 2 must be one line of pg_hba.conf.", error.Message);
+            Assert.StartsWith($"HostBasedAuthentication line 2 {SingleLine}", error.Message);
             ArgumentException fixture = Assert.ThrowsExactly<ArgumentException>(() => PostgresExtensionTest.StartAsync(
                 new PostgresExtensionTestOptions { ProjectPath = "missing.csproj", HostBasedAuthentication = rules }, token));
-            Assert.StartsWith("HostBasedAuthentication line 1 must be one line of pg_hba.conf.", fixture.Message);
+            Assert.StartsWith($"HostBasedAuthentication line 1 {SingleLine}", fixture.Message);
         }
 
         await using PostgresTestCluster trusting = await PostgresTestCluster.StartAsync(defaults, token);

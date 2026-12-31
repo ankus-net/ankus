@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using Ankus.PgConfig;
 
 namespace Ankus.Testing;
@@ -66,7 +67,8 @@ public sealed class PostgresTestClusterOptions
     /// password file in the data directory gives them the password for this server alone. PostgreSQL uses the first
     /// line that matches a connection's type, database, role and address, so these lines never apply to the superuser
     /// connecting over loopback TCP, and a connection no line matches is rejected. An empty list rejects every
-    /// connection except the superuser's. Lines must not contain line breaks. As
+    /// connection except the superuser's. Lines must not contain line breaks or end with a backslash, which from
+    /// PostgreSQL 14 continues a line onto the next. As
     /// <c>initdb --auth-host=scram-sha-256</c> does, this sets <c>password_encryption</c> to <c>scram-sha-256</c>,
     /// which is already the default after PostgreSQL 13.
     /// </remarks>
@@ -229,12 +231,23 @@ public sealed class PostgresTestClusterOptions
     /// <remarks>
     /// The default is 180 seconds, the default timeout of PostgreSQL's own TAP test framework
     /// (<c>PG_TEST_TIMEOUT_DEFAULT</c>), because these steps share one budget on hosts whose disks may be busy.
+    /// <see cref="PostgresTestCluster.StartAsync(CancellationToken)"/> gives a restart the same time. A startup that runs
+    /// out of time fails with <see cref="InvalidOperationException"/> and the server log.
     /// </remarks>
     public TimeSpan StartupTimeout
     {
         get;
         init;
     } = TimeSpan.FromSeconds(180);
+
+    /// <summary>
+    /// Gets the clock that measures <see cref="StartupTimeout"/>, which tests replace to end a startup at a chosen moment.
+    /// </summary>
+    internal TimeProvider TimeProvider
+    {
+        get;
+        init;
+    } = TimeProvider.System;
 
     /// <summary>
     /// Gets the independent timeout used for shutdown, even when a test's cancellation token has been canceled.

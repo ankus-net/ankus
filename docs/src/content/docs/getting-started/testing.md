@@ -383,7 +383,10 @@ harness writes its own line first, which lets the superuser connect from
 `127.0.0.1` with a random SCRAM password, so `OpenConnectionAsync` and
 `RunInTransactionAsync` keep working. PostgreSQL uses the first line that matches
 a connection, so your lines apply to every other connection, and one that no
-line matches is rejected. An empty list rejects everything except the harness:
+line matches is rejected. An empty list rejects everything except the harness.
+Each entry must be a single line. From PostgreSQL 14 a line that ends with a
+backslash continues onto the next, so the harness rejects an entry that ends
+with one, as it rejects line breaks:
 
 ```csharp
 var options = new PostgresExtensionTestOptions
@@ -472,8 +475,13 @@ and shuts down cleanly, and `Immediate` ends every server process at once, as a
 crash would. A stop that outlasts `ShutdownTimeout` throws, and a smart stop left
 waiting keeps refusing connections until a fast or immediate stop ends it. After an immediate stop, the next start replays the write-ahead log,
 keeping committed transactions and losing open ones. While a server is stopped,
-connections fail and another process can take its port. Disposing a stopped
-cluster removes its data as usual.
+the cluster binds its port without listening, so connections are refused and
+neither another cluster nor an outgoing connection can be given that port. On
+Linux the restarted server binds beside that socket, and on macOS and Windows the
+cluster releases the port just before `pg_ctl start`. A start that outlasts
+`StartupTimeout` throws `InvalidOperationException` with the server log. The
+server may still be starting then, and `StopAsync` or disposal stops it.
+Disposing a stopped cluster removes its data as usual.
 
 ## Failures and cleanup
 
@@ -527,7 +535,10 @@ defaults, so they win.
 `PostgresTestClusterOptions.StartupTimeout` bounds initialization, server start and
 creation of the test database together. Extension fixtures use the 180-second
 default, which matches PostgreSQL's own TAP test timeout, so a busy shared disk
-does not fail an otherwise healthy startup; Valgrind adds another minute.
+does not fail an otherwise healthy startup; Valgrind adds another minute. A
+startup that runs out of time fails with `InvalidOperationException`, whose
+message gives the server log's path and text. `OperationCanceledException`
+means your own token was canceled.
 
 If another process takes an automatically selected TCP port during startup, the fixture
 retries with a new isolated cluster and port. It allows up to three attempts
