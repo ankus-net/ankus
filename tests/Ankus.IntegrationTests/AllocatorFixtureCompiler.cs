@@ -146,7 +146,9 @@ internal static class AllocatorFixtureCompiler
                 "/I" + Path.Join(installation.ServerIncludeDirectory, "port", "win32_msvc"),
                 "/Fo" + Path.ChangeExtension(outputPath, ".obj"), source, "/link",
                 "/OUT:" + outputPath,
-                Path.Join(installation.LibraryDirectory, "postgres.lib")];
+                Path.Join(installation.LibraryDirectory, "postgres.lib"),
+                // The bridge resolves connection hosts through Winsock, which Native AOT links into every extension.
+                "ws2_32.lib"];
         }
         else
         {

@@ -307,12 +307,15 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   and an option outside the safelist, and terminate a background worker during
   its connect, command, query, send and end of copy, checking that it exits
   cleanly without a restart; a canceled worker reconnects and records its query.
-  Unit tests cover the parameter block and timeout conversion. On Linux x64 the
-  31 replication connection tests pass on PostgreSQL 13.23, 18.7 and 19.0, each
-  with its own release's libpq, as do the subscriber sample's tests on 19.0 and
-  the four unit tests. The generated C compiles with Clang against the 13.23,
-  14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 headers, and the allocator fault
-  fixture that embeds it also with GCC.
+  Unit tests cover the parameter block and timeout conversion. The 31
+  replication connection tests pass on Linux x64 with PostgreSQL 13.23, 18.7 and
+  19.0, each with its own release's libpq, and on Windows x64 with 13.23, 17.12
+  and 19.0, as do the subscriber sample's tests on Linux 19.0 and the four unit
+  tests. The generated C compiles with Clang and MSVC against the 13.23, 14.25,
+  15.20, 16.16, 17.12, 18.7 and 19.0 headers, and with MSVC against 17.11 and
+  18.6, and the allocator fault fixture that embeds it also with GCC. The full
+  suites passed in the first CI run on Linux x64 and macOS ARM64 with
+  PostgreSQL 18.
 
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions

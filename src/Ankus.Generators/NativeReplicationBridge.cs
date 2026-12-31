@@ -81,7 +81,7 @@ internal static class NativeReplicationBridge
             AnkusLibpqConnection *(*connect_start)(const char *const *, const char *const *, int);
             int (*connect_poll)(AnkusLibpqConnection *);
             int (*status)(const AnkusLibpqConnection *);
-            int (*socket)(const AnkusLibpqConnection *);
+            int (*socket_of)(const AnkusLibpqConnection *);
             char *(*error_message)(const AnkusLibpqConnection *);
             void (*finish)(AnkusLibpqConnection *);
             AnkusLibpqOption *(*conninfo_parse)(const char *, char **);
@@ -232,7 +232,7 @@ internal static class NativeReplicationBridge
             ankus_libpq.connect_start = (AnkusLibpqConnection *(*)(const char *const *, const char *const *, int)) ankus_libpq_function("PQconnectStartParams");
             ankus_libpq.connect_poll = (int (*)(AnkusLibpqConnection *)) ankus_libpq_function("PQconnectPoll");
             ankus_libpq.status = (int (*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQstatus");
-            ankus_libpq.socket = (int (*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQsocket");
+            ankus_libpq.socket_of = (int (*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQsocket");
             ankus_libpq.error_message = (char *(*)(const AnkusLibpqConnection *)) ankus_libpq_function("PQerrorMessage");
             ankus_libpq.finish = (void (*)(AnkusLibpqConnection *)) ankus_libpq_function("PQfinish");
             ankus_libpq.conninfo_parse = (AnkusLibpqOption *(*)(const char *, char **)) ankus_libpq_function("PQconninfoParse");
@@ -376,7 +376,7 @@ internal static class NativeReplicationBridge
         {
             for (;;)
             {
-                pgsocket socket = (pgsocket) ankus_libpq.socket(connection);
+                pgsocket descriptor = (pgsocket) ankus_libpq.socket_of(connection);
                 long timeout = -1;
                 int events;
                 CHECK_FOR_INTERRUPTS();
@@ -389,10 +389,10 @@ internal static class NativeReplicationBridge
                         return ANKUS_REPLICATION_TIMED_OUT;
                 }
 
-                if (socket == PGINVALID_SOCKET)
+                if (descriptor == PGINVALID_SOCKET)
                     return ANKUS_REPLICATION_FAILED;
                 events = WaitLatchOrSocket(MyLatch, WL_LATCH_SET | WL_EXIT_ON_PM_DEATH | io | (deadline != 0 ? WL_TIMEOUT : 0),
-                    socket, timeout, wait_event);
+                    descriptor, timeout, wait_event);
                 if ((events & WL_LATCH_SET) != 0)
                     ResetLatch(MyLatch);
                 if ((events & io) != 0)
@@ -1536,7 +1536,7 @@ internal static class NativeReplicationBridge
                 }
 
                 events = WaitLatchOrSocket(MyLatch, WL_SOCKET_READABLE | WL_LATCH_SET | WL_EXIT_ON_PM_DEATH |
-                    (remaining >= 0 ? WL_TIMEOUT : 0), (pgsocket) ankus_libpq.socket(entry->connection), remaining, PG_WAIT_EXTENSION);
+                    (remaining >= 0 ? WL_TIMEOUT : 0), (pgsocket) ankus_libpq.socket_of(entry->connection), remaining, PG_WAIT_EXTENSION);
                 if ((events & WL_LATCH_SET) != 0)
                 {
                     ResetLatch(MyLatch);

@@ -273,9 +273,10 @@ public sealed partial class ReplicationConnectionTests(TestContext context)
     }
 
     /// <summary>
-    /// Releases with PostgreSQL's connection option safelist refuse an option it leaves out, such as libpq 18's
-    /// <c>sslkeylogfile</c>, before connecting, as <c>libpqwalreceiver</c> does. An older libpq rejects the option as
-    /// unknown, with the error each release's checks raise for an invalid connection string.
+    /// Releases with PostgreSQL's connection option safelist, 14.25, 15.20, 16.16, 17.12, 18.7 and later, refuse an
+    /// option it leaves out, such as libpq 18's <c>sslkeylogfile</c>, before connecting, as <c>libpqwalreceiver</c>
+    /// does. An older libpq rejects the option as unknown, with the error each release's checks raise for an invalid
+    /// connection string.
     /// </summary>
     /// <param name="replication">Whether it's a replication connection or an ordinary one.</param>
     [TestMethod]
@@ -296,7 +297,18 @@ public sealed partial class ReplicationConnectionTests(TestContext context)
         }
         else
         {
-            Assert.AreEqual(major >= 14 ? "PgException|42501|permission denied to set connection option \"sslkeylogfile\"|<null>" : "connected|ready",
+            int version = await ScalarAsync<int>(connection, "SELECT current_setting('server_version_num')::integer", token);
+            bool safelist = version >= major switch
+            {
+                13 => int.MaxValue,
+                14 => 140025,
+                15 => 150020,
+                16 => 160016,
+                17 => 170012,
+                18 => 180007,
+                _ => 0,
+            };
+            Assert.AreEqual(safelist ? "PgException|42501|permission denied to set connection option \"sslkeylogfile\"|<null>" : "connected|ready",
                 outcome);
         }
     }
