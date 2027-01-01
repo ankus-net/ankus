@@ -167,6 +167,7 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 | Startup-sized shared memory | `PgLwLock<THeader, TElement>`: a header and an array whose length a `[PgModuleLoad]` method chooses, such as one slot per `max_worker_processes`, behind one lightweight lock, with copies, indexers and span callbacks under the existing guard rules. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
 | Error context and exit cleanup | `PgErrorContext` adds lines to errors and messages raised while it is active, including managed exceptions. `PgProcess.OnExit` runs managed callbacks at process exit through one `before_shmem_exit` callback per process. `PG_ENSURE_ERROR_CLEANUP`'s FATAL case is covered by ordinary `try`/`finally`, because Ankus unwinds managed code before reporting a FATAL raised in a backend call. | Done; context and exit-callback tests pass on PostgreSQL 13, 18 and 19 |
 | Child processes | `PgChildProcess.Run` starts a program such as `pg_dump` with `posix_spawn` (Unix) or `CreateProcessW` (Windows), without .NET `Process` and its `SIGCHLD` handling, and waits on the latch so cancellation and termination stop it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
+| Role and privilege checks | `PgRole` checks what a given role may do, such as the session user that called a `SECURITY DEFINER` function or the remote role an apply worker writes for: membership, inherited privileges, `SET ROLE`, table and column privileges and row-level security, through `is_member_of_role`, `has_privs_of_role`, `member_can_set_role`, `pg_class_aclcheck`, `pg_attribute_aclcheck` and `check_enable_rls` with no subtransaction ([#308](https://github.com/ankus-net/ankus/issues/308)). | Done; backend tests pass on PostgreSQL 13–19 (Linux x64) |
 | Output plugin aliases | `AnkusOutputPluginAlias` items publish a generated C library per name, such as `pglogical_output`, that loads the extension library and forwards `_PG_output_plugin_init` to its managed plugin; install and package copy it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
 
 Order: the replication connection first, tested against the test cluster
@@ -379,6 +380,52 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   now wait for the release. The TLS cases report inconclusive on servers
   without OpenSSL, which `ankus init` source builds on Linux and macOS are
   unless given `--configure-flag=--with-ssl=openssl`.
+- `PgRole` finds roles and checks what a given role may do
+  ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,
+  where a hub's `SECURITY DEFINER` functions identify a spoke by its session
+  user and the apply worker checks the spoke's rights on each change.
+  `SessionUser` and `CurrentUser` match `session_user` and `current_user`, and
+  `Find` takes an exact name or an OID. `IsMemberOf`, `HasPrivilegesOf` and
+  `CanSetRole` call `is_member_of_role`, `has_privs_of_role` and, from
+  PostgreSQL 16, `member_can_set_role`; earlier versions let every member set a
+  role, so `CanSetRole` calls `is_member_of_role` there. `HasTablePrivilege`
+  and `HasColumnPrivilege`, by name or zero-based ordinal, check as
+  `has_table_privilege` and `has_column_privilege` do, through the `_ext`
+  checks that report a missing object from PostgreSQL 14 and through a lookup
+  just before each check on 13. `IsRowLevelSecurityActive` calls
+  `check_enable_rls` without raising for `row_security = off`. The checks run
+  in the memory bridge under `PG_TRY` with no subtransaction. A missing role,
+  relation or column, a call outside a transaction, a process with no user and
+  `MAINTAIN` before 17 return a status, and managed code raises `42704`,
+  `42P01`, `42703`, `25000`, `55000` or `0A000`, which the caller can catch and
+  continue. Names pass through a scratch context reset on each call.
+  `RoleTests` compare every answer with `pg_has_role`, `has_table_privilege`,
+  `has_column_privilege` and `row_security_active`, and with fixed
+  expectations: grants, revokes, `PUBLIC`, owners, superusers,
+  `pg_read_all_data`, `pg_write_all_data` and `MAINTAIN` on tables, views,
+  sequences and `pg_class`; `INHERIT`, `NOINHERIT` and two-level chains, and
+  PostgreSQL 16's per-grant `INHERIT` and `SET` options; column grants by name
+  and ordinal, system and dropped columns; a `SECURITY DEFINER` function under
+  `SET ROLE` and `SET SESSION AUTHORIZATION`, which sees the caller as the
+  session user and refuses `SET ROLE` with `42501`; row-level security with
+  `BYPASSRLS`, membership of a `BYPASSRLS` role, ownership, membership of the
+  owner, `FORCE` and `row_security = off`; every missing-object error caught in
+  the same call and raised to the client; a commit callback with no
+  transaction. A DEBUG5 run of 700 checks reports no `StartSubTransaction`, and
+  140,000 checks leave the backend's used memory within 64 KB.
+  `PgRoleTests` check the request encoding, argument validation and status
+  errors against a scripted bridge, and the worker connection test checks that
+  a worker raises `55000` before it connects and reports its role as both users
+  after. On Linux x64 with PostgreSQL 13.23, 14.25, 15.20, 16.16, 17.12, 18.7
+  and 19.0, `RoleTests` passed 9 of 9 on each, at 0.22 to 0.58 µs per check,
+  and on 14 through 19 the backend used no more memory after 140,000 checks
+  than after the first 14,000. #311's CI (52950131805) ran all 15,622 tests on
+  Linux x64 and macOS ARM64 with PostgreSQL 18 and Windows x64 with 17, with
+  none failed; macOS needed a second attempt after two build tests could not
+  resolve `api.nuget.org`. The checks took 0.14 to 0.28 µs each there.
+  CodeQL on the branch (52953436172), including the generated C, reported no
+  findings. Full suites on Linux x64 with PostgreSQL 13.23 and 19.0 ran all
+  15,622 tests with none failed and exit code 0.
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
   failed to build with them on, 857 of 1,076 errors in generated code

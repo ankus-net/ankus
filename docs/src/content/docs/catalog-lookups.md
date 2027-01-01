@@ -17,6 +17,9 @@ For routine metadata, use [`PgFunctions.GetInfo`](/calling-functions/#inspecting
 It copies the function-catalog fields and retains immutable metadata across
 callbacks and catalog changes. Native default trees have an explicit memory owner.
 
+[`PgRole`](/roles-and-privileges/) finds roles by name or OID and checks their
+membership, table and column privileges and row-level security.
+
 ## OID values and built-in constants
 
 PostgreSQL `oid` values use `uint` in Ankus. All 32 bits, including zero, remain
