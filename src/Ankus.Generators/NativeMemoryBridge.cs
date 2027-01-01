@@ -84,7 +84,7 @@ internal static class NativeMemoryBridge
             ANKUS_MEMORY_PROCESS_EXIT = 48,
             ANKUS_MEMORY_CHILD_PROCESS = 49,
             ANKUS_MEMORY_ROLE = 50,
-            ANKUS_MEMORY_FILE_SYSTEM = 51
+            ANKUS_MEMORY_FILE_SYSTEM = 53
         } AnkusMemoryOperation;
 
         typedef struct AnkusMemoryRequest

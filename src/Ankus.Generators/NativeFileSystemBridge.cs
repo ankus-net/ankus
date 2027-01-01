@@ -7,7 +7,7 @@ namespace Ankus.Generators;
 internal static class NativeFileSystemBridge
 {
     /// <summary>
-    /// Implements operation 51, the file system operations behind <c>PgFileSystem</c>.
+    /// Implements operation 53, the file system operations behind <c>PgFileSystem</c>.
     /// </summary>
     /// <remarks>
     /// Operation 1 reads the space of the file system that holds the UTF-8 path in <c>pointer</c> into the four 64-bit

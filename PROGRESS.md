@@ -297,7 +297,7 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   which `initdb -X` makes a symbolic link, or a junction on Windows, so
   `GetWalDirectory` resolves `DataDir/pg_wal` with `realpath` or the final path,
   which names a volume mounted only at a folder by that folder. The work runs in
-  the memory bridge as operation 51 with `malloc` only and no PostgreSQL call
+  the memory bridge as operation 53 with `malloc` only and no PostgreSQL call
   that can raise. A failure returns a status and errno or `GetLastError`, and
   managed code raises `DirectoryNotFoundException`,
   `UnauthorizedAccessException`, `PathTooLongException` or `IOException`, as

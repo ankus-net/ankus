@@ -531,7 +531,7 @@ internal enum NativeMemoryOperation
     /// <summary>
     /// Reads a file system's space, resolves a path or reads the data directory.
     /// </summary>
-    FileSystem = 51,
+    FileSystem = 53,
 }
 
 /// <summary>
