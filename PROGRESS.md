@@ -489,7 +489,10 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   handoff classes, 18 tests, left two segments on Linux x64 with 18.7 before the
   change and none after it, and none on macOS x64 with 18.7, where each earlier
   validation run had left two. The leftover segments were removed from the
-  runner and the validation machines.
+  runner and the validation machines. CI run 53130635325 on 1634e824 then
+  passed all 15,664 tests on each platform, with the same passed and skipped
+  counts as above, and left no segment on the macOS ARM64 runner. CodeQL
+  reported no findings.
 - `PgRole` finds roles and checks what a given role may do
   ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,
   where a hub's `SECURITY DEFINER` functions identify a spoke by its session
