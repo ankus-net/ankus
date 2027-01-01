@@ -13,19 +13,44 @@ namespace Ankus.IntegrationTests;
 /// include belongs in <c>postgresql.auto.conf</c>, where the harness writes
 /// <see cref="PostgresTestClusterOptions.PostgreSqlConfiguration"/>.
 /// </remarks>
-/// <param name="path">The file the server includes.</param>
-/// <param name="directory">The directory that holds the FIFO, or null on Windows.</param>
-/// <param name="pipe">The named pipe on Windows, or null on Unix.</param>
-/// <param name="opened">Our end of the gate, once the server has opened its own.</param>
-internal sealed class ConfigurationGate(string path, string? directory, NamedPipeServerStream? pipe, Task<IDisposable> opened)
-    : IAsyncDisposable
+internal sealed class ConfigurationGate : IAsyncDisposable
 {
+    private readonly string _path;
+
+    private readonly string? _directory;
+
+    private readonly NamedPipeServerStream? _pipe;
+
+    private readonly Task<IDisposable> _opened;
+
     private bool _released;
+
+    /// <summary>
+    /// Creates the named pipe on Windows, and starts waiting for a server to open the gate.
+    /// </summary>
+    /// <param name="path">The file the server includes.</param>
+    /// <param name="pipeName">The named pipe's name on Windows, or null for a FIFO that exists.</param>
+    /// <param name="directory">The directory that holds the FIFO, or null on Windows.</param>
+    private ConfigurationGate(string path, string? pipeName, string? directory)
+    {
+        _path = path;
+        _directory = directory;
+        if (pipeName is not null)
+        {
+            _pipe = new NamedPipeServerStream(pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            _opened = ConnectAsync(_pipe);
+        }
+        else
+        {
+            // Opening a FIFO to write waits until a reader opens it.
+            _opened = Task.Run<IDisposable>(() => File.OpenHandle(path, FileMode.Open, FileAccess.Write), CancellationToken.None);
+        }
+    }
 
     /// <summary>
     /// Gets the configuration line that includes the gate.
     /// </summary>
-    internal string Setting => "include '" + path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal) + "'";
+    internal string Setting => "include '" + _path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal) + "'";
 
     /// <summary>
     /// Creates a gate that waits for a server to open it.
@@ -37,8 +62,7 @@ internal sealed class ConfigurationGate(string path, string? directory, NamedPip
         if (OperatingSystem.IsWindows())
         {
             string name = "ankus-gate-" + Guid.NewGuid().ToString("N");
-            var server = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-            return new ConfigurationGate(@"\\.\pipe\" + name, null, server, ConnectAsync(server));
+            return new ConfigurationGate(@"\\.\pipe\" + name, name, null);
         }
 
         DirectoryInfo directory = Directory.CreateTempSubdirectory("ankus-gate-");
@@ -46,9 +70,7 @@ internal sealed class ConfigurationGate(string path, string? directory, NamedPip
         string[] arguments = [fifo];
         ProcessResult made = await ProcessRunner.RunAsync("mkfifo", arguments, new Dictionary<string, string?>(), token);
         made.EnsureSuccess("mkfifo", arguments);
-        // Opening a FIFO to write waits until a reader opens it.
-        return new ConfigurationGate(fifo, directory.FullName, null,
-            Task.Run<IDisposable>(() => File.OpenHandle(fifo, FileMode.Open, FileAccess.Write), CancellationToken.None));
+        return new ConfigurationGate(fifo, null, directory.FullName);
     }
 
     /// <summary>
@@ -61,7 +83,7 @@ internal sealed class ConfigurationGate(string path, string? directory, NamedPip
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromMinutes(2));
-        Task finished = await Task.WhenAny(opened, starting).WaitAsync(limit.Token);
+        Task finished = await Task.WhenAny(_opened, starting).WaitAsync(limit.Token);
         if (finished == starting)
         {
             await starting;
@@ -75,7 +97,7 @@ internal sealed class ConfigurationGate(string path, string? directory, NamedPip
     internal void Release()
     {
         _released = true;
-        opened.Result.Dispose();
+        _opened.Result.Dispose();
     }
 
     /// <summary>
@@ -84,30 +106,30 @@ internal sealed class ConfigurationGate(string path, string? directory, NamedPip
     /// <returns>A task completing after cleanup.</returns>
     public async ValueTask DisposeAsync()
     {
-        if (pipe is not null)
+        if (_pipe is not null)
         {
             // Closing the pipe ends a wait for a server that never connected.
-            await pipe.DisposeAsync();
-            Task connected = opened;
+            await _pipe.DisposeAsync();
+            Task connected = _opened;
             await connected.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             return;
         }
 
         if (!_released)
         {
-            if (!opened.IsCompleted)
+            if (!_opened.IsCompleted)
             {
                 // A reader of our own lets the writer's open return.
-                using SafeFileHandle reader = File.OpenHandle(path, FileMode.Open, FileAccess.Read);
-                (await opened).Dispose();
+                using SafeFileHandle reader = File.OpenHandle(_path, FileMode.Open, FileAccess.Read);
+                (await _opened).Dispose();
             }
             else
             {
-                opened.Result.Dispose();
+                _opened.Result.Dispose();
             }
         }
 
-        Directory.Delete(directory!, recursive: true);
+        Directory.Delete(_directory!, recursive: true);
     }
 
     private static async Task<IDisposable> ConnectAsync(NamedPipeServerStream pipe)
