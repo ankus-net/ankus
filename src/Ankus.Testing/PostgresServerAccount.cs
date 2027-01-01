@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -70,15 +71,16 @@ internal sealed class PostgresServerAccount
     /// Whether cancellation also terminates the tool's descendants. Another account's tools are run by <c>sudo</c>,
     /// and cancellation terminates only <c>sudo</c>.
     /// </param>
+    /// <param name="started">Receives the started tool, or the <c>sudo</c> process that runs it, before this returns.</param>
     /// <returns>The captured process result.</returns>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
-        string? workingDirectory = null, bool terminateProcessTree = true)
+        string? workingDirectory = null, bool terminateProcessTree = true, Action<Process>? started = null)
     {
         if (Name is null)
         {
             return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput, workingDirectory,
-                terminateProcessTree);
+                terminateProcessTree, started);
         }
 
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
@@ -91,7 +93,8 @@ internal sealed class PostgresServerAccount
         }
 
         return ProcessRunner.RunAsync("sudo", ["-u", Name, "--", .. command],
-            new Dictionary<string, string?>(), cancellationToken, captureOutput, workingDirectory: "/", terminateProcessTree: false);
+            new Dictionary<string, string?>(), cancellationToken, captureOutput, workingDirectory: "/", terminateProcessTree: false,
+            started: started);
     }
 
     /// <summary>
@@ -103,13 +106,14 @@ internal sealed class PostgresServerAccount
     /// <param name="cancellationToken">Cancels and terminates the process.</param>
     /// <param name="captureOutput">Whether to redirect output; otherwise the child inherits the host's handles.</param>
     /// <param name="terminateProcessTree">Whether cancellation also terminates the tool's descendants.</param>
+    /// <param name="started">Receives the started tool, or the <c>sudo</c> process that runs it, before this returns.</param>
     /// <returns>The successful process result.</returns>
     internal async Task<ProcessResult> RunCheckedAsync(string fileName, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
-        bool terminateProcessTree = true)
+        bool terminateProcessTree = true, Action<Process>? started = null)
     {
         ProcessResult result = await RunAsync(fileName, arguments, environment, cancellationToken, captureOutput,
-            terminateProcessTree: terminateProcessTree).ConfigureAwait(false);
+            terminateProcessTree: terminateProcessTree, started: started).ConfigureAwait(false);
         result.EnsureSuccess(fileName, arguments);
         return result;
     }
@@ -322,6 +326,51 @@ internal sealed class PostgresServerAccount
                 File.SetUnixFileMode(target, entry.UnixFileMode);
             }
         }
+    }
+
+    /// <summary>
+    /// Tells whether a file or directory exists, in a directory that only this account may be able to search.
+    /// </summary>
+    /// <param name="path">The absolute path.</param>
+    /// <returns>Whether the path exists.</returns>
+    internal bool Exists(string path)
+    {
+        if (Name is null)
+        {
+            return Path.Exists(path);
+        }
+
+        string[] arguments = ["sh", "-c", "if test -e \"$1\"; then echo yes; fi", "sh", path];
+        using Process process = StartSudo(arguments, redirectInput: false);
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        string text = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"sudo -u {Name} could not check '{path}' (exit {process.ExitCode}): {error.GetAwaiter().GetResult()}");
+        }
+
+        return text.Trim() == "yes";
+    }
+
+    /// <summary>
+    /// Sends a signal to processes running as this account.
+    /// </summary>
+    /// <remarks>
+    /// <c>kill</c> goes on past a process that has exited and reports it in its exit status, so the caller checks the
+    /// processes' state itself.
+    /// </remarks>
+    /// <param name="signal">The signal's name without its <c>SIG</c> prefix, such as <c>STOP</c>.</param>
+    /// <param name="processes">The process IDs.</param>
+    /// <returns>A task completing once the signals are sent.</returns>
+    internal Task SignalAsync(string signal, IReadOnlyCollection<int> processes)
+    {
+        string[] arguments =
+        [
+            "-c", "kill -s \"$0\" \"$@\"", signal, .. processes.Select(static process => process.ToString(CultureInfo.InvariantCulture)),
+        ];
+        return RunAsync("/bin/sh", arguments, new Dictionary<string, string?>(), CancellationToken.None);
     }
 
     /// <summary>

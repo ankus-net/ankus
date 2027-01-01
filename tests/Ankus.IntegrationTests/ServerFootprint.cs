@@ -1,82 +1,189 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using Ankus.Testing;
 
 namespace Ankus.IntegrationTests;
 
 /// <summary>
-/// A running test server's postmaster and, on Unix, the System V shared memory segment it created, read from the data
-/// directory's <c>postmaster.pid</c>, so a test can check that nothing of the server outlives its cluster.
+/// A test server's postmaster, so a test can check that nothing of the server outlives its cluster: its processes, its
+/// System V shared memory segment on Unix, and its data directory's interlock.
 /// </summary>
 /// <remarks>
 /// A postmaster that exits on its own, in any shutdown mode, waits for its other processes, removes its segment and
 /// logs <c>database system is shut down</c>. One that is killed does none of that, and macOS allows only 32 segments by
 /// default, so each one left behind brings a failing <c>initdb</c> closer.
 /// </remarks>
-/// <param name="postmaster">The postmaster, whose handle keeps Windows from giving its ID to another process.</param>
-/// <param name="segment">The segment's key and ID, or null on Windows.</param>
-internal sealed class ServerFootprint(Process postmaster, (ulong Key, ulong Id)? segment) : IDisposable
+/// <param name="processId">The postmaster's process ID.</param>
+/// <param name="postmaster">The postmaster, whose handle keeps Windows from giving its ID to another process, or null.</param>
+internal sealed class ServerFootprint(int processId, Process? postmaster) : IDisposable
 {
+    private const string Starting = "starting PostgreSQL";
     private const string ShutDown = "database system is shut down";
 
     /// <summary>
-    /// Reads the footprint of the server running in a data directory, after it has created its shared memory.
+    /// Reads the footprint of the server running in a data directory from its <c>postmaster.pid</c>.
     /// </summary>
     /// <param name="dataDirectory">The server's data directory.</param>
     /// <returns>The footprint, which the caller disposes.</returns>
     internal static ServerFootprint Read(string dataDirectory)
     {
         string[] lines = File.ReadAllLines(Path.Join(dataDirectory, "postmaster.pid"));
-        Process process = Process.GetProcessById(int.Parse(lines[0], CultureInfo.InvariantCulture));
+        int id = int.Parse(lines[0], CultureInfo.InvariantCulture);
+        Process process = Process.GetProcessById(id);
         _ = process.SafeHandle;
-        (ulong Key, ulong Id)? created = null;
-        if (!OperatingSystem.IsWindows())
-        {
-            // The seventh line holds the key and ID that PostgreSQL records once it has created the segment.
-            Assert.IsGreaterThanOrEqualTo(7, lines.Length);
-            string[] fields = lines[6].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            created = (ulong.Parse(fields[0], CultureInfo.InvariantCulture), ulong.Parse(fields[1], CultureInfo.InvariantCulture));
-        }
-
-        return new ServerFootprint(process, created);
+        return new ServerFootprint(id, process);
     }
 
     /// <summary>
-    /// Asserts that the postmaster has exited, that its segment is gone, and that it exited on its own after the
-    /// cluster's last start.
+    /// Reads the footprint of the server that a cluster's log last records starting, for a server whose data directory
+    /// is already gone.
     /// </summary>
-    /// <param name="cluster">The disposed cluster, whose log remains.</param>
-    /// <param name="token">Cancels waiting and listing segments.</param>
-    /// <returns>A task completing when the checks pass.</returns>
-    internal async Task AssertGoneAsync(PostgresTestCluster cluster, CancellationToken token)
+    /// <param name="cluster">The cluster, whose log remains after disposal.</param>
+    /// <returns>The footprint, which the caller disposes.</returns>
+    internal static ServerFootprint FromLog(PostgresTestCluster cluster)
     {
-        // pg_ctl stop returns once the postmaster removes postmaster.pid, the last thing it does before it exits.
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
-        await postmaster.WaitForExitAsync(limit.Token);
-        if (segment is (ulong key, ulong id))
+        string log = cluster.ReadServerLog();
+        int start = log.LastIndexOf(Starting, StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start, "The server never logged its start.");
+        // log_line_prefix is '[%m] [%p] [%c] [%a]: ', so the second field is the postmaster's process ID.
+        int line = log.LastIndexOf('\n', start) + 1;
+        int open = log.IndexOf("] [", line, StringComparison.Ordinal) + 3;
+        int close = log.IndexOf(']', open);
+        return new ServerFootprint(int.Parse(log.AsSpan(open, close - open), CultureInfo.InvariantCulture), null);
+    }
+
+    /// <summary>
+    /// Finds the footprint of a postmaster that is starting in a data directory from the process list, for a server
+    /// that has not yet written <c>postmaster.pid</c>.
+    /// </summary>
+    /// <param name="dataDirectory">The server's data directory, whose name is unique.</param>
+    /// <param name="token">Cancels listing processes.</param>
+    /// <returns>The footprint, which the caller disposes.</returns>
+    internal static async Task<ServerFootprint> FindStartingAsync(string dataDirectory, CancellationToken token)
+    {
+        string fileName;
+        string[] arguments;
+        if (OperatingSystem.IsWindows())
         {
-            string[] arguments = ["-m"];
-            ProcessResult listing = await ProcessRunner.RunAsync("ipcs", arguments, new Dictionary<string, string?>(), token);
-            listing.EnsureSuccess("ipcs", arguments);
-            string shmid = id.ToString(CultureInfo.InvariantCulture);
-            // Linux lists the key before the ID and macOS after it, both in hexadecimal.
-            bool remains = listing.StandardOutput.Split('\n').Any(line =>
-            {
-                string[] fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                return fields.Contains(shmid) && fields.Any(field => field.StartsWith("0x", StringComparison.Ordinal) &&
-                    ulong.TryParse(field.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong value) &&
-                    value == key);
-            });
-            Assert.IsFalse(remains, $"Shared memory segment {shmid} with key {key} remains:\n{listing.StandardOutput}");
+            // .NET does not read another process's command line on Windows, and CIM does.
+            const string Script = "Get-CimInstance Win32_Process -Filter \"Name = 'postgres.exe'\" | " +
+                "ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }";
+            fileName = "powershell.exe";
+            arguments = ["-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Script))];
+        }
+        else
+        {
+            fileName = "ps";
+            arguments = ["-A", "-ww", "-o", "pid=", "-o", "args="];
         }
 
-        string log = cluster.ReadServerLog();
-        int start = log.LastIndexOf("starting PostgreSQL", StringComparison.Ordinal);
-        Assert.IsGreaterThanOrEqualTo(0, start);
-        Assert.Contains(ShutDown, log[start..]);
+        ProcessResult listing = await ProcessRunner.RunAsync(fileName, arguments, new Dictionary<string, string?>(), token);
+        listing.EnsureSuccess(fileName, arguments);
+        // pg_ctl names the data directory on the postmaster's command line, and on Unix the postmaster keeps the
+        // command line until it starts other processes, which change their own.
+        string name = Path.GetFileName(dataDirectory);
+        int[] postmasters =
+        [
+            .. listing.StandardOutput.Split('\n')
+                .Select(static line => line.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries))
+                .Where(fields => fields.Length == 2 && fields[1].Contains(name, StringComparison.Ordinal) &&
+                    (OperatingSystem.IsWindows() || Path.GetFileName(fields[1].Split(' ')[0]) == "postgres"))
+                .Select(static fields => int.Parse(fields[0], CultureInfo.InvariantCulture)),
+        ];
+        int id = Assert.ContainsSingle(postmasters, $"No single postmaster runs in {dataDirectory}:\n{listing.StandardOutput}");
+        Process process = Process.GetProcessById(id);
+        _ = process.SafeHandle;
+        return new ServerFootprint(id, process);
+    }
+
+    /// <summary>
+    /// Asserts that the postmaster has exited, or does within two seconds, and that on Unix no segment it created
+    /// remains, for a server that should have ended already and whose log does not record it, such as one ended before
+    /// it wrote <c>postmaster.pid</c>.
+    /// </summary>
+    /// <param name="token">Cancels waiting and listing segments.</param>
+    /// <returns>A task completing when the checks pass.</returns>
+    internal Task AssertGoneAsync(CancellationToken token)
+    {
+        Assert.IsNotNull(postmaster, "A footprint without the postmaster's handle needs the cluster's log.");
+        return CheckGoneAsync(null, TimeSpan.FromSeconds(2), token);
+    }
+
+    /// <summary>
+    /// Asserts that the postmaster has exited, that on Unix no segment it created remains, and that it exited on its
+    /// own after the cluster's last start.
+    /// </summary>
+    /// <param name="cluster">The cluster, whose log remains after disposal.</param>
+    /// <param name="token">Cancels waiting and listing segments.</param>
+    /// <returns>A task completing when the checks pass.</returns>
+    internal Task AssertGoneAsync(PostgresTestCluster cluster, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(cluster);
+        return CheckGoneAsync(cluster, TimeSpan.FromSeconds(30), token);
+    }
+
+    /// <summary>
+    /// Waits for the postmaster to exit, asserts that it has and that on Unix no segment it created remains, and, given
+    /// the cluster, that its log records the shutdown.
+    /// </summary>
+    /// <param name="cluster">The cluster whose log records the server, or null.</param>
+    /// <param name="wait">How long the postmaster may take to exit.</param>
+    /// <param name="token">Cancels waiting and listing segments.</param>
+    /// <returns>A task completing when the checks pass.</returns>
+    private async Task CheckGoneAsync(PostgresTestCluster? cluster, TimeSpan wait, CancellationToken token)
+    {
+        // pg_ctl stop returns once the postmaster removes postmaster.pid, which it does just before it exits. Without a
+        // handle, the log's last line says when it has.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(wait);
+        try
+        {
+            if (postmaster is not null)
+            {
+                await postmaster.WaitForExitAsync(limit.Token);
+            }
+            else if (cluster is not null)
+            {
+                while (!HasShutDown(cluster.ReadServerLog()))
+                {
+                    await Task.Delay(50, limit.Token);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            // The assertions below report what remains.
+        }
+
+        Assert.IsFalse(postmaster is { HasExited: false }, $"Postmaster {processId} is still running.");
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux and macOS both list a creator column, though at different positions.
+            string[] arguments = ["-m", "-p"];
+            ProcessResult listing = await ProcessRunner.RunAsync("ipcs", arguments, new Dictionary<string, string?>(), token);
+            listing.EnsureSuccess("ipcs", arguments);
+            string[][] rows = [.. listing.StandardOutput.Split('\n').Select(row => row.Split(' ', StringSplitOptions.RemoveEmptyEntries))];
+            int header = Array.FindIndex(rows, row => row.Contains("cpid", StringComparer.OrdinalIgnoreCase));
+            Assert.IsGreaterThanOrEqualTo(0, header, $"ipcs listed no creators:\n{listing.StandardOutput}");
+            int column = Array.FindIndex(rows[header], field => field.Equals("cpid", StringComparison.OrdinalIgnoreCase));
+            string creator = processId.ToString(CultureInfo.InvariantCulture);
+            Assert.DoesNotContain(row => row.Length > column && row[column] == creator, rows.Skip(header + 1),
+                $"A shared memory segment that postmaster {creator} created remains:\n{listing.StandardOutput}");
+        }
+
+        if (cluster is not null)
+        {
+            Assert.IsTrue(HasShutDown(cluster.ReadServerLog()), $"Postmaster {processId} did not log its shutdown.");
+        }
     }
 
     /// <inheritdoc/>
-    public void Dispose() => postmaster.Dispose();
+    public void Dispose() => postmaster?.Dispose();
+
+    private static bool HasShutDown(string log)
+    {
+        int start = log.LastIndexOf(Starting, StringComparison.Ordinal);
+        return start >= 0 && log.AsSpan(start).Contains(ShutDown, StringComparison.Ordinal);
+    }
 }

@@ -412,9 +412,60 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   and port handoff tests passed on all three, 37 of 38 with the run-as case
   skipped, and left no segment. The full suite with 18.7 on Debian 13 x64 then
   ran 15,640 tests, of which 15,580 passed, 60 skipped and none failed (exit 0),
-  and left no segment. The TLS cases report inconclusive on servers
-  without OpenSSL, which `ankus init` source builds on Linux and macOS are
-  unless given `--configure-flag=--with-ssl=openssl`.
+  and left no segment. Review then found that a start canceled before the
+  server had written `postmaster.pid` left that server running: the stop or
+  disposal after it found no server through `pg_ctl status`, which reads that
+  file, and deleted the data directory while the server started. A canceled
+  start now ends `pg_ctl` only once `postmaster.pid` names a postmaster that
+  started no more than two seconds before `pg_ctl` did, as `pg_ctl` itself
+  checks, and that differs from the file read before the start, or once
+  `pg_ctl` has exited. Two tests hold a first start and a restart in an
+  `include` of a FIFO, or of a named pipe on Windows, cancel them there, and
+  check that the start waits, then throws `OperationCanceledException`, and
+  that the postmaster exits without leaving a segment and logs its shutdown.
+  Without the change both failed on Linux x64, Windows x64 and macOS x64,
+  where the start returned at once. With 18.7, restarts canceled after 0 to
+  200 ms left a running postmaster and a data directory that disposal could
+  not delete in 8 of 28 on Windows x64, all canceled between 30 and 100 ms.
+  Two more left a suspended `cmd.exe`, which `pg_ctl` creates suspended and
+  had not resumed when it was ended, and which kept the test host's output
+  open. On Linux x64, where the server writes the file
+  within 10 ms, restarts canceled after 1 to 12 ms left the directory in 4 of
+  33, between 2 and 5 ms. On macOS x64, restarts canceled after 56 to 74 ms
+  left it in 1 of 45, at 58 ms. With the change none of 28 restarts on Windows
+  x64, 42 on Linux x64 and 83 on macOS x64 left anything. The restart and port
+  handoff tests, 20 with their data rows, passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64, Windows x64 and macOS x64.
+  The full suite with 18.7 on Debian 13 x64 then ran 15,642 tests, of which
+  15,582 passed, 60 skipped and none failed (exit 0), and left no segment.
+  Review then found that a start whose `StartupTimeout` passed while the server
+  was held still returned before `postmaster.pid` existed. `pg_ctl` had the
+  same timeout and exited a second or two after the start's own, and the held
+  postmaster went on running where no stop could find it. PostgreSQL 13 to 19
+  all write `postmaster.pid` before they create shared memory. `pg_ctl` now
+  waits for `StartupTimeout` plus `ShutdownTimeout` plus 30 seconds, and the
+  start waits up to `ShutdownTimeout` for the file. If it is still missing, on
+  Linux and macOS the start sends `SIGSTOP` to `pg_ctl` and the processes under
+  it, waits until they have stopped and checks for the file again, then kills
+  them if it is still missing, or continues them for a stop or disposal if the
+  server wrote it in between. On Windows, where shared memory goes with its
+  last process, the start ends `pg_ctl`'s process tree. Four tests hold a
+  first start and a restart past a 15 second `StartupTimeout`, releasing the
+  server in two of them and never in the other two, and the first start that
+  is never released also runs as another account. Each checks that the start
+  throws the startup timeout and that no postmaster or segment remains.
+  Without the change all four failed with 18.7 on Linux x64 and Windows x64.
+  The start returned once `pg_ctl`'s own 15 seconds ran out, and the
+  never-released postmasters were still running. With it the restart and port
+  handoff tests and the run-as cluster test passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64 (Debian 13), 26 each with the
+  run-as cases, and the restart and port handoff tests passed with the same
+  versions on Windows x64, 24 of 25 each with the run-as case skipped. The full
+  suite with 18.7 on Debian 13 x64 then ran 15,647 tests, of which 15,587
+  passed, 60 skipped and none failed (exit 0), and left no segment. The TLS
+  cases report inconclusive on servers without OpenSSL, which `ankus init`
+  source builds on Linux and macOS are unless given
+  `--configure-flag=--with-ssl=openssl`.
 - Test clusters restore base backups and copies, start streaming standbys and
   upgrade with `pg_upgrade` ([#314](https://github.com/ankus-net/ankus/issues/314)),
   which worf's pull mode needs for restore, failover and upgrade tests.
