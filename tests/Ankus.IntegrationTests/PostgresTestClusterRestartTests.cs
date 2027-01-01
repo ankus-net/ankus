@@ -195,7 +195,8 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
     /// <summary>
     /// A first start that runs out of time while <c>pg_ctl</c> waits for the server fails with the server log, and the
     /// failed cluster's data directory is removed. The server waits in archive recovery for a
-    /// <c>restore_command</c> that the test releases.
+    /// <c>restore_command</c> that the test releases, and the cleanup shuts it down without leaving a process or its
+    /// shared memory behind.
     /// </summary>
     [TestMethod]
     public async Task StartsThatRunOutOfTimeReportTheLog()
@@ -213,12 +214,14 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
                 File.WriteAllText(Path.Join(cluster.DataDirectory, "recovery.signal"), string.Empty);
             }, token);
             await WaitForRestoreAsync(gate.FullName, starting, token);
+            Assert.IsNotNull(attempt);
+            using ServerFootprint footprint = ServerFootprint.Read(attempt.DataDirectory);
             Assert.AreEqual(1, clock.Expire());
             await File.WriteAllTextAsync(Path.Join(gate.FullName, "release"), string.Empty, token);
             InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting);
-            Assert.IsNotNull(attempt);
             AssertStartupTimeout(error, options, attempt.LogFilePath);
             Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
+            await footprint.AssertGoneAsync(attempt, token);
         }
         finally
         {
@@ -228,7 +231,8 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
 
     /// <summary>
     /// A restart that runs out of time while <c>pg_ctl</c> waits for the server fails with the server log, and the
-    /// cluster's disposal still stops whatever remains of the server. The caller's token was never canceled.
+    /// cluster's disposal still shuts the server down without leaving a process or its shared memory behind. The
+    /// caller's token was never canceled.
     /// </summary>
     [TestMethod]
     public async Task RestartsThatRunOutOfTimeReportTheLog()
@@ -246,11 +250,14 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
                 await cluster.StopAsync(cancellationToken: token);
                 Task restarting = cluster.StartAsync(token);
                 await WaitForRestoreAsync(gate.FullName, restarting, token);
+                using ServerFootprint footprint = ServerFootprint.Read(cluster.DataDirectory);
                 Assert.AreEqual(1, clock.Expire());
                 await File.WriteAllTextAsync(Path.Join(gate.FullName, "release"), string.Empty, token);
                 InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting);
                 AssertStartupTimeout(error, options, cluster.LogFilePath);
                 Assert.IsFalse(token.IsCancellationRequested);
+                await cluster.DisposeAsync();
+                await footprint.AssertGoneAsync(cluster, token);
             }
 
             Assert.IsFalse(Directory.Exists(cluster.DataDirectory));
