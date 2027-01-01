@@ -6,7 +6,8 @@ namespace Ankus;
 public enum PgMessageChannelResult
 {
     /// <summary>
-    /// The whole message was sent or received.
+    /// The whole message was sent or received. The call may have cleared a <see cref="PgLatch.Set"/> wakeup that came
+    /// while it waited, so check what such a wakeup signals.
     /// </summary>
     Success,
     /// <summary>

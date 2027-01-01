@@ -344,10 +344,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   queue pass in pieces and cancellation, `statement_timeout`, termination and
   timeouts end every wait. A receive that finds the latch set and no whole
   message ready returns `Woken`, as `PgReplicationConnection.Receive` does, so
-  a process can wait for a message and a `PgLatch.Set` wakeup together. The
-  queue also sets the latch as the other side writes and reads, so callers
-  check their condition and receive again. A send keeps waiting and clears a
-  wakeup. A send that ends early must be repeated with the same bytes. In a
+  a process can wait for a message and a `PgLatch.Set` wakeup together. A
+  receive clears the latch each time its wait finds it set, so a wakeup that
+  comes with a message is returned as `Success` and gone, and callers check
+  their condition after every receive, as after a send, which keeps waiting and
+  clears a wakeup. The queue also sets the latch as the other side writes and
+  reads. Queue and latch waits reset the latch only when `WaitLatch` reports
+  `WL_LATCH_SET`, as the logical apply worker does after its timed wait, because
+  a reset after a timeout loses a wakeup that comes between the two. `shm_mq`'s
+  own waits on 13 through 19 reset unconditionally, but they have no timeout. A
+  send that ends early must be repeated with the same bytes. In a
   worker a termination request returns `Terminated`, and a cancellation outside
   a transaction is recovered as for `PgBackgroundWorker.Wait`. `PgLatch.Set`
   looks a PID up with `BackendPidGetProc` and then every `PGPROC`, which finds
@@ -357,7 +363,7 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   native operations are numbers 51 and 52, after the role operation's 50
   ([#311](https://github.com/ankus-net/ankus/pull/311)), and a generator test
   checks that each native operation number matches the runtime's. pgrx has no
-  counterpart. The `ankus_message_channel` test extension's 19 integration
+  counterpart. The `ankus_message_channel` test extension's 23 integration
   tests cover messages of 0 bytes to 3 MB through 1,024-byte queues both ways, a
   worker that exits partway through a message, a backend session that ends
   partway through one, cancellation and termination of each side while it
@@ -365,17 +371,29 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   rule, a worker that stops before attaching, a refused second peer, segment
   removal at session end and after `Dispose`, a backend woken in `Receive` by
   `PgLatch.Set` from another session and a send that keeps waiting through one,
-  and latch wakeups of a backend and of a worker outside the process array.
-  Before the wakeup change, the receive kept waiting after `PgLatch.Set` until
-  the 30-second command timeout. On Linux x64 with SDK 10.0.405, these tests and
-  the background-worker, backend signal and subscriber tests, 30 in all, passed
-  on each of PostgreSQL 13 through 19 with 1 macOS-only test skipped and exit
-  code 0. The runtime unit tests for the new APIs and worker options passed 65
-  of 65, and the complete PostgreSQL 18 suite ran 15,630 tests with none failed
-  and exit code 0. Before the wakeup change, #312's CI (52977331711) ran all
-  15,628 tests on Linux x64 and macOS ARM64 with PostgreSQL 18 and Windows x64
-  with PostgreSQL 17 with none failed, and CodeQL (52977367324), with its C
-  analysis, reported no findings.
+  latch wakeups of a backend and of a worker outside the process array, a
+  wakeup that comes with the worker's echo, and wakeups that come as a timed
+  receive, send and latch wait time out. For the last two the test pauses the
+  backend's process in its wait (`SIGSTOP` on Linux and macOS,
+  `NtSuspendProcess` on Windows) while another session sets its latch, so the
+  echo and the timeout come before the backend runs again. The receive then
+  returns the echo with the latch clear, and the backend sees the signal only
+  because it checks before every receive. Linux ends a paused wait with
+  `EINTR`, and PostgreSQL then reports the timeout that passed, so on Linux each
+  timed wait must return `TimedOut` or false with the latch still set. A wait
+  that one of PostgreSQL's own wakeups ends before the pause is tried again, up
+  to three times. With the unconditional reset and a loop that checked only
+  after `Woken`, all four failed on PostgreSQL 18.7: each timed wait returned
+  with the latch clear, and the signal was seen only after an unrelated wakeup
+  almost 10 seconds later. With the change, on Linux x64 (Debian 13, SDK
+  10.0.405) the 23 tests passed on each of PostgreSQL 13.23, 14.25, 15.20,
+  16.16, 17.12 and 19.0 with exit code 0, and on Windows x64 with PostgreSQL
+  17.7 they passed 23 of 23 with exit code 0. After merging #311, the complete
+  PostgreSQL 18.7 suite ran 15,654 tests with none failed and exit code 0. At
+  the previous commit, #312's CI (53045635691) ran all 15,630 tests on Linux
+  x64 and macOS ARM64 with PostgreSQL 18 and Windows x64 with PostgreSQL 17
+  with none failed, and CodeQL (53045635688, and 53045721093 for the C
+  analysis) reported no findings.
 
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions

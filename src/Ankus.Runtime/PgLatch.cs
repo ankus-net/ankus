@@ -21,8 +21,8 @@ public static class PgLatch
     /// <returns>Whether a PostgreSQL process with that ID was found.</returns>
     /// <remarks>
     /// The process wakes from <see cref="Wait"/>, and from <see cref="PgMessageChannel.Receive"/> with
-    /// <see cref="PgMessageChannelResult.Woken"/>; a <see cref="PgMessageChannel.Send"/> keeps waiting and clears the
-    /// wakeup. Backends and background workers are found, including workers without database access. A process that has just
+    /// <see cref="PgMessageChannelResult.Woken"/> or with a message that arrived at the same time. A
+    /// <see cref="PgMessageChannel.Send"/> keeps waiting and clears the wakeup. Backends and background workers are found, including workers without database access. A process that has just
     /// started is found once PostgreSQL has set up its process entry. The process may exit between the lookup and the
     /// wakeup, and another process may reuse its entry; that process sees a wakeup it rechecks and ignores.
     /// </remarks>
@@ -40,8 +40,9 @@ public static class PgLatch
     /// <returns>True when the latch was set, or when a background worker has been asked to stop; false when the
     /// timeout passed.</returns>
     /// <remarks>
-    /// The wait resets the latch and then processes interrupts, so cancellation and <c>statement_timeout</c> end it with
-    /// an exception and termination ends the backend. A background worker checks
+    /// The wait resets the latch when it finds it set and then processes interrupts, so cancellation and
+    /// <c>statement_timeout</c> end it with an exception and termination ends the backend. A wait that times out leaves
+    /// the latch alone, so a wakeup that comes just then stays for the next wait. A background worker checks
     /// <see cref="PgBackgroundWorker.CanContinue"/> after it returns. The wait shows as <c>Extension</c> in
     /// <c>pg_stat_activity</c>.
     /// </remarks>

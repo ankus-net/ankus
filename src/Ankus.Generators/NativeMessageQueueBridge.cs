@@ -7,15 +7,17 @@ namespace Ankus.Generators;
 internal static class NativeMessageQueueBridge
 {
     /// <summary>
-    /// Implements operation 50 for <c>PgMessageChannel</c> and operation 51 for <c>PgLatch</c>.
+    /// Implements operation 51 for <c>PgMessageChannel</c> and operation 52 for <c>PgLatch</c>.
     /// </summary>
     /// <remarks>
-    /// Operation 50: 0 creates a segment holding one queue in each direction, 1 attaches to one as its other side, 2
-    /// records the dynamic worker expected to attach, 3 sends, 4 receives and 5 detaches. Operation 51: 0 sets the latch
+    /// Operation 51: 0 creates a segment holding one queue in each direction, 1 attaches to one as its other side, 2
+    /// records the dynamic worker expected to attach, 3 sends, 4 receives and 5 detaches. Operation 52: 0 sets the latch
     /// of the process with a PID and 1 waits on this process's latch. A queue's handles and receive buffer live in its
     /// own memory context under <c>TopMemoryContext</c>, and its mapping is pinned, so it lasts until it is disposed or
     /// the process exits. Sends and receives use <c>shm_mq</c>'s no-wait mode and wait on the latch between attempts,
     /// so cancellation, timeouts and termination end the wait; a worker that is asked to stop gets a result instead.
+    /// A wait resets the latch only when it reports the latch set, so a wakeup that comes as the timeout passes stays
+    /// for the next wait.
     /// </remarks>
     internal const string Source = """
 
@@ -268,7 +270,8 @@ internal static class NativeMessageQueueBridge
 
         /* Waits once on the latch for a send or receive. Returns 0 when the timeout has passed, 1 to try again after
          * the timeout's own wakeup, 2 when the latch was set and 3 when a worker has been asked to stop. A backend
-         * whose postmaster has died exits as other backends do. */
+         * whose postmaster has died exits as other backends do. The latch is reset only when the wait reports it, as
+         * the logical apply worker does, because a reset after a timeout would lose a wakeup that came just then. */
         static int
         ankus_queue_wait(long timeout, TimestampTz deadline, uint32 wait_event)
         {
@@ -287,7 +290,8 @@ internal static class NativeMessageQueueBridge
 
             events = WaitLatch(MyLatch, WL_LATCH_SET | WL_POSTMASTER_DEATH | (remaining >= 0 ? WL_TIMEOUT : 0),
                 remaining, wait_event);
-            ResetLatch(MyLatch);
+            if ((events & WL_LATCH_SET) != 0)
+                ResetLatch(MyLatch);
             if ((events & WL_POSTMASTER_DEATH) != 0)
             {
                 if (ankus_worker_active)
@@ -335,7 +339,8 @@ internal static class NativeMessageQueueBridge
         }
 
         /* result->value as for sends, or 4 when the latch was set and no whole message was ready, such as after
-         * PgLatch.Set; the sender also sets it as it writes. A received message is borrowed until the queue's next
+         * PgLatch.Set; the sender also sets it as it writes. A wakeup that comes with a message, or with the other
+         * side's detach, is reset and reported as that result. A received message is borrowed until the queue's next
          * receive. A sender that detaches after writing whole messages leaves them to be received first. */
         static void
         ankus_queue_receive(struct AnkusMessageQueue *queue, AnkusMemoryRequest *request, AnkusMemoryResult *result)
@@ -503,7 +508,9 @@ internal static class NativeMessageQueueBridge
                 long timeout = (long) request->value;
                 int events = WaitLatch(MyLatch, WL_LATCH_SET | WL_POSTMASTER_DEATH | (timeout >= 0 ? WL_TIMEOUT : 0),
                     timeout >= 0 ? timeout : 0, PG_WAIT_EXTENSION);
-                ResetLatch(MyLatch);
+                /* As for queue waits, a wakeup that comes as the timeout passes stays for the next wait. */
+                if ((events & WL_LATCH_SET) != 0)
+                    ResetLatch(MyLatch);
                 if ((events & WL_POSTMASTER_DEATH) != 0)
                 {
                     if (ankus_worker_active)

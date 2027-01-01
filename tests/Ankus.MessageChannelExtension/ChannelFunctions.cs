@@ -105,6 +105,52 @@ public static unsafe class ChannelFunctions
     }
 
     /// <summary>
+    /// Receives from the worker until a row with the key appears in <c>latch_signals</c>, checking for it before every
+    /// receive, as a process that waits for messages and <c>PgLatch.Set</c> wakeups together must.
+    /// </summary>
+    /// <param name="key">The key to wait for.</param>
+    /// <returns>Each receive's result followed by a semicolon, and then whether this backend's latch was still set.</returns>
+    [PgFunction(Name = "channel_receive_until_signal")]
+    public static string ReceiveUntilSignal(string key)
+    {
+        StringBuilder results = new();
+        while (!Signaled(key))
+        {
+            PgMessageChannelResult result = Channel.Receive(out byte[] message);
+            results.Append(result == PgMessageChannelResult.Success ? Describe(message) : result.ToString()).Append(';');
+            if (result is not (PgMessageChannelResult.Success or PgMessageChannelResult.Woken))
+            {
+                break;
+            }
+        }
+
+        return results.Append(PgLatch.Wait(TimeSpan.Zero) ? "latch set" : "latch clear").ToString();
+    }
+
+    /// <summary>
+    /// Clears this backend's latch, waits once with a timeout to receive, to send or on the latch, and then reports
+    /// whether the latch is set.
+    /// </summary>
+    /// <param name="wait"><c>receive</c>, <c>send</c> or <c>latch</c>.</param>
+    /// <param name="timeout">The timeout in milliseconds.</param>
+    /// <param name="message">The message to send.</param>
+    /// <returns>The wait's result, then <c>kept</c> when the latch is still set or <c>clear</c>.</returns>
+    [PgFunction(Name = "latch_timed_wait")]
+    public static string TimedWait(string wait, int timeout, byte[] message)
+    {
+        _ = PgLatch.Wait(TimeSpan.Zero);
+        TimeSpan limit = TimeSpan.FromMilliseconds(timeout);
+        string result = wait switch
+        {
+            "receive" => Channel.Receive(out _, limit).ToString(),
+            "send" => Channel.Send(message, limit).ToString(),
+            "latch" => PgLatch.Wait(limit).ToString(),
+            _ => throw new ArgumentException("Unknown wait.", nameof(wait)),
+        };
+        return result + "|" + (PgLatch.Wait(TimeSpan.Zero) ? "kept" : "clear");
+    }
+
+    /// <summary>
     /// Disposes the channel, which detaches this backend.
     /// </summary>
     [PgFunction(Name = "channel_close")]
@@ -194,7 +240,7 @@ public static unsafe class ChannelFunctions
         long deadline = Stopwatch.GetTimestamp() + timeout * Stopwatch.Frequency / 1000;
         while (true)
         {
-            if (Spi.ExecuteScalar<bool>("SELECT EXISTS(SELECT FROM latch_signals WHERE key = $1)", SpiParameter.Create(key)))
+            if (Signaled(key))
             {
                 return true;
             }
@@ -226,6 +272,9 @@ public static unsafe class ChannelFunctions
         => "Success|" + message.Length + "|" + Convert.ToHexStringLower(SHA256.HashData(message));
 
     private static PgMessageChannel Channel => s_channel ?? throw new InvalidOperationException("This backend has no channel.");
+
+    private static bool Signaled(string key)
+        => Spi.ExecuteScalar<bool>("SELECT EXISTS(SELECT FROM latch_signals WHERE key = $1)", SpiParameter.Create(key));
 
     private static TimeSpan? Timeout(int? milliseconds) => milliseconds is int value ? TimeSpan.FromMilliseconds(value) : null;
 

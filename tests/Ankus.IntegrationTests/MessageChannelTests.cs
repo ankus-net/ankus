@@ -442,6 +442,108 @@ public sealed class MessageChannelTests(TestContext context)
     }
 
     /// <summary>
+    /// Another session records a signal and sets the backend's latch while the worker's echo arrives, all while the
+    /// backend's process is paused in its receive. The receive returns the echo and clears the wakeup, and the backend
+    /// sees the signal because it checks before every receive. A wakeup of PostgreSQL's own before the pause only adds
+    /// a <c>Woken</c> receive first.
+    /// </summary>
+    [TestMethod]
+    public async Task WakeupThatComesWithAMessageIsSeenAfterTheReceive()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection backend = await Cluster.OpenConnectionAsync(token);
+        await using NpgsqlConnection observer = await Cluster.OpenConnectionAsync(token);
+        int process = backend.ProcessID;
+        int worker = await StartAsync(backend, "serve", token);
+        await HoldAsync(backend, observer, worker, token);
+        // The held worker reads and echoes this once it is released, and until then nothing sets the backend's latch.
+        Assert.AreEqual("Success", await SendAsync(backend, Command('E', [9]), null, token));
+        _ = await ScalarAsync<bool>(backend, "SELECT latch_wait(0)", token);
+        string key = Guid.NewGuid().ToString("N");
+        Task<string> receive = ScalarAsync<string>(backend, $"SELECT channel_receive_until_signal('{key}')", token);
+        await WaitForWaitEventAsync(observer, process, "MessageQueueReceive", token);
+        BackendProcess.Pause(process);
+        try
+        {
+            await ExecuteAsync(observer, $"INSERT INTO latch_signals VALUES ('{key}')", token);
+            Assert.IsTrue(await ScalarAsync<bool>(observer, $"SELECT latch_set({process})", token));
+            await ReleaseAsync(observer, worker, token);
+            // The worker waits to receive again only after it has sent the echo.
+            await WaitForWaitEventAsync(observer, worker, "MessageQueueReceive", token);
+        }
+        finally
+        {
+            BackendProcess.Resume(process);
+        }
+
+        string trace = await receive.WaitAsync(s_deadline, token);
+        while (trace.StartsWith("Woken;", StringComparison.Ordinal))
+        {
+            trace = trace["Woken;".Length..];
+        }
+
+        Assert.AreEqual(Describe([9]) + ";latch clear", trace);
+    }
+
+    /// <summary>
+    /// A wakeup that comes as a timed receive, send or latch wait times out stays set for the next wait. The backend's
+    /// process is paused in the wait while another session sets its latch and the timeout passes.
+    /// </summary>
+    /// <param name="wait">The wait: <c>receive</c>, <c>send</c> or <c>latch</c>.</param>
+    /// <param name="waitEvent">The wait event the backend shows while it waits.</param>
+    /// <param name="woken">What the wait returns when it sees the latch first.</param>
+    /// <remarks>
+    /// Linux ends a wait that was stopped and continued with <c>EINTR</c>, and PostgreSQL then reports the timeout that
+    /// passed meanwhile, so the wait has not reset the latch. Elsewhere the wait can see the latch first. A wakeup of
+    /// PostgreSQL's own before the pause also ends the wait as woken, so Linux tries up to three times.
+    /// </remarks>
+    [TestMethod]
+    [DataRow("receive", "MessageQueueReceive", "Woken|clear")]
+    [DataRow("send", "MessageQueueSend", "TimedOut|clear")]
+    [DataRow("latch", "Extension", "True|clear")]
+    public async Task WakeupAsAWaitTimesOutStaysSet(string wait, string waitEvent, string woken)
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection backend = await Cluster.OpenConnectionAsync(token);
+        await using NpgsqlConnection observer = await Cluster.OpenConnectionAsync(token);
+        int worker = await StartAsync(backend, "serve", token);
+        // A reply proves the worker attached and has finished setting this backend's latch.
+        Assert.AreEqual("Success", await SendAsync(backend, Command('E', [5]), null, token));
+        Assert.AreEqual(Describe([5]), await ReceiveAsync(backend, null, token));
+        byte[] message = Sized('E', 100_000);
+        if (wait == "send")
+        {
+            await HoldAsync(backend, observer, worker, token);
+        }
+
+        string timedOut = (wait == "latch" ? "False" : "TimedOut") + "|kept";
+        string[] outcomes = [timedOut, woken];
+        string result = woken;
+        for (int attempt = 0; attempt < 3 && result != timedOut; attempt++)
+        {
+            // A timed-out send leaves part of the message queued, and each attempt passes the same bytes.
+            result = await TimedWaitAsync(backend, observer, wait, waitEvent, message, token);
+            Assert.Contains(result, outcomes);
+            if (!OperatingSystem.IsLinux())
+            {
+                break;
+            }
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.AreEqual(timedOut, result);
+        }
+
+        if (wait == "send")
+        {
+            await ReleaseAsync(observer, worker, token);
+            Assert.AreEqual("Success", await SendAsync(backend, message, null, token));
+            Assert.AreEqual(Describe(Pattern(100_000)), await ReceiveAsync(backend, null, token));
+        }
+    }
+
+    /// <summary>
     /// A backend sets another backend's latch by process ID, which wakes that backend's long poll; a poll with nothing to
     /// wake it times out; and cancellation ends a latch wait. A long poll rechecks after every wakeup, because
     /// PostgreSQL also sets latches for its own reasons.
@@ -540,6 +642,45 @@ public sealed class MessageChannelTests(TestContext context)
         await using var command = new NpgsqlCommand("SELECT channel_receive(@timeout)", backend);
         command.Parameters.AddWithValue("timeout", timeout is int value ? value : DBNull.Value);
         return Assert.IsInstanceOfType<string>(await command.ExecuteScalarAsync(token));
+    }
+
+    // Waits 300 ms once and pauses the backend in the wait while the observer sets its latch and the timeout passes. A
+    // wait that ends before it is seen is not paused.
+    private static async Task<string> TimedWaitAsync(NpgsqlConnection backend, NpgsqlConnection observer, string wait,
+        string waitEvent, byte[] message, CancellationToken token)
+    {
+        int process = backend.ProcessID;
+        await using var command = new NpgsqlCommand("SELECT latch_timed_wait(@wait, 300, @message)", backend);
+        command.Parameters.AddWithValue("wait", wait);
+        command.Parameters.AddWithValue("message", message);
+        Task<object?> timed = command.ExecuteScalarAsync(token);
+        string waiting = $"SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pid = {process} AND wait_event = '{waitEvent}')";
+        long started = Stopwatch.GetTimestamp();
+        while (!timed.IsCompleted && !await ScalarAsync<bool>(observer, waiting, token))
+        {
+            if (Stopwatch.GetElapsedTime(started) > s_deadline)
+            {
+                Assert.Fail($"Timed out waiting for: {waiting}");
+            }
+
+            await Task.Delay(20, token);
+        }
+
+        if (!timed.IsCompleted)
+        {
+            BackendProcess.Pause(process);
+            try
+            {
+                Assert.IsTrue(await ScalarAsync<bool>(observer, $"SELECT latch_set({process})", token));
+                await Task.Delay(1000, token);
+            }
+            finally
+            {
+                BackendProcess.Resume(process);
+            }
+        }
+
+        return Assert.IsInstanceOfType<string>(await timed.WaitAsync(s_deadline, token));
     }
 
     // The worker has attached and stopped reading once it waits on its latch.

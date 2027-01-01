@@ -49,8 +49,8 @@ Exceptions:
 - [ArgumentOutOfRangeException](https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception): <code class="paramref">processId</code> is not positive.
 
 The process wakes from [Wait(TimeSpan?)](/api/ankus.pglatch/#member-151eda2390788d3a), and from [Receive(out byte[], TimeSpan?)](/api/ankus.pgmessagechannel/#member-8c9c759ae4ad9901) with
-[Woken](/api/ankus.pgmessagechannelresult/#member-e08a44932d1095a3); a [Send(ReadOnlySpan&lt;byte&gt;, TimeSpan?)](/api/ankus.pgmessagechannel/#member-89d47aed4e916457) keeps waiting and clears the
-wakeup. Backends and background workers are found, including workers without database access. A process that has just
+[Woken](/api/ankus.pgmessagechannelresult/#member-e08a44932d1095a3) or with a message that arrived at the same time. A
+[Send(ReadOnlySpan&lt;byte&gt;, TimeSpan?)](/api/ankus.pgmessagechannel/#member-89d47aed4e916457) keeps waiting and clears the wakeup. Backends and background workers are found, including workers without database access. A process that has just
 started is found once PostgreSQL has set up its process entry. The process may exit between the lookup and the
 wakeup, and another process may reuse its entry; that process sees a wakeup it rechecks and ignores.
 
@@ -80,7 +80,8 @@ Exceptions:
 - [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The timeout is negative, fractional or too long.
 - [PgQueryCanceledException](/api/ankus.pgquerycanceledexception/): PostgreSQL canceled the wait.
 
-The wait resets the latch and then processes interrupts, so cancellation and <code>statement_timeout</code> end it with
-an exception and termination ends the backend. A background worker checks
+The wait resets the latch when it finds it set and then processes interrupts, so cancellation and
+<code>statement_timeout</code> end it with an exception and termination ends the backend. A wait that times out leaves
+the latch alone, so a wakeup that comes just then stays for the next wait. A background worker checks
 [CanContinue](/api/ankus.pgbackgroundworker/#member-80f00020ba406a82) after it returns. The wait shows as <code>Extension</code> in
 <code>pg_stat_activity</code>.

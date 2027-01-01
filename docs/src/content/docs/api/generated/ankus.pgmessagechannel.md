@@ -124,9 +124,13 @@ Exceptions:
 - [PgQueryCanceledException](/api/ankus.pgquerycanceledexception/): PostgreSQL canceled the wait.
 
 [Woken](/api/ankus.pgmessagechannelresult/#member-e08a44932d1095a3) means the latch was set and no whole message was ready, so a process
-can wait for a message and a [Set(int)](/api/ankus.pglatch/#member-ca6af10ff6d7cd35) wakeup together. The queue sets the latch too, as the other
-side writes the pieces of a long message and reads what this side sent, so check what you were waiting for and
-receive again.
+can wait for a message and a [Set(int)](/api/ankus.pglatch/#member-ca6af10ff6d7cd35) wakeup together. The receive clears the latch each time its
+wait finds it set, and then it may return a message, [Detached](/api/ankus.pgmessagechannelresult/#member-2b06aabe9da68c6a) or
+[Terminated](/api/ankus.pgmessagechannelresult/#member-79c332e27b4b06bb) as well as [Woken](/api/ankus.pgmessagechannelresult/#member-e08a44932d1095a3). A message
+that arrives as another process sets the latch is returned with [Success](/api/ankus.pgmessagechannelresult/#member-4f9f40364a3aa8ca), and
+that wakeup is gone. So check what a wakeup may be for after every receive, as after every send. The queue sets
+the latch too, as the other side writes the pieces of a long message and reads what this side sent. A receive
+that returns [TimedOut](/api/ankus.pgmessagechannelresult/#member-c966dee8dcaa60ea) leaves the latch as it was.
 
 <a id="member-89d47aed4e916457"></a>
 

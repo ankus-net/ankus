@@ -32,7 +32,8 @@ Detached = 3
 
 ### Success
 
-The whole message was sent or received.
+The whole message was sent or received. The call may have cleared a [Set(int)](/api/ankus.pglatch/#member-ca6af10ff6d7cd35) wakeup that came
+while it waited, so check what such a wakeup signals.
 
 ```csharp
 Success = 0

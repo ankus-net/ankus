@@ -208,9 +208,13 @@ public sealed unsafe class PgMessageChannel : IDisposable
     /// <returns>How the receive ended.</returns>
     /// <remarks>
     /// <see cref="PgMessageChannelResult.Woken"/> means the latch was set and no whole message was ready, so a process
-    /// can wait for a message and a <see cref="PgLatch.Set"/> wakeup together. The queue sets the latch too, as the other
-    /// side writes the pieces of a long message and reads what this side sent, so check what you were waiting for and
-    /// receive again.
+    /// can wait for a message and a <see cref="PgLatch.Set"/> wakeup together. The receive clears the latch each time its
+    /// wait finds it set, and then it may return a message, <see cref="PgMessageChannelResult.Detached"/> or
+    /// <see cref="PgMessageChannelResult.Terminated"/> as well as <see cref="PgMessageChannelResult.Woken"/>. A message
+    /// that arrives as another process sets the latch is returned with <see cref="PgMessageChannelResult.Success"/>, and
+    /// that wakeup is gone. So check what a wakeup may be for after every receive, as after every send. The queue sets
+    /// the latch too, as the other side writes the pieces of a long message and reads what this side sent. A receive
+    /// that returns <see cref="PgMessageChannelResult.TimedOut"/> leaves the latch as it was.
     /// </remarks>
     /// <exception cref="ArgumentException">The timeout is negative, fractional or too long.</exception>
     /// <exception cref="PgQueryCanceledException">PostgreSQL canceled the wait.</exception>

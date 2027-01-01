@@ -64,6 +64,10 @@ public static class Apply
         using PgMessageChannel channel = PgMessageChannel.Attach((uint)handle);
         while (true)
         {
+            // Another process sets a flag and then this worker's latch. A receive
+            // can clear that wakeup whatever it returns, so the flag is checked
+            // before every receive.
+            FlushIfRequested();
             PgMessageChannelResult result = channel.Receive(out byte[] batch);
             if (result == PgMessageChannelResult.Woken)
             {
@@ -111,10 +115,17 @@ and zero does not wait. They return a `PgMessageChannelResult`:
 | `Terminated` | This background worker was asked to stop, or the postmaster exited. |
 
 `Woken` lets a process wait for a message and a [`PgLatch.Set`](#waking-other-processes)
-wakeup at once. The queue sets the latch too, when the other side writes part
-of a long message or reads what this side sent, so after `Woken` check what a
-wakeup may be for and call `Receive` again. A send keeps waiting when the latch
-is set and clears the wakeup, so check the same thing after a send.
+wakeup at once. A receive clears the latch each time its wait finds it set, and
+it may then return a message, `Detached` or `Terminated`. When a message arrives
+as another process sets the latch, `Receive` returns `Success` and the wakeup is
+gone. So check what a wakeup may be for after every `Receive`, as the sample's
+worker does at the top of its loop. A send keeps waiting when the latch is set
+and clears the wakeup, so check the same thing after a send. The queue sets the
+latch too, when the other side writes part of a long message or reads what this
+side sent.
+
+A wait that times out leaves the latch alone, so a wakeup that arrives as the
+timeout passes stays for the next wait.
 
 A receive returns every whole message the other side sent before it reports
 `Detached`. A message the other side had only partly sent when it left is
@@ -157,7 +168,8 @@ including workers without database access, and returns false when no PostgreSQL
 process has that ID. A process that has just started is found once PostgreSQL
 has set up its process entry.
 
-A process waiting in `PgMessageChannel.Receive` returns `Woken`.
+A process waiting in `PgMessageChannel.Receive` returns `Woken`, or a message
+that arrived at the same time.
 `PgLatch.Wait` waits on this process's latch in a SQL call or a background
 worker. It returns true when the latch is set and false when the timeout
 passes. Cancellation and `statement_timeout` end it with an exception, and a
