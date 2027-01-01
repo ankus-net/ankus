@@ -468,7 +468,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   upgrade to 16.16 on the module path; with the change above it passed those
   26 tests and the custom and versioned library name samples.
   Given 18.6 for PostgreSQL 18, the 17.12 run passed over that pair and
-  upgraded from 16.16 instead.
+  upgraded from 16.16 instead. A Debian full suite with 18.7 ran 15,664 tests,
+  and its only failures were two checks that compared `probin` with the
+  suffixed filename. The first CI run (53110689357) failed those two on every
+  platform, the `init` help check on macOS and Windows, and on macOS the major
+  selection tests, which found PostgreSQL 19 through `PG19_PG_CONFIG` and then
+  asked discovery for it; those tests choose their other major by discovery
+  again. CI run 53117819811 on 8bfae8db passed all 15,664 tests on each
+  platform: 15,603 passed and 61 skipped on Linux x64 with 18.7 and on Windows
+  x64 with 17.12, and 15,588 and 76 on macOS ARM64 with 18.7, with the RunAs
+  cases running on Linux and macOS. CodeQL reported no findings.
 - `PgRole` finds roles and checks what a given role may do
   ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,
   where a hub's `SECURITY DEFINER` functions identify a spoke by its session
