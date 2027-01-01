@@ -57,13 +57,11 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
             token));
 
         Assert.AreEqual("alice", await LogInAsync(hub, "alice", "alice-secret", token));
-        PostgresException unlisted = await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(hub, "bob", "bob-secret", token));
-        Assert.AreEqual(PostgresErrorCodes.InvalidAuthorizationSpecification, unlisted.SqlState);
-        Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"bob\", database \"ankus_tests\"", unlisted.MessageText);
-        PostgresException wrongPassword = await Assert.ThrowsExactlyAsync<PostgresException>(
-            () => LogInAsync(hub, "postgres", "wrong", token));
-        Assert.AreEqual(PostgresErrorCodes.InvalidPassword, wrongPassword.SqlState);
-        Assert.AreEqual("password authentication failed for user \"postgres\"", wrongPassword.MessageText);
+        Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"bob\", database \"ankus_tests\"",
+            await RejectedLogins.AssertAsync(hub, () => LogInAsync(hub, "bob", "bob-secret", token),
+                PostgresErrorCodes.InvalidAuthorizationSpecification, token));
+        Assert.AreEqual("password authentication failed for user \"postgres\"",
+            await RejectedLogins.AssertAsync(hub, () => LogInAsync(hub, "postgres", "wrong", token), PostgresErrorCodes.InvalidPassword, token));
 
         // A backend opens a connection to its own server with only a database name.
         Assert.AreEqual("postgres", await ScalarAsync<string>(connection,
@@ -87,8 +85,9 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
         // An empty list leaves only the harness's line.
         Assert.AreEqual("postgres", await ScalarAsync<string>(spokeConnection,
             "SELECT datatype.ordinary_query('dbname=ankus_tests', 'SELECT current_user', 1)", token));
-        PostgresException rejected = await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(spoke, "alice", "alice-secret", token));
-        Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"alice\"", rejected.MessageText);
+        Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"alice\"",
+            await RejectedLogins.AssertAsync(spoke, () => LogInAsync(spoke, "alice", "alice-secret", token),
+                PostgresErrorCodes.InvalidAuthorizationSpecification, token));
 
         // The server's password and rules stay in force across a restart.
         await connection.CloseAsync();
@@ -97,7 +96,9 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
         await using NpgsqlConnection restarted = await hub.OpenConnectionAsync(token);
         Assert.AreEqual("postgres", await ScalarAsync<string>(restarted,
             "SELECT datatype.ordinary_query('dbname=ankus_tests', 'SELECT current_user', 1)", token));
-        await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(hub, "bob", "bob-secret", token));
+        Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"bob\"",
+            await RejectedLogins.AssertAsync(hub, () => LogInAsync(hub, "bob", "bob-secret", token),
+                PostgresErrorCodes.InvalidAuthorizationSpecification, token));
     }
 
     /// <summary>
@@ -283,15 +284,15 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
         Assert.AreEqual(authority.CertificatePath, carol.RootCertificatePath);
 
         Assert.AreEqual("carol|true|/CN=carol", await LogInWithCertificateAsync(cluster, "carol", carol, token));
-        PostgresException otherRole = await Assert.ThrowsExactlyAsync<PostgresException>(
-            () => LogInWithCertificateAsync(cluster, "dave", carol, token));
-        Assert.AreEqual(PostgresErrorCodes.InvalidAuthorizationSpecification, otherRole.SqlState);
-        Assert.AreEqual("certificate authentication failed for user \"dave\"", otherRole.MessageText);
-        PostgresException missing = await Assert.ThrowsExactlyAsync<PostgresException>(
-            () => LogInWithCertificateAsync(cluster, "carol", null, token));
-        Assert.AreEqual("connection requires a valid client certificate", missing.MessageText);
-        PostgresException plain = await Assert.ThrowsExactlyAsync<PostgresException>(() => LogInAsync(cluster, "carol", null, token));
-        Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"carol\"", plain.MessageText);
+        Assert.AreEqual("certificate authentication failed for user \"dave\"",
+            await RejectedLogins.AssertAsync(cluster, () => LogInWithCertificateAsync(cluster, "dave", carol, token),
+                PostgresErrorCodes.InvalidAuthorizationSpecification, token));
+        Assert.AreEqual("connection requires a valid client certificate",
+            await RejectedLogins.AssertAsync(cluster, () => LogInWithCertificateAsync(cluster, "carol", null, token),
+                PostgresErrorCodes.InvalidAuthorizationSpecification, token));
+        Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"carol\"",
+            await RejectedLogins.AssertAsync(cluster, () => LogInAsync(cluster, "carol", null, token),
+                PostgresErrorCodes.InvalidAuthorizationSpecification, token));
 
         PostgresTestClientCertificate stranger = foreign.CreateClientCertificate("carol");
         Exception untrusted = await Assert.ThrowsAsync<Exception>(() => LogInWithCertificateAsync(cluster, "carol", stranger, token));
@@ -426,7 +427,7 @@ public sealed class PostgresTestClusterAuthenticationTests(TestContext context)
         DataDirectoryBase = defaults.DataDirectoryBase,
         LogDirectory = defaults.LogDirectory,
         StartupTimeout = defaults.StartupTimeout,
-        PostgreSqlConfiguration = [.. defaults.PostgreSqlConfiguration, "log_connections = on"],
+        PostgreSqlConfiguration = [.. defaults.PostgreSqlConfiguration, "log_connections = on", "log_error_verbosity = verbose"],
         HostBasedAuthentication = rules,
         CertificateAuthority = authority,
     };
