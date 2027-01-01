@@ -207,7 +207,7 @@ public sealed partial class ToolCommandTests
                 (SELECT revision::text FROM {schema}.replacement_marker))
             """));
         Assert.IsTrue(await SqlPackageScalarAsync<bool>(connection, $"""
-            SELECT prosrc='{native}' AND probin='{library}' AND NOT proisstrict AND provolatile='i'
+            SELECT prosrc='{native}' AND probin='{Path.GetFileNameWithoutExtension(library)}' AND NOT proisstrict AND provolatile='i'
                 AND proargtypes='701'::oidvector AND prorettype='bytea'::regtype
                 AND to_regprocedure('{schema}.default_value(double precision)') IS NULL
             FROM pg_proc WHERE oid='{schema}.replacement_value(double precision)'::regprocedure
