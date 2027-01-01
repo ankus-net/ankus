@@ -1124,12 +1124,16 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
         using (stoppedPort)
         {
             stoppedPort?.ShareWithServer();
+            // The postmaster is pg_ctl's child and outlives it, so cancellation ends pg_ctl alone and a stop or disposal
+            // shuts the server down. Killing it would leave its System V shared memory segment behind, and macOS
+            // allows only 32 of them by default.
             ProcessResult result = await _account.RunAsync(
                 Installation.PgCtlPath,
                 startupArguments,
                 startupEnvironment,
                 cancellationToken,
-                captureOutput: !OperatingSystem.IsWindows()).ConfigureAwait(false);
+                captureOutput: !OperatingSystem.IsWindows(),
+                terminateProcessTree: false).ConfigureAwait(false);
             if (!mayStop)
             {
                 result.EnsureSuccess(Installation.PgCtlPath, startupArguments);

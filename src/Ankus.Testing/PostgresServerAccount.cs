@@ -66,14 +66,19 @@ internal sealed class PostgresServerAccount
     /// <param name="workingDirectory">
     /// The tool's working directory, or null for the current directory, or <c>/</c> when another account runs it.
     /// </param>
+    /// <param name="terminateProcessTree">
+    /// Whether cancellation also terminates the tool's descendants. Another account's tools are run by <c>sudo</c>,
+    /// and cancellation terminates only <c>sudo</c>.
+    /// </param>
     /// <returns>The captured process result.</returns>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
-        string? workingDirectory = null)
+        string? workingDirectory = null, bool terminateProcessTree = true)
     {
         if (Name is null)
         {
-            return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput, workingDirectory);
+            return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput, workingDirectory,
+                terminateProcessTree);
         }
 
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
