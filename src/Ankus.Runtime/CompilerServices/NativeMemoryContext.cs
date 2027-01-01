@@ -525,6 +525,10 @@ internal enum NativeMemoryOperation
     /// </summary>
     ChildProcess = 49,
     /// <summary>
+    /// Finds a role or checks its membership and privileges.
+    /// </summary>
+    Role = 50,
+    /// <summary>
     /// Creates, attaches, sends on, receives from or detaches a message queue in dynamic shared memory.
     /// </summary>
     MessageQueue = 51,

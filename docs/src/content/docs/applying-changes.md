@@ -50,7 +50,9 @@ usually sets it to `replica`, so only triggers enabled with `ENABLE REPLICA` or
 `ENABLE ALWAYS` fire. Each operation checks the table privilege its statement
 would: `INSERT`, `UPDATE` or `DELETE`, and `SELECT` for `Find`. Like the built-in
 subscriber, the writer does not apply row-level security policies, so it refuses
-a table whose policies apply to the user with `0A000`.
+a table whose policies apply to the user with `0A000`. To check a different
+role, such as the remote role a change came from, use
+[`PgRole`](/roles-and-privileges/).
 
 A change's `AFTER` triggers fire when the change completes, as they do for the
 built-in subscriber. Dispose the writer before the transaction commits; a

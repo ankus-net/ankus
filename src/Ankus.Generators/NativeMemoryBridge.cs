@@ -83,6 +83,7 @@ internal static class NativeMemoryBridge
             ANKUS_MEMORY_ERROR_CONTEXT = 47,
             ANKUS_MEMORY_PROCESS_EXIT = 48,
             ANKUS_MEMORY_CHILD_PROCESS = 49,
+            ANKUS_MEMORY_ROLE = 50,
             ANKUS_MEMORY_MESSAGE_QUEUE = 51,
             ANKUS_MEMORY_LATCH = 52
         } AnkusMemoryOperation;
@@ -1182,7 +1183,7 @@ internal static class NativeMemoryBridge
             result->length = request->length;
         }
 
-        """ + NativeStringInfoBridge.Source + NativeListBridge.Source + NativeItemPointerMemoryBridge.Source + NativeBindingBridge.Source + NativeNodeBridge.Source + NativeRawCallBridge.Source + NativeSharedMemoryBridge.Source + NativeSpinLockBridge.Source + NativeBackgroundWorkerBridge.Source + NativeMessageQueueBridge.Source + NativeReplicationBridge.Source + NativeReplicationOriginBridge.Source + NativeQuoteBridge.Source + NativeErrorContextBridge.Source + NativeProcessExitBridge.Source + NativeChildProcessBridge.Source + NativeRelationWriterBridge.Source + """
+        """ + NativeStringInfoBridge.Source + NativeListBridge.Source + NativeItemPointerMemoryBridge.Source + NativeBindingBridge.Source + NativeNodeBridge.Source + NativeRawCallBridge.Source + NativeSharedMemoryBridge.Source + NativeSpinLockBridge.Source + NativeBackgroundWorkerBridge.Source + NativeMessageQueueBridge.Source + NativeReplicationBridge.Source + NativeReplicationOriginBridge.Source + NativeQuoteBridge.Source + NativeErrorContextBridge.Source + NativeProcessExitBridge.Source + NativeChildProcessBridge.Source + NativeRoleBridge.Source + NativeRelationWriterBridge.Source + """
 
         /* Resizes a checked allocation in its owning context; with no-OOM it leaves the result empty on failure. */
         static void
@@ -1461,6 +1462,9 @@ internal static class NativeMemoryBridge
                     break;
                 case ANKUS_MEMORY_REPLICATION_ORIGIN:
                     ankus_memory_replication_origin(request, result);
+                    break;
+                case ANKUS_MEMORY_ROLE:
+                    ankus_memory_role(request, result);
                     break;
         #ifdef ANKUS_TUPLE_BRIDGE
                 case ANKUS_MEMORY_RELATION_WRITER:

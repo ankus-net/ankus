@@ -550,6 +550,12 @@ descriptor, and open its indexes. Generated `regclass` arguments and results hav
 explicit reference cleanup, including arrays and iterators. See
 [relation access](https://ankus.net/relations/) for ownership and locking.
 
+`PgRole` finds roles and checks what a given role may do, such as the session
+user that called a `SECURITY DEFINER` function: membership, table and column
+privileges, and whether row-level security applies. The checks are PostgreSQL's
+own and start no subtransaction. See
+[roles and privileges](https://ankus.net/roles-and-privileges/).
+
 `PgBuiltInOid` supplies typed native constants, and `PgOid` classifies values
 against an explicit or active PostgreSQL major version while preserving invalid,
 custom and built-in identity. `PgOid.ToDatum` maps the invalid tag to SQL NULL;

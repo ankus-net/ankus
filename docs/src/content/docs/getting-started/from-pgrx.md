@@ -236,6 +236,9 @@ replication extensions, can be written in ordinary C#:
   and its worker through `shm_mq` in a dynamic shared memory segment, and
   `PgLatch` wakes another process by PID. A pgrx extension calls the `shm_mq`,
   `dsm` and latch functions through `pg_sys` itself.
+- [Roles and privileges](/roles-and-privileges/) check what any role may do on a
+  table or column, and whether row-level security applies to it, where a pgrx
+  extension calls `pg_sys::pg_class_aclcheck` and its relatives itself.
 
 ## Coming from pgrx 0.20
 
