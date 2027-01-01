@@ -221,7 +221,8 @@ collisions and other startup failures are reported immediately.
 On Windows, PostgreSQL starts each server process by reading <code>pg_control</code> again, and a process that starts
 while another rewrites the file can read a partial copy and exit with <code>incorrect checksum in control file</code>.
 A startup that ends that way is retried with a new cluster under the same three-attempt limit.
-Failed attempts remove their data and socket directories and retain their server logs.
+Failed attempts remove their data and socket directories and retain their server logs. A canceled startup
+first shuts down a server that has begun to start.
 
 <a id="member-2979d1cc4cdd7f6d"></a>
 
@@ -239,7 +240,8 @@ Parameters:
 
 `cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
-Cancels waiting and ends <code>pg_ctl</code>; the server may still start.
+Cancels waiting and ends <code>pg_ctl</code> once the new server has written <code>postmaster.pid</code> or has exited; the
+server may still start.
 
 Returns: [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -258,8 +260,9 @@ socket that held the port while the server was stopped, so the cluster keeps it 
 returns. Windows never lets the server bind beside it, and macOS refuses a server run as another account, so there
 the cluster releases it just before <code>pg_ctl start</code>, and only the moment until PostgreSQL binds the port
 remains for another socket to take it.
-A server that has not finished starting when the timeout ends can still be starting;
-[StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal stops it.
+A start that times out or is canceled returns once the new server has written <code>postmaster.pid</code> or has
+exited, and [StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal then stops a server
+that is still starting.
 
 <a id="member-6a3978788033f9a0"></a>
 

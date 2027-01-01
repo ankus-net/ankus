@@ -216,7 +216,8 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// On Windows, PostgreSQL starts each server process by reading <c>pg_control</c> again, and a process that starts
     /// while another rewrites the file can read a partial copy and exit with <c>incorrect checksum in control file</c>.
     /// A startup that ends that way is retried with a new cluster under the same three-attempt limit.
-    /// Failed attempts remove their data and socket directories and retain their server logs.
+    /// Failed attempts remove their data and socket directories and retain their server logs. A canceled startup
+    /// first shuts down a server that has begun to start.
     /// </remarks>
     /// <param name="options">The installation and invocation settings.</param>
     /// <param name="cancellationToken">Cancels startup.</param>
@@ -461,10 +462,14 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// returns. Windows never lets the server bind beside it, and macOS refuses a server run as another account, so there
     /// the cluster releases it just before <c>pg_ctl start</c>, and only the moment until PostgreSQL binds the port
     /// remains for another socket to take it.
-    /// A server that has not finished starting when the timeout ends can still be starting;
-    /// <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> or disposal stops it.
+    /// A start that times out or is canceled returns once the new server has written <c>postmaster.pid</c> or has
+    /// exited, and <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> or disposal then stops a server
+    /// that is still starting.
     /// </remarks>
-    /// <param name="cancellationToken">Cancels waiting and ends <c>pg_ctl</c>; the server may still start.</param>
+    /// <param name="cancellationToken">
+    /// Cancels waiting and ends <c>pg_ctl</c> once the new server has written <c>postmaster.pid</c> or has exited; the
+    /// server may still start.
+    /// </param>
     /// <returns>A task completing when the server is ready.</returns>
     /// <exception cref="InvalidOperationException">
     /// The server is already running, another stop or start has not finished, or PostgreSQL failed to start or did not
@@ -938,6 +943,8 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        (long Process, long StartTime)? previous = ReadPostmasterIdentity();
+        long startedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         StoppedPortHold? stoppedPort = _stoppedPort;
         _stoppedPort = null;
         using (stoppedPort)
@@ -946,14 +953,86 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             // The postmaster is pg_ctl's child and outlives it, so cancellation ends pg_ctl alone and a stop or disposal
             // shuts the server down. Killing it would leave its System V shared memory segment behind, and macOS
             // allows only 32 of them by default.
-            await _account.RunCheckedAsync(
+            using var ending = new CancellationTokenSource();
+            Task<ProcessResult> starting = _account.RunCheckedAsync(
                 Installation.PgCtlPath,
                 startupArguments,
                 startupEnvironment,
-                cancellationToken,
+                ending.Token,
                 captureOutput: !OperatingSystem.IsWindows(),
-                terminateProcessTree: false).ConfigureAwait(false);
+                terminateProcessTree: false);
+            try
+            {
+                await starting.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // A stop or disposal finds the server through postmaster.pid, so pg_ctl ends only once the new
+                // postmaster has written it or pg_ctl has seen the postmaster exit.
+                await WaitForPostmasterAsync(starting, previous, startedAt).ConfigureAwait(false);
+                await ending.CancelAsync().ConfigureAwait(false);
+                Task ended = starting;
+                await ended.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
         }
+    }
+
+    /// <summary>
+    /// Waits until <c>postmaster.pid</c> names a postmaster that started after a start began, or until
+    /// <c>pg_ctl</c> has exited, which it does once that postmaster is ready or has exited.
+    /// </summary>
+    /// <remarks>
+    /// As in <c>pg_ctl</c>, a file counts as the new postmaster's when it records a start time no earlier than two
+    /// seconds before the start began. A file that a killed server left also differs from the one read before the
+    /// start, because the new postmaster records its own process ID and start time.
+    /// </remarks>
+    /// <param name="starting">The running <c>pg_ctl start</c>.</param>
+    /// <param name="previous">The process ID and start time that the file recorded before the start, if any.</param>
+    /// <param name="startedAt">The start's Unix time in seconds.</param>
+    /// <returns>A task completing when the server can be found or has exited.</returns>
+    private async Task WaitForPostmasterAsync(Task starting, (long Process, long StartTime)? previous, long startedAt)
+    {
+        while (!starting.IsCompleted)
+        {
+            (long Process, long StartTime)? current = ReadPostmasterIdentity();
+            if (current is { } identity && identity != previous && identity.StartTime >= startedAt - 2)
+            {
+                return;
+            }
+
+            await Task.WhenAny(starting, Task.Delay(TimeSpan.FromMilliseconds(20))).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Reads the postmaster process ID and start time from the first and third lines of <c>postmaster.pid</c>.
+    /// </summary>
+    /// <returns>The recorded identity, or null while the file is missing or incomplete.</returns>
+    private (long Process, long StartTime)? ReadPostmasterIdentity()
+    {
+        string text;
+        try
+        {
+            text = _account.ReadFile(Path.Join(DataDirectory, "postmaster.pid"));
+        }
+        catch (IOException)
+        {
+            // The postmaster removes the file as it exits.
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Windows refuses to open a file that is being deleted, as a postmaster deletes one a killed server left.
+            return null;
+        }
+
+        string[] lines = text.Split('\n');
+        return lines.Length >= 3 &&
+            long.TryParse(lines[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long process) &&
+            long.TryParse(lines[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long startTime)
+                ? (process, startTime)
+                : null;
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(string database, string sessionName, CancellationToken cancellationToken)

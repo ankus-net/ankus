@@ -412,7 +412,33 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   and port handoff tests passed on all three, 37 of 38 with the run-as case
   skipped, and left no segment. The full suite with 18.7 on Debian 13 x64 then
   ran 15,640 tests, of which 15,580 passed, 60 skipped and none failed (exit 0),
-  and left no segment. The TLS cases report inconclusive on servers
+  and left no segment. Review then found that a start canceled before the
+  server had written `postmaster.pid` left that server running: the stop or
+  disposal after it found no server through `pg_ctl status`, which reads that
+  file, and deleted the data directory while the server started. A canceled
+  start now ends `pg_ctl` only once `postmaster.pid` names a postmaster that
+  started no more than two seconds before `pg_ctl` did, as `pg_ctl` itself
+  checks, and that differs from the file read before the start, or once
+  `pg_ctl` has exited. Two tests hold a first start and a restart in an
+  `include` of a FIFO, or of a named pipe on Windows, cancel them there, and
+  check that the start waits, then throws `OperationCanceledException`, and
+  that the postmaster exits without leaving a segment and logs its shutdown.
+  Without the change both failed on Linux x64, Windows x64 and macOS x64,
+  where the start returned at once. With 18.7, restarts canceled after 0 to
+  200 ms left a running postmaster and a data directory that disposal could
+  not delete in 8 of 28 on Windows x64, all canceled between 30 and 100 ms.
+  Two more left a suspended `cmd.exe`, which `pg_ctl` creates suspended and
+  had not resumed when it was ended, and which kept the test host's output
+  open. On Linux x64, where the server writes the file
+  within 10 ms, restarts canceled after 1 to 12 ms left the directory in 4 of
+  33, between 2 and 5 ms. On macOS x64, restarts canceled after 56 to 74 ms
+  left it in 1 of 45, at 58 ms. With the change none of 28 restarts on Windows
+  x64, 42 on Linux x64 and 83 on macOS x64 left anything. The restart and port
+  handoff tests, 20 with their data rows, passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64, Windows x64 and macOS x64.
+  The full suite with 18.7 on Debian 13 x64 then ran 15,642 tests, of which
+  15,582 passed, 60 skipped and none failed (exit 0), and left no segment.
+  The TLS cases report inconclusive on servers
   without OpenSSL, which `ankus init` source builds on Linux and macOS are
   unless given `--configure-flag=--with-ssl=openssl`.
 - `PgRole` finds roles and checks what a given role may do

@@ -490,9 +490,11 @@ bind the port on macOS, as it can beside any connection. If something else has
 the port when the server stops, the cluster keeps trying to bind it. On Linux the
 restarted server binds beside that socket, and on macOS and Windows the cluster
 releases the port just before `pg_ctl start`. A start that outlasts
-`StartupTimeout` throws `InvalidOperationException` with the server log. The
-server may still be starting then, and `StopAsync` or disposal stops it.
-Disposing a stopped cluster removes its data as usual.
+`StartupTimeout` throws `InvalidOperationException` with the server log, and a
+canceled one throws `OperationCanceledException`. Both return once the server has
+written `postmaster.pid` or has exited. The server may still be starting then,
+and `StopAsync` or disposal stops it. Disposing a stopped cluster removes its
+data as usual.
 
 ## Failures and cleanup
 

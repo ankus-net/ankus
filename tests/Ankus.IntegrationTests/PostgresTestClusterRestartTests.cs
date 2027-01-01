@@ -269,6 +269,78 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
     }
 
     /// <summary>
+    /// A first start canceled while the postmaster is still reading its configuration, before it has written
+    /// <c>postmaster.pid</c>, returns only once that server can be found, and the cleanup then shuts it down without
+    /// leaving a process or its shared memory behind.
+    /// </summary>
+    [TestMethod]
+    public async Task FirstStartsCanceledBeforeThePidFileShutTheServerDown()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using ConfigurationGate gate = await ConfigurationGate.CreateAsync(token);
+        PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
+        var options = new PostgresTestClusterOptions
+        {
+            Installation = defaults.Installation,
+            DataDirectoryBase = defaults.DataDirectoryBase,
+            LogDirectory = defaults.LogDirectory,
+            StartupTimeout = defaults.StartupTimeout,
+            PostgreSqlConfiguration = [.. defaults.PostgreSqlConfiguration, gate.Setting],
+        };
+        using var canceling = CancellationTokenSource.CreateLinkedTokenSource(token);
+        PostgresTestCluster? attempt = null;
+        Task<PostgresTestCluster> starting = PostgresTestCluster.StartAsync(options, (cluster, _) => attempt = cluster, canceling.Token);
+        await gate.WaitForServerAsync(starting, token);
+        await canceling.CancelAsync();
+        await AssertStartWaitsAsync(starting, token);
+        gate.Release();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => starting);
+        Assert.IsNotNull(attempt);
+        Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
+        using ServerFootprint footprint = ServerFootprint.FromLog(attempt);
+        await footprint.AssertGoneAsync(attempt, token);
+    }
+
+    /// <summary>
+    /// A restart canceled before the postmaster has written <c>postmaster.pid</c> returns only once that server can be
+    /// found, so a stop finds it running and shuts it down without leaving a process or its shared memory behind.
+    /// </summary>
+    [TestMethod]
+    public async Task RestartsCanceledBeforeThePidFileLeaveTheServerToStop()
+    {
+        CancellationToken token = context.CancellationToken;
+        PostgresTestClusterOptions options = await IntegrationEnvironment.CreateOptionsAsync(token);
+        PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(options, token);
+        await using (cluster)
+        {
+            await cluster.StopAsync(cancellationToken: token);
+            await using ConfigurationGate gate = await ConfigurationGate.CreateAsync(token);
+            await File.AppendAllTextAsync(Path.Join(cluster.DataDirectory, "postgresql.auto.conf"), gate.Setting + "\n", token);
+            using var canceling = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task restarting = cluster.StartAsync(canceling.Token);
+            await gate.WaitForServerAsync(restarting, token);
+            await canceling.CancelAsync();
+            await AssertStartWaitsAsync(restarting, token);
+            gate.Release();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => restarting);
+            using ServerFootprint footprint = ServerFootprint.Read(cluster.DataDirectory);
+            await cluster.StopAsync(cancellationToken: token);
+            await footprint.AssertGoneAsync(cluster, token);
+        }
+
+        Assert.IsFalse(Directory.Exists(cluster.DataDirectory));
+    }
+
+    /// <summary>
+    /// Asserts that a canceled start keeps waiting while its server is held before it writes <c>postmaster.pid</c>.
+    /// </summary>
+    private static async Task AssertStartWaitsAsync(Task starting, CancellationToken token)
+    {
+        Task finished = await Task.WhenAny(starting, Task.Delay(TimeSpan.FromSeconds(1), token));
+        Assert.AreNotSame(starting, finished, "The canceled start returned before its server wrote postmaster.pid.");
+    }
+
+    /// <summary>
     /// Copies the environment's cluster settings with a <c>restore_command</c> that marks that it has started and waits
     /// for a release file, and with a clock the test expires. Without <c>recovery.signal</c> the command never runs.
     /// </summary>
