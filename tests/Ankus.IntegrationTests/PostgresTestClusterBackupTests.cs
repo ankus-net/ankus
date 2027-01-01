@@ -65,9 +65,9 @@ public sealed class PostgresTestClusterBackupTests(TestContext context)
                 Assert.AreEqual("00000001", await ScalarAsync<string>(connection, Timeline, token));
                 await ExecuteAsync(connection, "INSERT INTO kept VALUES (4)", token);
                 Assert.AreEqual("reader", await LogInAsync(restored, "reader", "reader-secret", token));
-                PostgresException refused = await Assert.ThrowsExactlyAsync<PostgresException>(
-                    () => LogInAsync(restored, "outsider", "outsider-secret", token));
-                Assert.AreEqual(PostgresErrorCodes.InvalidAuthorizationSpecification, refused.SqlState);
+                Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"outsider\"",
+                    await RejectedLogins.AssertAsync(restored, () => LogInAsync(restored, "outsider", "outsider-secret", token),
+                        PostgresErrorCodes.InvalidAuthorizationSpecification, token));
                 Assert.AreEqual($"127.0.0.1:{restored.Port}:*:postgres:{restored.Password}\n",
                     await File.ReadAllTextAsync(restored.PasswordFilePath!, token));
                 Assert.Contains("database system is ready to accept connections", restored.ReadServerLog());
@@ -496,7 +496,8 @@ public sealed class PostgresTestClusterBackupTests(TestContext context)
         DataDirectoryBase = defaults.DataDirectoryBase,
         LogDirectory = defaults.LogDirectory,
         StartupTimeout = defaults.StartupTimeout,
-        PostgreSqlConfiguration = defaults.PostgreSqlConfiguration,
+        // Verbose errors carry their SQLSTATE into the log, where RejectedLogins finds a rejected login's error.
+        PostgreSqlConfiguration = [.. defaults.PostgreSqlConfiguration, "log_error_verbosity = verbose"],
         HostBasedAuthentication = rules,
     };
 

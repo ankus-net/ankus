@@ -322,7 +322,7 @@ public sealed class PostgresTestClusterUpgradeTests(TestContext context)
             LogDirectory = Path.Join(IntegrationEnvironment.RepositoryRoot, "artifacts", "test-logs"),
             StartupTimeout = IntegrationEnvironment.StartupTimeout,
             HostBasedAuthentication = [Rules],
-            PostgreSqlConfiguration = ["log_connections = on"],
+            PostgreSqlConfiguration = ["log_connections = on", "log_error_verbosity = verbose"],
         }, token);
         string checksums;
         await using (NpgsqlConnection connection = await original.OpenConnectionAsync(token))
@@ -361,9 +361,9 @@ public sealed class PostgresTestClusterUpgradeTests(TestContext context)
             Assert.AreEqual(checksums, await ScalarAsync<string>(connection, "SHOW data_checksums", token));
             Assert.IsTrue(await ScalarAsync<bool>(connection, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = 'second')", token));
             Assert.AreEqual("reader", await LogInAsync(upgraded, "reader", "reader-secret", token));
-            PostgresException refused = await Assert.ThrowsExactlyAsync<PostgresException>(
-                () => LogInAsync(upgraded, "outsider", "outsider-secret", token));
-            Assert.AreEqual(PostgresErrorCodes.InvalidAuthorizationSpecification, refused.SqlState);
+            Assert.StartsWith("no pg_hba.conf entry for host \"127.0.0.1\", user \"outsider\"",
+                await RejectedLogins.AssertAsync(upgraded, () => LogInAsync(upgraded, "outsider", "outsider-secret", token),
+                    PostgresErrorCodes.InvalidAuthorizationSpecification, token));
             Assert.AreEqual(rules, await File.ReadAllTextAsync(Path.Join(upgraded.DataDirectory, "pg_hba.conf"), token));
             Assert.AreEqual(rules, await File.ReadAllTextAsync(rulesPath, token));
             Assert.Contains("connection authorized: user=reader", upgraded.ReadServerLog());
