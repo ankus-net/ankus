@@ -157,11 +157,120 @@ public sealed partial class ReplicationConnectionTests
     }
 
     /// <summary>
+    /// A server's error that ends a stream, with ReadyForQuery held back, waits in the connection while
+    /// <see cref="PgReplicationConnection.Receive"/> times out or wakes. The next <c>EndStreaming</c> or <c>Send</c>
+    /// waits for the rest of the result and throws the error as <see cref="PgRemoteException"/>, and the connection runs
+    /// commands again. A second error that arrives during that wait leaves the first one reported.
+    /// </summary>
+    /// <param name="stop">How the receive before the call ends: <c>timeout</c> or <c>woken</c>.</param>
+    /// <param name="call">The call that reports the error: <c>end</c> for EndStreaming, or <c>send</c>.</param>
+    /// <param name="errors">How many errors the server sends.</param>
+    [TestMethod]
+    [DataRow("timeout", "end", 1)]
+    [DataRow("woken", "end", 1)]
+    [DataRow("timeout", "send", 1)]
+    [DataRow("woken", "send", 1)]
+    [DataRow("timeout", "end", 2)]
+    public async Task StreamErrorsReachTheNextCall(string stop, string call, int errors)
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        await using NpgsqlConnection observer = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using FakeServer failing = FakeServer.Start(async (session, cancellation) =>
+        {
+            await session.SendAsync(cancellation, FakeSession.Login());
+            while (await session.ReadQueryAsync(cancellation) is string query)
+            {
+                if (query.StartsWith("START_REPLICATION", StringComparison.Ordinal))
+                {
+                    await session.SendAsync(cancellation, FakeSession.CopyBoth(), FakeSession.CopyData("one"),
+                        FakeSession.Error("XX000", "the fake stream failed", "ERROR"));
+                    // A call that waits without a limit gets ReadyForQuery in the end.
+                    await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(20), cancellation));
+                    if (errors > 1)
+                    {
+                        await session.SendAsync(cancellation, FakeSession.Error("XX000", "the fake stream failed again", "ERROR"));
+                    }
+
+                    await session.SendAsync(cancellation, FakeSession.Ready());
+                }
+                else if (query == "SELECT 1")
+                {
+                    await session.SendAsync(cancellation, FakeSession.Rows("?column?", "1"), FakeSession.Complete("SELECT 1"), FakeSession.Ready());
+                }
+                else
+                {
+                    await session.SendAsync(cancellation, [.. Enumerable.Repeat(FakeSession.Complete("SET"), query.Split(';').Length), FakeSession.Ready()]);
+                }
+            }
+        }, IPAddress.Loopback);
+        try
+        {
+            Assert.AreEqual(180000, await ScalarAsync<int>(connection, "SELECT datatype.replication_keep(@connection, false)", token,
+                $"host=127.0.0.1 port={failing.Port} dbname=fake user=fake"));
+            Assert.IsTrue(await ScalarAsync<bool>(connection,
+                "SELECT datatype.replication_kept_start_copy('START_REPLICATION SLOT \"fake\" LOGICAL 0/0')", token));
+            Assert.StartsWith("Message|one|", await ReceiveKeptAsync(connection, 60000, token));
+            if (stop == "timeout")
+            {
+                await AssertHeldBackAsync(connection, 1000, token);
+            }
+            else
+            {
+                // NOTIFY sets the latch of each backend that listens on the channel.
+                string channel = "ankus_wake_" + Guid.NewGuid().ToString("N");
+                await ExecuteAsync(connection, $"LISTEN {channel}", token);
+                Task<string> receiving = ReceiveKeptAsync(connection, -1, token);
+                await WaitWhileRunningAsync(observer, connection.ProcessID, "Extension", receiving, token);
+                await ExecuteAsync(observer, $"NOTIFY {channel}", token);
+                Assert.StartsWith("Woken||", await receiving);
+            }
+
+            Task<string> finishing = ScalarAsync<string>(connection, call == "end"
+                ? "SELECT datatype.replication_kept_finish(NULL, 60000)"
+                : "SELECT datatype.replication_kept_finish('feedback', 60000)", token);
+            await WaitWhileRunningAsync(observer, connection.ProcessID, "LibPQWalReceiverReceive", finishing, token);
+            ready.TrySetResult();
+            string outcome = (await finishing).Split('#')[0];
+            Assert.StartsWith("remote|XX000|the fake stream failed|", outcome);
+            Assert.AreEqual("1", await ScalarAsync<string>(connection, "SELECT datatype.replication_kept_query('SELECT 1', 1)", token));
+        }
+        finally
+        {
+            ready.TrySetResult();
+            _ = await ScalarAsync<bool>(connection, "SELECT datatype.replication_kept_close()", token);
+        }
+    }
+
+    /// <summary>
+    /// Waits until a backend shows a wait event or a call on its session has returned.
+    /// </summary>
+    private static async Task WaitWhileRunningAsync(NpgsqlConnection observer, int pid, string waitEvent, Task call, CancellationToken token)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(60);
+        while (!call.IsCompleted && !string.Equals(await ScalarAsync<string>(observer,
+            $"SELECT coalesce((SELECT wait_event FROM pg_stat_activity WHERE pid = {pid}), '<none>')", token), waitEvent,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.IsLessThan(deadline, DateTime.UtcNow, $"Backend {pid} never waited on {waitEvent}.");
+            await Task.Delay(50, token);
+        }
+    }
+
+    /// <summary>
     /// Receives while the server holds back the rest of a copy's result and checks that the call timed out in time.
+    /// Other tests share the cluster, and a <c>DROP DATABASE</c> there sets every backend's latch through a process
+    /// signal barrier on PostgreSQL 15 and later, so a receive that woke early is repeated.
     /// </summary>
     private static async Task AssertHeldBackAsync(NpgsqlConnection connection, int milliseconds, CancellationToken token)
     {
         string[] parts = (await ReceiveKeptAsync(connection, milliseconds, token)).Split('|');
+        for (int attempt = 0; attempt < 10 && parts[0] == "Woken"; attempt++)
+        {
+            parts = (await ReceiveKeptAsync(connection, milliseconds, token)).Split('|');
+        }
+
         Assert.AreEqual("TimedOut", parts[0], string.Join('|', parts));
         if (milliseconds == 0)
         {

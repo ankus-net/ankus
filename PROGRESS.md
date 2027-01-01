@@ -300,9 +300,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   gets `OperationCanceledException`; a timeout throws `TimeoutException`, and
   both close the connection. `Receive` returns `TimedOut` with the connection
   open, also after a copy's data has ended while the command's result is still
-  due, which the next `Receive` picks up, and `TimeSpan.Zero` never waits. A
-  command's result waits in the connection while the next one arrives, so an
-  error raised in that wait leaves it for the close to free.
+  due, which the next `Receive` picks up, and `TimeSpan.Zero` never waits. When
+  a server's error ended a stream that way, `EndStreaming` or `Send` waits for
+  the rest of the result and throws the first error as `PgRemoteException` with
+  the connection open. A command's result waits in the connection while the next
+  one arrives, so an error raised in that wait leaves it for the close to free.
   `PgReplicationParameter` carries text or binary bind parameters with type
   OIDs, `QueryBinary` returns binary values as bytes, `StartCopy` accepts
   `COPY ... FROM STDIN`, and `EndCopy` returns the command tag.
@@ -324,31 +326,45 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   host and a rejecting one, whose messages then arrive in host order; answers
   `57P03` on every address of `localhost`, with one connection made; and holds
   back a copy's CommandComplete and ReadyForQuery, where `Receive` with no
-  timeout and with one second returns `TimedOut` and the next call gets `Ended`.
-  Commands and queries canceled, timed out or ended by `statement_timeout` after
-  their first result leave the session and a new connection working, and on
-  Linux 16 of them grow glibc's allocated bytes by less than four results. Unit
-  tests cover the parameter block and timeout conversion. Before these fixes the
-  full suite passed in CI at 7308f86 on Linux x64 and macOS ARM64 with
-  PostgreSQL 18.7 and on Windows x64 with 17.12, 15,623 tests across the six
-  test projects in each job with none failed, and on a Debian Linux x64 host
-  with 18.7 (15,623 tests, none failed, 60 skipped), where every server loads
-  libpq 19; there the 31 connection tests then passed with 13.23, 14.25, 15.20,
-  16.16, 17.12, 18.7 and 19.0, beside the subscriber sample, the replication
-  benchmark and the worker cancellation tests. The 43 connection tests now pass
+  timeout and with one second returns `TimedOut` and the next call gets `Ended`;
+  and fails a stream with an error while it holds back ReadyForQuery, where
+  `EndStreaming` and `Send` after a `Receive` that timed out or woke throw the
+  server's error, also when a second error follows, and the connection runs
+  commands again. Commands and queries canceled, timed out or ended by
+  `statement_timeout` after their first result leave the session and a new
+  connection working, and on Linux 16 of them grow glibc's allocated bytes by
+  less than four results. Unit tests cover the parameter block and timeout
+  conversion. Before these fixes the full suite passed in CI at 7308f86 on Linux
+  x64 and macOS ARM64 with PostgreSQL 18.7 and on Windows x64 with 17.12, 15,623
+  tests across the six test projects in each job with none failed. At b272b35
+  each job ran 15,635 tests; macOS passed, and on Linux and Windows `Receive`
+  with one second returned `Woken` after 155 and 632 ms. Another test had
+  dropped a database on the shared cluster, and from PostgreSQL 15
+  `DROP DATABASE` waits on a process signal barrier that sets every backend's
+  latch: on a Debian Linux x64 host it woke a waiting `Receive` with 18.7, where
+  `CREATE DATABASE` and `SELECT 1` did not, and it did not with 13.23. The test
+  now receives again after a wake. The full suite passes on that host with 18.7
+  (15,640 tests, none failed, 60 skipped), where every server loads libpq 19,
+  and there the connection tests before the second-error test, the subscriber
+  sample, the replication benchmark and the worker cancellation tests pass with
+  13.23, 14.25, 15.20, 16.16, 17.12 and 19.0. The 48 connection tests pass
   locally on Linux x64 with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0,
   each with its own release's libpq, and on Windows x64 with 13.23, 17.12 and
-  19.0, where the memory test is Linux only. On the Debian host the 12 new tests
-  pass with 18.7, and with the previous bridge six fail there: the rejected
-  login connects through the next host, the lookup's message comes before the
-  first host's, both addresses of `localhost` get a connection, `Receive` with
-  one second throws `TimeoutException`, `Receive` with no timeout waits 30
-  seconds for the held result and returns `Ended`, and 16 ended commands grow
-  glibc's allocated bytes by 16.8 MB. The generated C compiles with Clang and
-  MSVC against the 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 headers,
-  with MSVC against 17.11 and 18.6, and with GCC in the allocator fault fixture,
-  which rejected the first per-host lookup for a variable `longjmp` could
-  clobber; CodeQL reported no C or C# findings at 7308f86.
+  19.0, where the memory test is Linux only. On the Debian host the bridge from
+  7308f86 fails six of the new tests: the rejected login connects through the
+  next host, the lookup's message comes before the first host's, both addresses
+  of `localhost` get a connection, `Receive` with one second throws
+  `TimeoutException`, `Receive` with no timeout waits 30 seconds for the held
+  result and returns `Ended`, and 16 ended commands grow glibc's allocated bytes
+  by 16.8 MB. The bridge from b272b35 fails the four stream error tests with one
+  error, where `EndStreaming` and `Send` report "no COPY in progress" and close
+  the connection, and without its first-error rule the current bridge reports
+  the second error as "unexpected result after CommandComplete" and closes the
+  connection. The generated C compiles with Clang and MSVC against the 13.23,
+  14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 headers, with MSVC against 17.11 and
+  18.6, and with GCC in the allocator fault fixture, which rejected the first
+  per-host lookup for a variable `longjmp` could clobber; CodeQL reported no C
+  or C# findings at 7308f86 and no C# findings at b272b35.
 
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions

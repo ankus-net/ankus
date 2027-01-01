@@ -250,10 +250,10 @@ public sealed partial class ReplicationConnectionTests
         ];
 
         /// <summary>
-        /// A FATAL error with a SQLSTATE and a message.
+        /// An error with a SQLSTATE and a message, FATAL unless a severity is given.
         /// </summary>
-        public static byte[] Error(string sqlState, string text) =>
-            Message('E', [.. Field('S', "FATAL"), .. Field('V', "FATAL"), .. Field('C', sqlState), .. Field('M', text), 0]);
+        public static byte[] Error(string sqlState, string text, string severity = "FATAL") =>
+            Message('E', [.. Field('S', severity), .. Field('V', severity), .. Field('C', sqlState), .. Field('M', text), 0]);
 
         /// <summary>
         /// ReadyForQuery outside a transaction.
@@ -278,6 +278,11 @@ public sealed partial class ReplicationConnectionTests
         /// CopyOutResponse for one text column.
         /// </summary>
         public static byte[] CopyOut() => Message('H', [0, 0, 1, 0, 0]);
+
+        /// <summary>
+        /// CopyBothResponse, which starts streaming, with no columns.
+        /// </summary>
+        public static byte[] CopyBoth() => Message('W', [0, 0, 0]);
 
         /// <summary>
         /// CopyData with text.

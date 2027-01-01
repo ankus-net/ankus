@@ -210,6 +210,7 @@ public void EndStreaming()
 
 Exceptions:
 
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the stream; the connection stays open.
 - [PgException](/api/ankus.pgexception/): The connection failed.
 - [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No streaming copy is in progress.
 
@@ -231,6 +232,8 @@ How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/s
 
 Exceptions:
 
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the stream, which a [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) that
+timed out or woke had not reported yet; the connection stays open.
 - [PgException](/api/ankus.pgexception/): The connection failed.
 - [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The stream did not end in time; the connection is closed.
 - [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
@@ -458,6 +461,7 @@ The message bytes.
 
 Exceptions:
 
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the copy; the connection stays open.
 - [PgException](/api/ankus.pgexception/): The connection failed.
 - [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No copy that accepts data is in progress.
 
@@ -484,6 +488,8 @@ How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/s
 
 Exceptions:
 
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the copy, which a [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) that
+timed out or woke had not reported yet; the connection stays open.
 - [PgException](/api/ankus.pgexception/): The connection failed.
 - [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The server did not read the message in time; the connection is
 closed.

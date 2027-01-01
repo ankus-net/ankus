@@ -135,14 +135,18 @@ connection.EndStreaming();
 
 `Receive` waits on the connection's socket and on the backend's latch together,
 so a worker asked to stop wakes up (`Woken`), and query cancellation and
-statement timeouts interrupt the wait. When its time runs out it returns
-`TimedOut` and the connection stays open, also when the copy's data has ended
-and the server's result for the command hasn't arrived yet; the next `Receive`
-picks it up. `TimeSpan.Zero` only checks and never waits. A message is valid
-until the connection's next call. During streaming, `Send` sends standby status updates
-and other messages to the server; `EndStreaming` returns the connection to
-running commands. A `COPY ... TO STDOUT` ends by itself, and the connection runs
-commands again after `Receive` returns `Ended`.
+statement timeouts interrupt the wait. Other backends set the latch too, such as
+a `DROP DATABASE` on PostgreSQL 15 and later, so a worker that wakes with no
+reason to stop receives again. When its time runs out it returns `TimedOut` and
+the connection stays open, also when the copy's data has ended and the server's
+result for the command hasn't arrived yet; the next `Receive` picks it up.
+`TimeSpan.Zero` only checks and never waits. When a server's error ended the
+stream that way, `EndStreaming` or `Send` waits for the rest of the result and
+throws the error as `PgRemoteException`, and the connection runs commands again.
+A message is valid until the connection's next call. During streaming, `Send`
+sends standby status updates and other messages to the server; `EndStreaming`
+returns the connection to running commands. A `COPY ... TO STDOUT` ends by
+itself, and the connection runs commands again after `Receive` returns `Ended`.
 
 The messages are the replication protocol's: `w` for a change with its WAL
 positions and the output plugin's bytes, and `k` for a keepalive that may ask

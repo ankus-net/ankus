@@ -1528,6 +1528,9 @@ internal static class NativeReplicationBridge
                     /* A server that closed the connection in order ends the copy; the next call reports it. */
                     if (entry->result != NULL && ankus_libpq.status(connection) != ANKUS_PQ_CONNECTION_BAD)
                     {
+                        /* The server's first error is the one reported, as libpqrcv_receive reports it. */
+                        if (entry->held != NULL)
+                            continue;
                         ankus_replication_clear(entry);
                         ankus_replication_lose(entry, failure, ANKUS_REPLICATION_FAILED, "08P01", "unexpected result after CommandComplete");
                         return ANKUS_REPLICATION_FAILED;
@@ -1575,6 +1578,30 @@ internal static class NativeReplicationBridge
                 }
 
                 entry->ending = 2;
+            }
+        }
+
+        /* Waits up to the deadline for the results a read left after the copy's data ended, so a call that ends or
+         * writes to the copy reports a server's error that ended it. Returns ANKUS_REPLICATION_ENDED once they are
+         * taken, or ANKUS_REPLICATION_FAILED with failure filled; a remote error leaves the connection open, and a
+         * timeout, a stop or a lost connection closes it. */
+        static int
+        ankus_replication_copy_wait(AnkusReplicationConnection *entry, TimestampTz deadline, AnkusReplicationFailure *failure)
+        {
+            for (;;)
+            {
+                int state = ankus_replication_copy_results(entry, failure);
+                int events;
+                if (state != 0)
+                    return state;
+                events = ankus_replication_wait(entry->connection, WL_SOCKET_READABLE, deadline,
+                    WAIT_EVENT_LIBPQWALRECEIVER_RECEIVE);
+                /* On a failed wait libpq's next result reports the error. */
+                if (events < 0 && events != ANKUS_REPLICATION_FAILED)
+                {
+                    ankus_replication_lose(entry, failure, events, NULL, NULL);
+                    return ANKUS_REPLICATION_FAILED;
+                }
             }
         }
 
@@ -1707,6 +1734,26 @@ internal static class NativeReplicationBridge
             }
 
             ankus_replication_scratch(entry);
+            /* A read that saw the server's half end left the rest of its results: a streaming copy whose server half
+             * ended still takes data, and a server's error is reported with the connection open. */
+            if (entry->ending != 0)
+            {
+                if (ankus_replication_copy_wait(entry, deadline, &failure) == ANKUS_REPLICATION_FAILED)
+                {
+                    initStringInfo(&buffer);
+                    ankus_replication_send_failure(&buffer, &failure);
+                    ankus_replication_return(&buffer, result);
+                    result->value = 1;
+                    return;
+                }
+
+                if (entry->copy != ANKUS_COPY_SERVER_ENDED)
+                {
+                    result->value = 2;
+                    return;
+                }
+            }
+
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 int queued = ankus_libpq.put_copy_data(entry->connection, (const char *) request->data, (int) request->length);
@@ -1813,8 +1860,21 @@ internal static class NativeReplicationBridge
                 return;
             }
 
-            /* Ending the copy replaces the end of the server's half that a read had not yet taken. */
-            entry->ending = 0;
+            /* A read that saw the server's half end left the rest of its results. A streaming copy whose server half
+             * ended still needs its own end; otherwise the copy is over, and a server's error that ended it is
+             * reported with the connection open. */
+            if (entry->ending != 0)
+            {
+                ankus_replication_begin(entry, &buffer);
+                if (ankus_replication_copy_wait(entry, deadline, &failure) == ANKUS_REPLICATION_FAILED)
+                    goto report;
+                if (entry->copy != ANKUS_COPY_SERVER_ENDED)
+                {
+                    result->value = 0;
+                    return;
+                }
+            }
+
             if (ankus_libpq.put_copy_end(entry->connection, NULL) <= 0)
             {
                 state = ANKUS_REPLICATION_FAILED;

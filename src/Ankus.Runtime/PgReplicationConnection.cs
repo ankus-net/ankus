@@ -320,6 +320,7 @@ public sealed unsafe class PgReplicationConnection : IDisposable
     /// waits until it is sent.
     /// </summary>
     /// <param name="message">The message bytes.</param>
+    /// <exception cref="PgRemoteException">The server's error ended the copy; the connection stays open.</exception>
     /// <exception cref="PgException">The connection failed.</exception>
     /// <exception cref="InvalidOperationException">No copy that accepts data is in progress.</exception>
     public void Send(ReadOnlySpan<byte> message) => Send(message, Timeout.InfiniteTimeSpan);
@@ -330,6 +331,8 @@ public sealed unsafe class PgReplicationConnection : IDisposable
     /// <param name="message">The message bytes. Rows of a text <c>COPY</c> each end with a newline, and one message
     /// may hold many rows.</param>
     /// <param name="timeout">How long to wait, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
+    /// <exception cref="PgRemoteException">The server's error ended the copy, which a <see cref="Receive"/> that
+    /// timed out or woke had not reported yet; the connection stays open.</exception>
     /// <exception cref="PgException">The connection failed.</exception>
     /// <exception cref="TimeoutException">The server did not read the message in time; the connection is
     /// closed.</exception>
@@ -464,6 +467,7 @@ public sealed unsafe class PgReplicationConnection : IDisposable
     /// <summary>
     /// Ends a streaming copy started with <c>START_REPLICATION</c>, so the connection runs commands again.
     /// </summary>
+    /// <exception cref="PgRemoteException">The server's error ended the stream; the connection stays open.</exception>
     /// <exception cref="PgException">The connection failed.</exception>
     /// <exception cref="InvalidOperationException">No streaming copy is in progress.</exception>
     public void EndStreaming() => EndStreaming(Timeout.InfiniteTimeSpan);
@@ -472,6 +476,8 @@ public sealed unsafe class PgReplicationConnection : IDisposable
     /// Ends a streaming copy, waiting up to <paramref name="timeout"/> for the server to finish it.
     /// </summary>
     /// <param name="timeout">How long to wait, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
+    /// <exception cref="PgRemoteException">The server's error ended the stream, which a <see cref="Receive"/> that
+    /// timed out or woke had not reported yet; the connection stays open.</exception>
     /// <exception cref="PgException">The connection failed.</exception>
     /// <exception cref="TimeoutException">The stream did not end in time; the connection is closed.</exception>
     /// <exception cref="OperationCanceledException">The background worker was asked to stop; the connection is

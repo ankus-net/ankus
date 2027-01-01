@@ -274,6 +274,35 @@ public static class ReplicationConnectionFunctions
     }
 
     /// <summary>
+    /// Ends streaming, or sends a message when <paramref name="message"/> is given, on the connection
+    /// <see cref="ReplicationKeep"/> opened.
+    /// </summary>
+    /// <param name="message">The message to send, or null to end streaming.</param>
+    /// <param name="milliseconds">How long to wait, or -1 for no limit.</param>
+    /// <returns><c>no error</c> or the exception's description, then the milliseconds the call took, separated by a
+    /// hash.</returns>
+    [PgFunction]
+    public static string ReplicationKeptFinish(string? message, int milliseconds)
+    {
+        PgReplicationConnection kept = s_kept ?? throw new InvalidOperationException("No connection is kept.");
+        TimeSpan timeout = milliseconds < 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(milliseconds);
+        long started = Stopwatch.GetTimestamp();
+        string outcome = Describe(() =>
+        {
+            if (message is null)
+            {
+                kept.EndStreaming(timeout);
+            }
+            else
+            {
+                kept.Send(Encoding.UTF8.GetBytes(message), timeout);
+            }
+        });
+        long elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return outcome + "#" + elapsed.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
     /// Closes the connection <see cref="ReplicationKeep"/> opened.
     /// </summary>
     /// <returns>Whether one was open.</returns>
