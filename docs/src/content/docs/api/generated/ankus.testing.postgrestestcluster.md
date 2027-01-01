@@ -221,8 +221,9 @@ collisions and other startup failures are reported immediately.
 On Windows, PostgreSQL starts each server process by reading <code>pg_control</code> again, and a process that starts
 while another rewrites the file can read a partial copy and exit with <code>incorrect checksum in control file</code>.
 A startup that ends that way is retried with a new cluster under the same three-attempt limit.
-Failed attempts remove their data and socket directories and retain their server logs. A canceled startup
-first shuts down a server that has begun to start.
+Failed attempts remove their data and socket directories and retain their server logs. A startup that is
+canceled or times out first shuts down a server that has begun to start, and ends one that has not written
+<code>postmaster.pid</code> within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6).
 
 <a id="member-2979d1cc4cdd7f6d"></a>
 
@@ -241,7 +242,8 @@ Parameters:
 `cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
 Cancels waiting and ends <code>pg_ctl</code> once the new server has written <code>postmaster.pid</code> or has exited; the
-server may still start.
+server may still start. A server that has not written the file within
+[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended.
 
 Returns: [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -262,7 +264,9 @@ the cluster releases it just before <code>pg_ctl start</code>, and only the mome
 remains for another socket to take it.
 A start that times out or is canceled returns once the new server has written <code>postmaster.pid</code> or has
 exited, and [StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal then stops a server
-that is still starting.
+that is still starting. A server that has not written the file within
+[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended with <code>pg_ctl</code>, which leaves no shared
+memory behind because PostgreSQL creates it only after writing the file.
 
 <a id="member-6a3978788033f9a0"></a>
 

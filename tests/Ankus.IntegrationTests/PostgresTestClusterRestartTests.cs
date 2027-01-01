@@ -16,6 +16,8 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
     private const string Recovery = "database system was not properly shut down; automatic recovery in progress";
     private const string ShutDownAt = "database system was shut down at";
 
+    private static readonly TimeSpan s_heldStartupTimeout = TimeSpan.FromSeconds(15);
+
     /// <summary>
     /// An immediate shutdown ends the server without a checkpoint. The next start recovers from the write-ahead log on
     /// the same data directory and port, keeping committed rows and losing the open transaction's.
@@ -292,7 +294,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
         Task<PostgresTestCluster> starting = PostgresTestCluster.StartAsync(options, (cluster, _) => attempt = cluster, canceling.Token);
         await gate.WaitForServerAsync(starting, token);
         await canceling.CancelAsync();
-        await AssertStartWaitsAsync(starting, token);
+        await AssertStartWaitsAsync(starting, TimeSpan.FromSeconds(1), token);
         gate.Release();
         await Assert.ThrowsAsync<OperationCanceledException>(() => starting);
         Assert.IsNotNull(attempt);
@@ -320,7 +322,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             Task restarting = cluster.StartAsync(canceling.Token);
             await gate.WaitForServerAsync(restarting, token);
             await canceling.CancelAsync();
-            await AssertStartWaitsAsync(restarting, token);
+            await AssertStartWaitsAsync(restarting, TimeSpan.FromSeconds(1), token);
             gate.Release();
             await Assert.ThrowsAsync<OperationCanceledException>(() => restarting);
             using ServerFootprint footprint = ServerFootprint.Read(cluster.DataDirectory);
@@ -332,12 +334,212 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
     }
 
     /// <summary>
-    /// Asserts that a canceled start keeps waiting while its server is held before it writes <c>postmaster.pid</c>.
+    /// A first start whose <c>StartupTimeout</c> passes while the postmaster is still reading its configuration keeps
+    /// waiting beyond the time a <c>pg_ctl start</c> given that timeout waits, until the server has written
+    /// <c>postmaster.pid</c>. It then fails with the startup timeout, and the cleanup shuts the server down without
+    /// leaving a process or its shared memory behind.
     /// </summary>
-    private static async Task AssertStartWaitsAsync(Task starting, CancellationToken token)
+    [TestMethod]
+    public async Task FirstStartsThatRunOutOfTimeBeforeThePidFileShutTheServerDown()
     {
-        Task finished = await Task.WhenAny(starting, Task.Delay(TimeSpan.FromSeconds(1), token));
-        Assert.AreNotSame(starting, finished, "The canceled start returned before its server wrote postmaster.pid.");
+        CancellationToken token = context.CancellationToken;
+        await using ConfigurationGate gate = await ConfigurationGate.CreateAsync(token);
+        var clock = new ManualTimeProvider();
+        PostgresTestClusterOptions options = WithHeldStart(await IntegrationEnvironment.CreateOptionsAsync(token), gate.Setting, clock);
+        PostgresTestCluster? attempt = null;
+        Task<PostgresTestCluster> starting = PostgresTestCluster.StartAsync(options, (cluster, _) => attempt = cluster, token);
+        await gate.WaitForServerAsync(starting, token);
+        Assert.IsNotNull(attempt);
+        using ServerFootprint footprint = await ServerFootprint.FindStartingAsync(attempt.DataDirectory, token);
+        Assert.AreEqual(1, clock.Expire());
+        await AssertStartWaitsAsync(starting, options.StartupTimeout + TimeSpan.FromSeconds(2), token);
+        gate.Release();
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting);
+        AssertHeldStartupTimeout(error, options, attempt.LogFilePath);
+        Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
+        await footprint.AssertGoneAsync(attempt, token);
+    }
+
+    /// <summary>
+    /// A restart whose <c>StartupTimeout</c> passes while the postmaster is still reading its configuration keeps
+    /// waiting beyond the time a <c>pg_ctl start</c> given that timeout waits, until the server has written
+    /// <c>postmaster.pid</c>. It then fails with the startup timeout, and a stop finds the server running and shuts it
+    /// down without leaving a process or its shared memory behind. The caller's token was never canceled.
+    /// </summary>
+    [TestMethod]
+    public async Task RestartsThatRunOutOfTimeBeforeThePidFileLeaveTheServerToStop()
+    {
+        CancellationToken token = context.CancellationToken;
+        var clock = new ManualTimeProvider();
+        PostgresTestClusterOptions options = WithHeldStart(await IntegrationEnvironment.CreateOptionsAsync(token), null, clock);
+        PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(options, token);
+        await using (cluster)
+        {
+            await cluster.StopAsync(cancellationToken: token);
+            await using ConfigurationGate gate = await ConfigurationGate.CreateAsync(token);
+            await File.AppendAllTextAsync(Path.Join(cluster.DataDirectory, "postgresql.auto.conf"), gate.Setting + "\n", token);
+            Task restarting = cluster.StartAsync(token);
+            await gate.WaitForServerAsync(restarting, token);
+            using ServerFootprint footprint = await ServerFootprint.FindStartingAsync(cluster.DataDirectory, token);
+            Assert.AreEqual(1, clock.Expire());
+            await AssertStartWaitsAsync(restarting, options.StartupTimeout + TimeSpan.FromSeconds(2), token);
+            gate.Release();
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting);
+            AssertHeldStartupTimeout(error, options, cluster.LogFilePath);
+            Assert.IsFalse(token.IsCancellationRequested);
+            await cluster.StopAsync(cancellationToken: token);
+            await footprint.AssertGoneAsync(cluster, token);
+        }
+
+        Assert.IsFalse(Directory.Exists(cluster.DataDirectory));
+    }
+
+    /// <summary>
+    /// A first start whose postmaster never finishes reading its configuration fails with the startup timeout once the
+    /// wait for <c>postmaster.pid</c> that follows <c>StartupTimeout</c> runs out. It ends that postmaster before the
+    /// server creates its shared memory, so no process or segment remains, and removes the data directory. Another
+    /// account's server runs under <c>sudo</c>, whose own processes run as root.
+    /// </summary>
+    /// <param name="otherAccount">Whether another account runs the server.</param>
+    [TestMethod]
+    [DataRow(false, DisplayName = "this account")]
+    [DataRow(true, DisplayName = "another account")]
+    public async Task FirstStartsWhoseServerNeverWritesThePidFileEndIt(bool otherAccount)
+    {
+        CancellationToken token = context.CancellationToken;
+        string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
+        string? accountDirectory = account is null ? null : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
+        try
+        {
+            await using ConfigurationGate gate = await ConfigurationGate.CreateAsync(token);
+            var clock = new ManualTimeProvider();
+            PostgresTestClusterOptions options = WithHeldStart(
+                await IntegrationEnvironment.CreateOptionsAsync(token), gate.Setting, clock, account, accountDirectory);
+            PostgresTestCluster? attempt = null;
+            Task<PostgresTestCluster> starting = PostgresTestCluster.StartAsync(options, (cluster, _) => attempt = cluster, token);
+            await gate.WaitForServerAsync(starting, token);
+            Assert.IsNotNull(attempt);
+            using ServerFootprint footprint = await ServerFootprint.FindStartingAsync(attempt.DataDirectory, token);
+            Assert.AreEqual(1, clock.Expire());
+            await ExpireWaitAsync(clock, starting, token);
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting);
+            AssertHeldStartupTimeout(error, options, attempt.LogFilePath);
+            Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
+            await footprint.AssertGoneAsync(token);
+        }
+        finally
+        {
+            if (account is not null && accountDirectory is not null)
+            {
+                await IntegrationEnvironment.DeleteAccountDirectoryAsync(account, accountDirectory);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A restart whose postmaster never finishes reading its configuration fails with the startup timeout once the wait
+    /// for <c>postmaster.pid</c> that follows <c>StartupTimeout</c> runs out, and ends that postmaster before the server
+    /// creates its shared memory, so no process or segment remains and a stop finds no server. Without the include, the
+    /// cluster starts again with its rows.
+    /// </summary>
+    [TestMethod]
+    public async Task RestartsWhoseServerNeverWritesThePidFileEndIt()
+    {
+        CancellationToken token = context.CancellationToken;
+        var clock = new ManualTimeProvider();
+        PostgresTestClusterOptions options = WithHeldStart(await IntegrationEnvironment.CreateOptionsAsync(token), null, clock);
+        PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(options, token);
+        await using (cluster)
+        {
+            await using (NpgsqlConnection connection = await cluster.OpenConnectionAsync(token))
+            {
+                await ExecuteAsync(connection, "CREATE TABLE kept AS SELECT 1 AS id", token);
+            }
+
+            await cluster.StopAsync(cancellationToken: token);
+            string configuration = Path.Join(cluster.DataDirectory, "postgresql.auto.conf");
+            string settings = await File.ReadAllTextAsync(configuration, token);
+            await using (ConfigurationGate gate = await ConfigurationGate.CreateAsync(token))
+            {
+                await File.WriteAllTextAsync(configuration, settings + gate.Setting + "\n", token);
+                Task restarting = cluster.StartAsync(token);
+                await gate.WaitForServerAsync(restarting, token);
+                using ServerFootprint footprint = await ServerFootprint.FindStartingAsync(cluster.DataDirectory, token);
+                Assert.AreEqual(1, clock.Expire());
+                await ExpireWaitAsync(clock, restarting, token);
+                InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting);
+                AssertHeldStartupTimeout(error, options, cluster.LogFilePath);
+                await footprint.AssertGoneAsync(token);
+                InvalidOperationException stopped = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                    () => cluster.StopAsync(cancellationToken: token));
+                Assert.AreEqual("The cluster's server is not running.", stopped.Message);
+            }
+
+            await File.WriteAllTextAsync(configuration, settings, token);
+            await cluster.StartAsync(token);
+            await using (NpgsqlConnection again = await cluster.OpenConnectionAsync(token))
+            {
+                Assert.AreEqual(1, await ScalarAsync<int>(again, "SELECT id FROM kept", token));
+            }
+
+            using ServerFootprint restarted = ServerFootprint.Read(cluster.DataDirectory);
+            await cluster.StopAsync(cancellationToken: token);
+            await restarted.AssertGoneAsync(cluster, token);
+        }
+
+        Assert.IsFalse(Directory.Exists(cluster.DataDirectory));
+    }
+
+    /// <summary>
+    /// Asserts that a start that was canceled or timed out keeps waiting for a time while its server is held before it
+    /// writes <c>postmaster.pid</c>.
+    /// </summary>
+    private static async Task AssertStartWaitsAsync(Task starting, TimeSpan wait, CancellationToken token)
+    {
+        Task finished = await Task.WhenAny(starting, Task.Delay(wait, token));
+        Assert.AreNotSame(starting, finished, "The start returned before its server wrote postmaster.pid.");
+    }
+
+    /// <summary>
+    /// Expires a timed-out start's wait for <c>postmaster.pid</c> once the start has begun it, or returns when the start
+    /// finishes first.
+    /// </summary>
+    private static async Task ExpireWaitAsync(ManualTimeProvider clock, Task starting, CancellationToken token)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromMinutes(2));
+        while (!starting.IsCompleted && clock.Expire() == 0)
+        {
+            await Task.WhenAny(starting, Task.Delay(20, limit.Token));
+            limit.Token.ThrowIfCancellationRequested();
+        }
+    }
+
+    /// <summary>
+    /// Copies the environment's cluster settings with a clock the test expires and a short <c>StartupTimeout</c>, so a
+    /// server held for longer outlasts a <c>pg_ctl start</c> given that timeout, with a configuration gate's include
+    /// when one is given, and with another account and its data directory base when given.
+    /// </summary>
+    private static PostgresTestClusterOptions WithHeldStart(
+        PostgresTestClusterOptions defaults, string? gate, TimeProvider clock, string? account = null, string? dataDirectoryBase = null)
+        => new()
+        {
+            Installation = defaults.Installation,
+            DataDirectoryBase = dataDirectoryBase ?? defaults.DataDirectoryBase,
+            LogDirectory = defaults.LogDirectory,
+            StartupTimeout = s_heldStartupTimeout,
+            PostgreSqlConfiguration = gate is null ? defaults.PostgreSqlConfiguration : [.. defaults.PostgreSqlConfiguration, gate],
+            TimeProvider = clock,
+            RunAs = account,
+        };
+
+    /// <summary>
+    /// Checks a startup timeout's message for a server that was held before it logged its start.
+    /// </summary>
+    private static void AssertHeldStartupTimeout(InvalidOperationException error, PostgresTestClusterOptions options, string logPath)
+    {
+        Assert.StartsWith($"PostgreSQL startup exceeded StartupTimeout ({options.StartupTimeout}).\nLog: {logPath}\n", error.Message);
+        Assert.IsInstanceOfType<OperationCanceledException>(error.InnerException);
     }
 
     /// <summary>

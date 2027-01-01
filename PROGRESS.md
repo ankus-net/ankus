@@ -438,9 +438,34 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   16.16, 17.12, 18.7 and 19.0 on Linux x64, Windows x64 and macOS x64.
   The full suite with 18.7 on Debian 13 x64 then ran 15,642 tests, of which
   15,582 passed, 60 skipped and none failed (exit 0), and left no segment.
-  The TLS cases report inconclusive on servers
-  without OpenSSL, which `ankus init` source builds on Linux and macOS are
-  unless given `--configure-flag=--with-ssl=openssl`.
+  Review then found that a start whose `StartupTimeout` passed while the server
+  was held still returned before `postmaster.pid` existed. `pg_ctl` had the
+  same timeout and exited a second or two after the start's own, and the held
+  postmaster went on running where no stop could find it. PostgreSQL 13 to 19
+  all write `postmaster.pid` before they create shared memory. `pg_ctl` now
+  waits for `StartupTimeout` plus `ShutdownTimeout` plus 30 seconds, and the
+  start waits up to `ShutdownTimeout` for the file. If it is still missing, on
+  Linux and macOS the start sends `SIGSTOP` to `pg_ctl` and the processes under
+  it, waits until they have stopped and checks for the file again, then kills
+  them if it is still missing, or continues them for a stop or disposal if the
+  server wrote it in between. On Windows, where shared memory goes with its
+  last process, the start ends `pg_ctl`'s process tree. Four tests hold a
+  first start and a restart past a 15 second `StartupTimeout`, releasing the
+  server in two of them and never in the other two, and the first start that
+  is never released also runs as another account. Each checks that the start
+  throws the startup timeout and that no postmaster or segment remains.
+  Without the change all four failed with 18.7 on Linux x64 and Windows x64.
+  The start returned once `pg_ctl`'s own 15 seconds ran out, and the
+  never-released postmasters were still running. With it the restart and port
+  handoff tests and the run-as cluster test passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64 (Debian 13), 26 each with the
+  run-as cases, and the restart and port handoff tests passed with the same
+  versions on Windows x64, 24 of 25 each with the run-as case skipped. The full
+  suite with 18.7 on Debian 13 x64 then ran 15,647 tests, of which 15,587
+  passed, 60 skipped and none failed (exit 0), and left no segment. The TLS
+  cases report inconclusive on servers without OpenSSL, which `ankus init`
+  source builds on Linux and macOS are unless given
+  `--configure-flag=--with-ssl=openssl`.
 - `PgRole` finds roles and checks what a given role may do
   ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,
   where a hub's `SECURITY DEFINER` functions identify a spoke by its session

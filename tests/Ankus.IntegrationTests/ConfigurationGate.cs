@@ -65,9 +65,12 @@ internal sealed class ConfigurationGate : IAsyncDisposable
             return new ConfigurationGate(@"\\.\pipe\" + name, name, null);
         }
 
+        // A server run as another account reads the FIFO too, so others may search its directory and read it.
         DirectoryInfo directory = Directory.CreateTempSubdirectory("ankus-gate-");
+        directory.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
         string fifo = Path.Join(directory.FullName, "gate.conf");
-        string[] arguments = [fifo];
+        string[] arguments = ["-m", "644", fifo];
         ProcessResult made = await ProcessRunner.RunAsync("mkfifo", arguments, new Dictionary<string, string?>(), token);
         made.EnsureSuccess("mkfifo", arguments);
         return new ConfigurationGate(fifo, null, directory.FullName);

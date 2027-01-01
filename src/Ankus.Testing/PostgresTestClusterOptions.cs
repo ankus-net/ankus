@@ -241,7 +241,8 @@ public sealed class PostgresTestClusterOptions
     } = TimeSpan.FromSeconds(180);
 
     /// <summary>
-    /// Gets the clock that measures <see cref="StartupTimeout"/>, which tests replace to end a startup at a chosen moment.
+    /// Gets the clock that measures <see cref="StartupTimeout"/> and the wait after it for the server to write
+    /// <c>postmaster.pid</c>, which tests replace to end either at a chosen moment.
     /// </summary>
     internal TimeProvider TimeProvider
     {
@@ -253,7 +254,8 @@ public sealed class PostgresTestClusterOptions
     /// Gets the independent timeout used for shutdown, even when a test's cancellation token has been canceled.
     /// </summary>
     /// <remarks>
-    /// It bounds the server's stop. Checking whether the server is still running has its own allowance.
+    /// It bounds the server's stop, and how long a start that times out or is canceled waits for its server to write
+    /// <c>postmaster.pid</c> before ending it. Checking whether the server is still running has its own allowance.
     /// </remarks>
     public TimeSpan ShutdownTimeout
     {

@@ -250,7 +250,8 @@ public TimeSpan ShutdownTimeout { get; init; }
 
 Value: [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
-It bounds the server's stop. Checking whether the server is still running has its own allowance.
+It bounds the server's stop, and how long a start that times out or is canceled waits for its server to write
+<code>postmaster.pid</code> before ending it. Checking whether the server is still running has its own allowance.
 
 <a id="member-483c4d79f0031427"></a>
 
