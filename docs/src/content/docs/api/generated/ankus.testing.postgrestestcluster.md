@@ -255,8 +255,9 @@ path and text.
 
 This waits up to [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). On Linux PostgreSQL binds beside the
 socket that held the port while the server was stopped, so the cluster keeps it until <code>pg_ctl start</code>
-returns. On macOS and Windows the server cannot bind beside it, so the cluster releases it just before
-<code>pg_ctl start</code>, and only the moment until PostgreSQL binds the port remains for another socket to take it.
+returns. Windows never lets the server bind beside it, and macOS refuses a server run as another account, so there
+the cluster releases it just before <code>pg_ctl start</code>, and only the moment until PostgreSQL binds the port
+remains for another socket to take it.
 A server that has not finished starting when the timeout ends can still be starting;
 [StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal stops it.
 
@@ -292,9 +293,13 @@ Exceptions:
 
 This runs <code>pg_ctl stop -m</code> and waits up to [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6). A smart
 shutdown that times out while clients stay connected leaves the server refusing new connections, and a fast or
-immediate stop can still end it. While the server is stopped, the cluster binds its port without listening, so
-connections are refused and the operating system assigns the port to no other cluster or outgoing connection
-before [StartAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2979d1cc4cdd7f6d).
+immediate stop can still end it. While the server is stopped, the cluster keeps its port bound without listening,
+so connections are refused and the operating system assigns the port to no other cluster or outgoing connection
+before [StartAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2979d1cc4cdd7f6d). On macOS a socket bound to the port connects to a private
+loopback peer, because macOS makes connections to a bound socket that does not listen wait for a timeout; there
+a listener from the same account that allows address reuse can still bind the port, as beside any connection. If
+another socket has the port when the server stops, such as another account's closed connections on macOS, the
+cluster keeps trying to bind it.
 
 
 ## Properties

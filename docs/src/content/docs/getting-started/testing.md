@@ -475,10 +475,15 @@ and shuts down cleanly, and `Immediate` ends every server process at once, as a
 crash would. A stop that outlasts `ShutdownTimeout` throws, and a smart stop left
 waiting keeps refusing connections until a fast or immediate stop ends it. After an immediate stop, the next start replays the write-ahead log,
 keeping committed transactions and losing open ones. While a server is stopped,
-the cluster binds its port without listening, so connections are refused and
-neither another cluster nor an outgoing connection can be given that port. On
-Linux the restarted server binds beside that socket, and on macOS and Windows the
-cluster releases the port just before `pg_ctl start`. A start that outlasts
+the cluster keeps its port bound without listening, so connections are refused
+and neither another cluster nor an outgoing connection can be given that port.
+macOS makes a connection to such a socket wait for a timeout, so there the
+cluster's socket connects to a private loopback peer. Connections are still
+refused, but a listener from the same account that allows address reuse can
+bind the port on macOS, as it can beside any connection. If something else has
+the port when the server stops, the cluster keeps trying to bind it. On Linux the
+restarted server binds beside that socket, and on macOS and Windows the cluster
+releases the port just before `pg_ctl start`. A start that outlasts
 `StartupTimeout` throws `InvalidOperationException` with the server log. The
 server may still be starting then, and `StopAsync` or disposal stops it.
 Disposing a stopped cluster removes its data as usual.

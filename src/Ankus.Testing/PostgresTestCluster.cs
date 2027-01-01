@@ -65,7 +65,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <summary>
     /// The stopped server's port, bound without listening until the server starts again.
     /// </summary>
-    private PortReservation? _stoppedPort;
+    private StoppedPortHold? _stoppedPort;
 
     /// <summary>
     /// The client certificates copied into the data directory.
@@ -409,9 +409,13 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <remarks>
     /// This runs <c>pg_ctl stop -m</c> and waits up to <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>. A smart
     /// shutdown that times out while clients stay connected leaves the server refusing new connections, and a fast or
-    /// immediate stop can still end it. While the server is stopped, the cluster binds its port without listening, so
-    /// connections are refused and the operating system assigns the port to no other cluster or outgoing connection
-    /// before <see cref="StartAsync(CancellationToken)"/>.
+    /// immediate stop can still end it. While the server is stopped, the cluster keeps its port bound without listening,
+    /// so connections are refused and the operating system assigns the port to no other cluster or outgoing connection
+    /// before <see cref="StartAsync(CancellationToken)"/>. On macOS a socket bound to the port connects to a private
+    /// loopback peer, because macOS makes connections to a bound socket that does not listen wait for a timeout; there
+    /// a listener from the same account that allows address reuse can still bind the port, as beside any connection. If
+    /// another socket has the port when the server stops, such as another account's closed connections on macOS, the
+    /// cluster keeps trying to bind it.
     /// </remarks>
     /// <param name="mode">How the server stops. The default is <see cref="PostgresShutdownMode.Fast"/>.</param>
     /// <param name="cancellationToken">Cancels waiting and ends <c>pg_ctl</c>; the server may still stop.</param>
@@ -438,7 +442,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             string[] arguments = ["stop", "-D", DataDirectory, "-m", name, "-w", "-t", GetTimeoutSeconds(_options.ShutdownTimeout)];
             await _account.RunCheckedAsync(Installation.PgCtlPath, arguments, _environment, cancellationToken).ConfigureAwait(false);
             await WaitForServerLogReleaseAsync().ConfigureAwait(false);
-            _stoppedPort = PortReservation.Hold(Port);
+            _stoppedPort = StoppedPortHold.Create(Port);
         }
         finally
         {
@@ -454,8 +458,9 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <remarks>
     /// This waits up to <see cref="PostgresTestClusterOptions.StartupTimeout"/>. On Linux PostgreSQL binds beside the
     /// socket that held the port while the server was stopped, so the cluster keeps it until <c>pg_ctl start</c>
-    /// returns. On macOS and Windows the server cannot bind beside it, so the cluster releases it just before
-    /// <c>pg_ctl start</c>, and only the moment until PostgreSQL binds the port remains for another socket to take it.
+    /// returns. Windows never lets the server bind beside it, and macOS refuses a server run as another account, so there
+    /// the cluster releases it just before <c>pg_ctl start</c>, and only the moment until PostgreSQL binds the port
+    /// remains for another socket to take it.
     /// A server that has not finished starting when the timeout ends can still be starting;
     /// <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> or disposal stops it.
     /// </remarks>
@@ -933,7 +938,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        PortReservation? stoppedPort = _stoppedPort;
+        StoppedPortHold? stoppedPort = _stoppedPort;
         _stoppedPort = null;
         using (stoppedPort)
         {

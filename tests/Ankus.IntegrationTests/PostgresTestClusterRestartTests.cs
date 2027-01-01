@@ -14,7 +14,7 @@ namespace Ankus.IntegrationTests;
 public sealed class PostgresTestClusterRestartTests(TestContext context)
 {
     private const string Recovery = "database system was not properly shut down; automatic recovery in progress";
-    private const string ArchiveRecovery = "starting archive recovery";
+    private const string ShutDownAt = "database system was shut down at";
 
     /// <summary>
     /// An immediate shutdown ends the server without a checkpoint. The next start recovers from the write-ahead log on
@@ -125,8 +125,8 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
     }
 
     /// <summary>
-    /// A stopped cluster binds its port without listening, so connections are refused and no other socket can listen
-    /// there, and the next start in every shutdown mode serves the same port again. Disposal releases the port.
+    /// A stopped cluster keeps its port bound without listening, so connections are refused and a bind without address
+    /// reuse fails, and the next start in every shutdown mode serves the same port again. Disposal releases the port.
     /// </summary>
     [TestMethod]
     public async Task StoppedClustersHoldTheirPorts()
@@ -139,19 +139,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             foreach (PostgresShutdownMode mode in Enum.GetValues<PostgresShutdownMode>())
             {
                 await cluster.StopAsync(mode, token);
-                using (var client = new TcpClient())
-                {
-                    SocketException refused = await Assert.ThrowsAsync<SocketException>(
-                        () => client.ConnectAsync(IPAddress.Loopback, port, token).AsTask());
-                    Assert.AreEqual(SocketError.ConnectionRefused, refused.SocketErrorCode);
-                }
-
-                using (var listener = new TcpListener(IPAddress.Loopback, port))
-                {
-                    SocketException taken = Assert.ThrowsExactly<SocketException>(listener.Start);
-                    Assert.AreEqual(SocketError.AddressAlreadyInUse, taken.SocketErrorCode, mode.ToString());
-                }
-
+                await AssertHeldAsync(port, mode.ToString(), token);
                 await cluster.StartAsync(token);
                 await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(token);
                 Assert.AreEqual(port.ToString(CultureInfo.InvariantCulture), await ScalarAsync<string>(connection, "SHOW port", token));
@@ -160,8 +148,48 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             await cluster.StopAsync(cancellationToken: token);
         }
 
-        using var released = new TcpListener(IPAddress.Loopback, port);
-        released.Start();
+        await WaitForReleaseAsync(port, token);
+    }
+
+    /// <summary>
+    /// A hold whose port another socket has keeps trying, and once the port is free it binds it, refuses connections and
+    /// fails a bind without address reuse. Disposal releases the port.
+    /// </summary>
+    [TestMethod]
+    public async Task HoldsBindTheirPortsOnceFree()
+    {
+        CancellationToken token = context.CancellationToken;
+        int port;
+        StoppedPortHold hold;
+        using (var taken = new TcpListener(IPAddress.Loopback, 0))
+        {
+            taken.Start();
+            port = ((IPEndPoint)taken.LocalEndpoint).Port;
+            hold = StoppedPortHold.Create(port);
+            await Task.Delay(300, token);
+            Assert.IsFalse(hold.IsBound);
+        }
+
+        using (hold)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+            limit.CancelAfter(TimeSpan.FromSeconds(30));
+            while (!hold.IsBound)
+            {
+                await Task.Delay(50, limit.Token);
+            }
+
+            await AssertHeldAsync(port, "retried hold", token);
+            if (OperatingSystem.IsMacOS())
+            {
+                // The macOS hold is a connection, which a listener from the same account that allows address reuse can
+                // bind beside.
+                using var beside = new TcpListener(IPAddress.Loopback, port);
+                beside.Start();
+            }
+        }
+
+        await WaitForReleaseAsync(port, token);
     }
 
     /// <summary>
@@ -278,12 +306,77 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
         }
     }
 
+    /// <summary>
+    /// Checks a startup timeout's message and the log it carries, which must reach the last start's shutdown checkpoint.
+    /// PostgreSQL logs that checkpoint before it runs <c>restore_command</c> to look for a newer timeline, and logs that
+    /// archive recovery is starting only after the command returns.
+    /// </summary>
     private static void AssertStartupTimeout(InvalidOperationException error, PostgresTestClusterOptions options, string logPath)
     {
-        Assert.StartsWith(
-            $"PostgreSQL startup exceeded StartupTimeout ({options.StartupTimeout}).\nLog: {logPath}\n", error.Message);
-        Assert.Contains(ArchiveRecovery, error.Message);
+        string header = $"PostgreSQL startup exceeded StartupTimeout ({options.StartupTimeout}).\nLog: {logPath}\n";
+        Assert.StartsWith(header, error.Message);
+        string log = error.Message[header.Length..];
+        int start = log.LastIndexOf("starting PostgreSQL", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start);
+        Assert.Contains(ShutDownAt, log[start..]);
         Assert.IsInstanceOfType<OperationCanceledException>(error.InnerException);
+    }
+
+    /// <summary>
+    /// Waits until a listener can take a released port. A process that another test starts while a socket closes keeps
+    /// a copy of it until its new program runs, so the port stays bound for that moment.
+    /// </summary>
+    private static async Task WaitForReleaseAsync(int port, CancellationToken token)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!TryListen(port))
+        {
+            await Task.Delay(20, limit.Token);
+        }
+    }
+
+    private static bool TryListen(int port)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, port);
+        try
+        {
+            listener.Start();
+            return true;
+        }
+        catch (SocketException error) when (error.SocketErrorCode == SocketError.AddressAlreadyInUse)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Checks that a port is held: connections are refused and a bind without address reuse fails, the check macOS
+    /// makes for an automatic bind. Except on macOS, a listener that allows address reuse fails too; macOS lets one from
+    /// the same account bind beside the hold's connected socket, which <see cref="HoldsBindTheirPortsOnceFree"/> checks.
+    /// </summary>
+    private static async Task AssertHeldAsync(int port, string because, CancellationToken token)
+    {
+        using (var client = new TcpClient())
+        {
+            SocketException refused = await Assert.ThrowsAsync<SocketException>(
+                () => client.ConnectAsync(IPAddress.Loopback, port, token).AsTask());
+            Assert.AreEqual(SocketError.ConnectionRefused, refused.SocketErrorCode, because);
+        }
+
+        // .NET sets SO_REUSEADDR on Unix only for sockets created as TCP, so this one binds without it.
+        using (var plain = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Unspecified))
+        {
+            SocketException taken = Assert.ThrowsExactly<SocketException>(() => plain.Bind(new IPEndPoint(IPAddress.Loopback, port)));
+            Assert.AreEqual(SocketError.AddressAlreadyInUse, taken.SocketErrorCode, because);
+        }
+
+        if (!OperatingSystem.IsMacOS())
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, port);
+            SocketException listening = Assert.ThrowsExactly<SocketException>(listener.Start);
+            Assert.AreEqual(SocketError.AddressAlreadyInUse, listening.SocketErrorCode, because);
+        }
     }
 
     private static async Task<T> ScalarAsync<T>(NpgsqlConnection connection, string sql, CancellationToken token)

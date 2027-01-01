@@ -299,11 +299,14 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   data directory as the server's account, and `InstallClientCertificateAsync`
   does the same for a client certificate its backends use. `StopAsync` takes a
   `PostgresShutdownMode`, and `StartAsync` starts the server again on the same
-  data directory and port. While the server is stopped, the cluster binds its
-  port without listening, so connections are refused and the operating system
-  gives the port to no other cluster or outgoing connection; on Linux the
-  restarted server binds beside that socket, and on macOS and Windows the
-  cluster releases it just before `pg_ctl start`. A first start or restart that
+  data directory and port. While the server is stopped, the cluster keeps its
+  port bound without listening, so connections are refused and the operating
+  system gives the port to no other cluster or outgoing connection. macOS drops
+  a connection attempt that reaches a bound socket that does not listen, so
+  there the bound socket connects to a private loopback peer, and a hold that
+  cannot bind, as when another account's closed connections linger on the
+  port, keeps trying. On Linux the restarted server binds beside the hold, and
+  on macOS and Windows the cluster releases it just before `pg_ctl start`. A first start or restart that
   runs out of `StartupTimeout` throws `InvalidOperationException` with the
   server log's path and text, and only the caller's token produces
   `OperationCanceledException`. A `HostBasedAuthentication` entry that ends
@@ -324,13 +327,16 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   subscription with a certificate and reaches itself through its password file,
   that an immediate stop keeps committed rows through crash recovery and loses
   an open transaction, that fast and smart stops restart without recovery, that
-  a stopped cluster refuses connections and keeps another listener off its port
-  after each shutdown mode and serves the same port again, that a first start and a
+  a stopped cluster refuses connections and fails a bind without address reuse
+  on its port after each shutdown mode, keeps a listener off it except on
+  macOS, and serves the same port again, that a hold whose port is taken binds
+  it once it is free, that a first start and a
   restart left waiting in archive recovery on a `restore_command` fail with the
-  timeout and the server log when a test clock ends their budget, that entries
+  timeout and a server log that reaches the shutdown checkpoint when a test
+  clock ends their budget, that entries
   ending in a backslash are rejected, and that clusters and a fixture on another
   major report that major's `server_version_num`. On Debian 13 x64 with SDK
-  10.0.405, Clang 23 and a run-as account, the 39 cluster and selection tests
+  10.0.405, Clang 23 and a run-as account, the 40 cluster and selection tests
   passed with PostgreSQL 13.23, 18.7 and 19.0 from PGDG, where the TLS cases
   run, and the 36 before the review fixes also passed with an 18.7 that `ankus
   init --configure-flag=--with-ssl=openssl` built from source; the mixed-major
@@ -345,15 +351,32 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   hold was released, which led to keeping the hold through `pg_ctl start` on
   Linux; the socket that took the port was not identified. The full suite with
   18.7 ran 15,614 tests before the password file and 15,616 with it, none
-  failing (exit 0; 15,556 passed and 60 skipped with it), and 15,619 after the
-  review fixes, of which 15,559 passed, 60 skipped and none failed (exit 0). #313's first CI run (52965343045) passed all 15,614 tests on
+  failing (exit 0; 15,556 passed and 60 skipped with it), 15,619 after the
+  review fixes, of which 15,559 passed, 60 skipped and none failed (exit 0),
+  and FULL2 after the macOS fixes. #313's first CI run (52965343045) passed all 15,614 tests on
   Linux x64 and macOS ARM64 with 18.7 and failed one on Windows x64 with 17.12,
   where PostgreSQL reports `data_directory` with forward slashes; the restart
   test now normalizes the path. The second run (52973162399) passed all three,
   and the third (53007314535), with the password file, passed all 15,616 tests
   on each: 15,555 passed and 61 skipped on Linux x64 with 18.7, 15,540 and 76
   on macOS ARM64 with 18.7, and 15,557 and 59 on Windows x64 with 17.12, with
-  CodeQL reporting no findings. The TLS cases report inconclusive on servers
+  CodeQL reporting no findings. The fourth (53052023533), with the review
+  fixes, passed all 15,619 on Linux x64 and failed 3 on macOS ARM64 and 2 on
+  Windows x64. On macOS a connection to the held port timed out, because xnu
+  drops a connection attempt that reaches a bound socket that does not listen.
+  On both, the log at the timeout ended at the shutdown checkpoint, because
+  PostgreSQL runs `restore_command` to look for a newer timeline before it logs
+  that archive recovery is starting. On macOS 15.8.1 a hold connected to a
+  loopback peer refused connections, failed a bind without address reuse and
+  kept `bind(0)` off its port in 60,000 binds, where the port came back 3 times
+  without a hold; another account's TIME_WAIT on the port failed a bind with
+  address reuse and kept `bind(0)` off it, and another account could not bind
+  beside the connected hold. On Linux the new hold test's last listener failed
+  in 3 of 5 runs of the cluster tests: a process keeps a copy of every socket
+  between fork and exec, so a hold closed while another test starts a process
+  stays bound for that moment. The same sequence failed 145 of 300 times beside
+  threads starting `/bin/true` and never beside port churn alone, and the tests
+  now wait for the release. The TLS cases report inconclusive on servers
   without OpenSSL, which `ankus init` source builds on Linux and macOS are
   unless given `--configure-flag=--with-ssl=openssl`.
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
