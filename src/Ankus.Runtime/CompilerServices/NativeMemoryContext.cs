@@ -528,6 +528,10 @@ internal enum NativeMemoryOperation
     /// Finds a role or checks its membership and privileges.
     /// </summary>
     Role = 50,
+    /// <summary>
+    /// Reads a file system's space, resolves a path or reads the data directory.
+    /// </summary>
+    FileSystem = 51,
 }
 
 /// <summary>

@@ -289,6 +289,34 @@ program inherits the server's environment, working directory and output streams,
 so its messages go to the server log; give it a file to write results to. On
 Unix, a program ended by a signal returns 128 plus the signal number.
 
+### Watching disk space
+
+A logical replication slot keeps WAL until its subscriber confirms it, so a
+subscriber that stays offline for days can fill the disk that holds `pg_wal`. A
+worker can watch that disk and act, for example by dropping the slot, before
+the server stops:
+
+```csharp
+PgFileSystemSpace space = PgFileSystem.GetSpace(PgFileSystem.GetWalDirectory());
+if (space.AvailableFreeSpace < space.TotalSize / 10)
+{
+    PgLog.Write(PgLogLevel.Warning, $"The WAL disk has {space.AvailableFreeSpace} bytes left.");
+}
+```
+
+`GetWalDirectory` resolves the data directory's `pg_wal`, which
+`initdb -X` makes a symbolic link, or a junction on Windows, to another disk.
+`GetSpace` follows links, junctions and mount points to the disk that holds the
+directory itself. On Windows, `DriveInfo` reports the disk of the path's drive
+letter instead, which is wrong for a junction or a folder where a volume is
+mounted. Both methods work in backends, and in a worker before it connects
+and between transactions. A failure raises an ordinary .NET exception such as
+`DirectoryNotFoundException`, with the path and the system's message, which the
+worker can catch before it tries again. `AvailableFreeSpace` is what the server's
+account may use: on Unix it leaves out the blocks reserved for root, and on
+Windows it applies the account's disk quota. The numbers are a snapshot, and a
+network file system can block the call while it waits for the server.
+
 ## Signals and shared values
 
 Generated entries install native reload and termination handlers before calling
