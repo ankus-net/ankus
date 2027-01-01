@@ -232,6 +232,9 @@ replication extensions, can be written in ordinary C#:
   executor's replication helpers, finds rows with their commit origin and time,
   and tracks progress with replication origins. A pgrx extension builds executor
   state and calls those functions through `pg_sys` for each PostgreSQL version.
+- [Roles and privileges](/roles-and-privileges/) check what any role may do on a
+  table or column, and whether row-level security applies to it, where a pgrx
+  extension calls `pg_sys::pg_class_aclcheck` and its relatives itself.
 
 ## Coming from pgrx 0.20
 

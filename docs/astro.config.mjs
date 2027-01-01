@@ -68,6 +68,7 @@ export default defineConfig({
             { label: 'Calling PostgreSQL functions', slug: 'calling-functions' },
             { label: 'Catalog lookups and OIDs', slug: 'catalog-lookups' },
             { label: 'Relation access', slug: 'relations' },
+            { label: 'Roles and privileges', slug: 'roles-and-privileges' },
             { label: 'Extension initialization', slug: 'initialization' },
             { label: 'Background workers', slug: 'background-workers' },
             { label: 'Configuration settings', slug: 'configuration' },
