@@ -396,6 +396,12 @@ var options = new PostgresExtensionTestOptions
 };
 ```
 
+On Windows a rejected login can reach the client as a connection reset without
+the server's error. A backend that rejects a login leaves its socket for process
+exit to close, and Windows closes it with a reset that drops the error if the
+client has not read it yet. The server log records the error on every platform,
+so a test can find it with `ReadServerLog()`.
+
 `Cluster.Password` is the superuser's password, and `CreateConnectionStringBuilder()`
 returns the harness's connection settings, which include it, for a test to change.
 The server's own processes find the password through `PGPASSFILE`, a libpq

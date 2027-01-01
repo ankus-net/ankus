@@ -331,7 +331,8 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   a stopped cluster refuses connections and fails a bind without address reuse
   on its port after each shutdown mode, keeps a listener off it except on
   macOS, and serves the same port again, that a hold whose port is taken binds
-  it once it is free, that a first start and a
+  it once it is free, that rejected logins log their FATAL error with its
+  SQLSTATE, that a first start and a
   restart left waiting in archive recovery on a `restore_command` fail with the
   timeout and a server log that reaches the shutdown checkpoint when a test
   clock ends their budget, that entries
@@ -355,7 +356,8 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   failing (exit 0; 15,556 passed and 60 skipped with it), 15,619 after the
   review fixes, of which 15,559 passed, 60 skipped and none failed (exit 0),
   and 15,640 after the macOS fixes and the merge of #311, of which 15,580
-  passed, 60 skipped and none failed (exit 0). #313's first CI run (52965343045) passed all 15,614 tests on
+  passed, 60 skipped and none failed (exit 0), as they did again with the
+  rejected-login checks. #313's first CI run (52965343045) passed all 15,614 tests on
   Linux x64 and macOS ARM64 with 18.7 and failed one on Windows x64 with 17.12,
   where PostgreSQL reports `data_directory` with forward slashes; the restart
   test now normalizes the path. The second run (52973162399) passed all three,
@@ -378,7 +380,20 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   between fork and exec, so a hold closed while another test starts a process
   stays bound for that moment. The same sequence failed 145 of 300 times beside
   threads starting `/bin/true` and never beside port churn alone, and the tests
-  now wait for the release. The TLS cases report inconclusive on servers
+  now wait for the release. The fifth (53080852215), after the merge of #311,
+  passed all 15,640 on Linux x64 (15,579 passed, 61 skipped) and macOS ARM64
+  (15,564 and 76) and failed one on Windows x64 with 17.12, where a rejected
+  certificate login reached Npgsql as a connection reset. A backend that
+  rejects a login leaves its socket for process exit to close, and on Windows
+  with 17.7 and 17.12 that close reset every plain connection after its error.
+  A client that waited 300 ms before reading got no bytes in 80 of 80 plain and
+  TLS logins on each, a TLS client that read at once lost the error in 2 of 40
+  on 17.12, and Npgsql lost it in 2 of 200 TLS logins without a client
+  certificate on 17.7, while the server logged every rejection. The tests now read each
+  rejected login's SQLSTATE and message from the server log on every platform
+  and accept the reset only on Windows. With them the cluster and selection
+  tests passed on Windows x64 with 17.12, where 38 passed and 2 skipped, and
+  the authentication and smart shutdown tests passed in 6 more runs there. The TLS cases report inconclusive on servers
   without OpenSSL, which `ankus init` source builds on Linux and macOS are
   unless given `--configure-flag=--with-ssl=openssl`.
 - Test clusters restore base backups and copies, start streaming standbys and

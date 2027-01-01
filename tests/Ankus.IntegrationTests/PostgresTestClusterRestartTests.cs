@@ -66,7 +66,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             DataDirectoryBase = defaults.DataDirectoryBase,
             LogDirectory = defaults.LogDirectory,
             StartupTimeout = defaults.StartupTimeout,
-            PostgreSqlConfiguration = defaults.PostgreSqlConfiguration,
+            PostgreSqlConfiguration = [.. defaults.PostgreSqlConfiguration, "log_error_verbosity = verbose"],
             ShutdownTimeout = TimeSpan.FromSeconds(5),
         }, token);
         await using (NpgsqlConnection connection = await cluster.OpenConnectionAsync(token))
@@ -84,8 +84,8 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
         InvalidOperationException timedOut = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => cluster.StopAsync(PostgresShutdownMode.Smart, token));
         Assert.Contains("server does not shut down", timedOut.Message);
-        PostgresException refused = await Assert.ThrowsExactlyAsync<PostgresException>(() => cluster.OpenConnectionAsync(token));
-        Assert.AreEqual(PostgresErrorCodes.CannotConnectNow, refused.SqlState);
+        Assert.AreEqual("the database system is shutting down",
+            await RejectedLogins.AssertAsync(cluster, () => cluster.OpenConnectionAsync(token), PostgresErrorCodes.CannotConnectNow, token));
         Assert.AreEqual(1, await ScalarAsync<int>(open, "SELECT id FROM kept", token));
         await cluster.StopAsync(PostgresShutdownMode.Fast, token);
         await cluster.StartAsync(token);
