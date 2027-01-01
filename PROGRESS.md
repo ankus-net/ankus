@@ -393,7 +393,26 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   rejected login's SQLSTATE and message from the server log on every platform
   and accept the reset only on Windows. With them the cluster and selection
   tests passed on Windows x64 with 17.12, where 38 passed and 2 skipped, and
-  the authentication and smart shutdown tests passed in 6 more runs there. The TLS cases report inconclusive on servers
+  the authentication and smart shutdown tests passed in 6 more runs there.
+  CI run 53123920671 for #314, which builds on this branch, failed one `initdb`
+  on macOS ARM64 with `could not create shared memory segment: No space left on
+  device`. Each postmaster and `initdb` bootstrap holds one System V segment,
+  macOS allows 32 by default, and the runner held 14 that earlier runs had
+  left. A start that ran out of time ended `pg_ctl` and its process tree, which
+  killed the starting postmaster before it could remove its segment, so each
+  run of the two timeout tests left two behind. A canceled start now ends
+  `pg_ctl` alone, and a stop or disposal shuts the server down. Both timeout
+  tests read the postmaster and its segment from `postmaster.pid` while the
+  server waits in recovery, and after disposal check that the postmaster has
+  exited, that `ipcs -m` no longer lists the segment on Linux and macOS, and
+  that the log ends with `database system is shut down`, which a killed
+  postmaster never writes. Without the change both failed on the remaining
+  segment on Linux x64 and macOS x64 (15.8.1, MacPorts) with 18.7 and on the
+  missing shutdown line on Windows x64 with 17.12. With it the cluster, restart
+  and port handoff tests passed on all three, 37 of 38 with the run-as case
+  skipped, and left no segment. The full suite with 18.7 on Debian 13 x64 then
+  ran 15,640 tests, of which 15,580 passed, 60 skipped and none failed (exit 0),
+  and left no segment. The TLS cases report inconclusive on servers
   without OpenSSL, which `ankus init` source builds on Linux and macOS are
   unless given `--configure-flag=--with-ssl=openssl`.
 - `PgRole` finds roles and checks what a given role may do

@@ -63,13 +63,19 @@ internal sealed class PostgresServerAccount
     /// <param name="environment">Environment variables to set; null values are omitted.</param>
     /// <param name="cancellationToken">Cancels and terminates the process.</param>
     /// <param name="captureOutput">Whether to redirect output; otherwise the child inherits the host's handles.</param>
+    /// <param name="terminateProcessTree">
+    /// Whether cancellation also terminates the tool's descendants. Another account's tools are run by <c>sudo</c>,
+    /// and cancellation terminates only <c>sudo</c>.
+    /// </param>
     /// <returns>The captured process result.</returns>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true)
+        IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
+        bool terminateProcessTree = true)
     {
         if (Name is null)
         {
-            return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput);
+            return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput,
+                terminateProcessTree: terminateProcessTree);
         }
 
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
@@ -85,11 +91,14 @@ internal sealed class PostgresServerAccount
     /// <param name="environment">Environment variables to set; null values are omitted for another account.</param>
     /// <param name="cancellationToken">Cancels and terminates the process.</param>
     /// <param name="captureOutput">Whether to redirect output; otherwise the child inherits the host's handles.</param>
+    /// <param name="terminateProcessTree">Whether cancellation also terminates the tool's descendants.</param>
     /// <returns>The successful process result.</returns>
     internal async Task<ProcessResult> RunCheckedAsync(string fileName, IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true)
+        IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
+        bool terminateProcessTree = true)
     {
-        ProcessResult result = await RunAsync(fileName, arguments, environment, cancellationToken, captureOutput).ConfigureAwait(false);
+        ProcessResult result = await RunAsync(fileName, arguments, environment, cancellationToken, captureOutput,
+            terminateProcessTree).ConfigureAwait(false);
         result.EnsureSuccess(fileName, arguments);
         return result;
     }
