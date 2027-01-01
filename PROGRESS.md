@@ -435,6 +435,8 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   15.19 on Linux. The cross-major tests pass over such pairs, the test helpers
   take `PG13_PG_CONFIG` to `PG19_PG_CONFIG` ahead of discovery, and CI names
   the Windows and macOS ARM64 runners' current minor releases that way.
+  `ankus init` now reads those variables when it runs, because its help
+  printed a set variable's value beside the variable's name.
   Upgrading an extension from 15 to 16 on macOS failed `pg_upgrade`'s library
   check, because the control file's `module_pathname` named the `.so` library
   and PostgreSQL 16 loads `.dylib` libraries on macOS. Generated control files now omit

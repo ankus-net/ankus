@@ -104,23 +104,6 @@ internal static class IntegrationEnvironment
     }
 
     /// <summary>
-    /// Finds an installed major other than the run's, nearest first, or reports the test inconclusive.
-    /// </summary>
-    /// <param name="current">The run's major.</param>
-    /// <param name="cancellationToken">Cancels discovery.</param>
-    /// <returns>The other major's installation.</returns>
-    internal static async Task<PostgresInstallation> FindOtherMajorAsync(int current, CancellationToken cancellationToken)
-    {
-        IReadOnlyList<PostgresInstallation> others = await FindOtherMajorsAsync(current, cancellationToken);
-        if (others.Count == 0)
-        {
-            Assert.Inconclusive($"Only PostgreSQL {current} is installed.");
-        }
-
-        return others[0];
-    }
-
-    /// <summary>
     /// Lists the installed majors other than the run's, nearest first and the newer of two equally near. A
     /// <c>PG13_PG_CONFIG</c> to <c>PG19_PG_CONFIG</c> variable, which <c>ankus init</c> also reads, names a major's
     /// installation ahead of discovery, so a host can choose a current minor release over an older one it has installed.

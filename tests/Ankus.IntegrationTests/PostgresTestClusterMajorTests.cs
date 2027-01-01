@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Ankus.PgConfig;
 using Ankus.Testing;
@@ -20,7 +21,7 @@ public sealed class PostgresTestClusterMajorTests(TestContext context)
     {
         CancellationToken token = context.CancellationToken;
         PostgresInstallation current = await IntegrationEnvironment.GetInstallationAsync(token);
-        PostgresInstallation other = await IntegrationEnvironment.FindOtherMajorAsync(current.Version.Major, token);
+        PostgresInstallation other = await FindOtherMajorAsync(current.Version.Major, token);
         await using PostgresTestCluster byMajor = await PostgresTestCluster.StartAsync(Choose(current.Version.Major, null), token);
         await using PostgresTestCluster otherByMajor = await PostgresTestCluster.StartAsync(Choose(other.Version.Major, null), token);
         await using PostgresTestCluster otherByPath = await PostgresTestCluster.StartAsync(Choose(null, other.PgConfigPath), token);
@@ -43,7 +44,7 @@ public sealed class PostgresTestClusterMajorTests(TestContext context)
     {
         CancellationToken token = context.CancellationToken;
         PostgresInstallation current = await IntegrationEnvironment.GetInstallationAsync(token);
-        PostgresInstallation other = await IntegrationEnvironment.FindOtherMajorAsync(current.Version.Major, token);
+        PostgresInstallation other = await FindOtherMajorAsync(current.Version.Major, token);
         // The copy sits at the sample's depth, where its relative SDK import still resolves.
         string project = Path.Join(IntegrationEnvironment.RepositoryRoot, "artifacts", "major-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(project);
@@ -115,6 +116,28 @@ public sealed class PostgresTestClusterMajorTests(TestContext context)
                 PgConfigPath = current.PgConfigPath,
             }, token));
         Assert.StartsWith("Installation already selects the PostgreSQL; leave PostgresMajor and PgConfigPath unset.", fixtureTwice.Message);
+    }
+
+    /// <summary>
+    /// Finds an installed major other than the run's, nearest first, or reports the test inconclusive.
+    /// </summary>
+    private static async Task<PostgresInstallation> FindOtherMajorAsync(int current, CancellationToken token)
+    {
+        int[] majors = [.. Enumerable.Range(13, 7).Where(major => major != current).OrderBy(major => Math.Abs(major - current)).ThenByDescending(static major => major)];
+        foreach (int major in majors)
+        {
+            try
+            {
+                return await PostgresInstallation.DiscoverAsync(major, token);
+            }
+            catch (FileNotFoundException)
+            {
+                // This major is not installed.
+            }
+        }
+
+        Assert.Inconclusive($"Only PostgreSQL {current} is installed.");
+        throw new UnreachableException();
     }
 
     private static PostgresTestClusterOptions Choose(int? major, string? pgConfigPath) => new()
