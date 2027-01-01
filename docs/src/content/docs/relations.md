@@ -41,7 +41,8 @@ Select any of PostgreSQL's eight relation lock modes through `PgLockMode`.
 The native lock manager determines conflicts and honors settings such as
 `lock_timeout`. See PostgreSQL's [explicit locking documentation](https://www.postgresql.org/docs/18/explicit-locking.html).
 Opening a relation does not check whether the role may SELECT its rows; SQL
-access still follows PostgreSQL's normal permissions.
+access still follows PostgreSQL's normal permissions. To check a role's
+privileges on a relation, use [`PgRole`](/roles-and-privileges/).
 
 `DangerousOpenWithoutLock(oid)` and its name overload acquire only a cache
 reference. The caller must already hold at least AccessShare on the resolved

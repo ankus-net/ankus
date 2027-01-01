@@ -524,6 +524,10 @@ internal enum NativeMemoryOperation
     /// Runs a program and waits for it.
     /// </summary>
     ChildProcess = 49,
+    /// <summary>
+    /// Finds a role or checks its membership and privileges.
+    /// </summary>
+    Role = 50,
 }
 
 /// <summary>
