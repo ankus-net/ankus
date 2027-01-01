@@ -63,17 +63,29 @@ internal sealed class PostgresServerAccount
     /// <param name="environment">Environment variables to set; null values are omitted.</param>
     /// <param name="cancellationToken">Cancels and terminates the process.</param>
     /// <param name="captureOutput">Whether to redirect output; otherwise the child inherits the host's handles.</param>
+    /// <param name="workingDirectory">
+    /// The tool's working directory, or null for the current directory, or <c>/</c> when another account runs it.
+    /// </param>
     /// <returns>The captured process result.</returns>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true)
+        IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
+        string? workingDirectory = null)
     {
         if (Name is null)
         {
-            return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput);
+            return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput, workingDirectory);
         }
 
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
-        return ProcessRunner.RunAsync("sudo", ["-u", Name, "--", "env", .. assignments, fileName, .. arguments],
+        string[] command = ["env", .. assignments, fileName, .. arguments];
+        if (workingDirectory is not null)
+        {
+            // sudo starts the tool in the caller's directory, which the account may not reach, so the shell changes to
+            // a directory the account owns first.
+            command = ["sh", "-c", "cd -- \"$0\" && exec \"$@\"", workingDirectory, .. command];
+        }
+
+        return ProcessRunner.RunAsync("sudo", ["-u", Name, "--", .. command],
             new Dictionary<string, string?>(), cancellationToken, captureOutput, workingDirectory: "/", terminateProcessTree: false);
     }
 
@@ -213,6 +225,98 @@ internal sealed class PostgresServerAccount
     }
 
     /// <summary>
+    /// Copies a stopped server's data directory, or a backup of one, to a new directory this account owns, keeping each
+    /// file's permissions, which PostgreSQL checks on Unix.
+    /// </summary>
+    /// <param name="source">The directory to copy.</param>
+    /// <param name="destination">The new directory, which must not exist.</param>
+    /// <param name="cancellationToken">Cancels copying.</param>
+    /// <returns>A task completing after the copy.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The directory contains a symbolic link or junction, such as a tablespace's, whose target a copy would share.
+    /// </exception>
+    internal async Task CopyDirectoryAsync(string source, string destination, CancellationToken cancellationToken)
+    {
+        if (Name is null)
+        {
+            CopyTree(new DirectoryInfo(source), destination, cancellationToken);
+            return;
+        }
+
+        ProcessResult links = await RunSudoAsync(["find", source, "-type", "l"], cancellationToken).ConfigureAwait(false);
+        string? link = links.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (link is not null)
+        {
+            throw CreateLinkError(link);
+        }
+
+        await RunSudoCheckedAsync(["cp", "-R", "-p", "--", source, destination], cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Lists the files beneath a directory this account owns, in ordinal order.
+    /// </summary>
+    /// <param name="directory">The directory to list. A missing directory has no files.</param>
+    /// <param name="cancellationToken">Cancels listing.</param>
+    /// <returns>The files' absolute paths.</returns>
+    internal async Task<IReadOnlyList<string>> ListFilesAsync(string directory, CancellationToken cancellationToken)
+    {
+        if (Name is null)
+        {
+            return Directory.Exists(directory)
+                ? [.. Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)]
+                : [];
+        }
+
+        string[] arguments = ["sh", "-c", "if test -d \"$1\"; then exec find \"$1\" -type f; fi", "sh", directory];
+        ProcessResult result = await RunSudoAsync(arguments, cancellationToken).ConfigureAwait(false);
+        result.EnsureSuccess("sudo", ["-u", Name, "--", .. arguments]);
+        return [.. result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal)];
+    }
+
+    private static NotSupportedException CreateLinkError(string link)
+        => new($"'{link}' is a link, such as a tablespace's, which a copy of the data directory would share with the original.");
+
+    /// <summary>
+    /// Copies a directory tree for the current account, keeping Unix permissions and refusing links.
+    /// </summary>
+    private static void CopyTree(DirectoryInfo source, string destination, CancellationToken cancellationToken)
+    {
+        if (source.LinkTarget is not null)
+        {
+            throw CreateLinkError(source.FullName);
+        }
+
+        Directory.CreateDirectory(destination);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(destination, source.UnixFileMode);
+        }
+
+        foreach (FileSystemInfo entry in source.EnumerateFileSystemInfos())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string target = Path.Join(destination, entry.Name);
+            if (entry is DirectoryInfo directory)
+            {
+                CopyTree(directory, target, cancellationToken);
+                continue;
+            }
+
+            if (entry.LinkTarget is not null)
+            {
+                throw CreateLinkError(entry.FullName);
+            }
+
+            File.Copy(entry.FullName, target);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(target, entry.UnixFileMode);
+            }
+        }
+    }
+
+    /// <summary>
     /// Deletes a directory tree that belonged to a stopped server.
     /// </summary>
     /// <param name="path">The absolute directory path. A missing directory is already deleted.</param>
@@ -240,6 +344,10 @@ internal sealed class PostgresServerAccount
         using Process process = StartSudo(arguments, redirectInput: false);
         await CompleteAsync(process, arguments, cancellationToken).ConfigureAwait(false);
     }
+
+    private Task<ProcessResult> RunSudoAsync(string[] arguments, CancellationToken cancellationToken)
+        => ProcessRunner.RunAsync("sudo", ["-u", Name!, "--", .. arguments], new Dictionary<string, string?>(), cancellationToken,
+            workingDirectory: "/", terminateProcessTree: false);
 
     private Process StartSudo(string[] arguments, bool redirectInput)
     {

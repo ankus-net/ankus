@@ -22,6 +22,102 @@ Implements: [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.ias
 
 ## Methods
 
+<a id="member-92d0a4f2234cbbc7"></a>
+
+### CheckUpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)
+
+Runs <code>pg_upgrade --check</code> from this stopped cluster to another installation, and reports whether the
+clusters are compatible.
+
+```csharp
+public Task<PostgresTestUpgradeReport> CheckUpgradeAsync(PostgresTestUpgradeOptions options, CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`options` — [PostgresTestUpgradeOptions](/api/ankus.testing.postgrestestupgradeoptions/)
+
+The installation to upgrade to and the new server's settings.
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels the check.
+
+Returns: [Task&lt;PostgresTestUpgradeReport&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+What <code>pg_upgrade</code> found.
+
+Exceptions:
+
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The options select no installation, or two.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is running, another stop or start has not finished, or <code>initdb</code> failed.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+The check runs against a new cluster that <code>initdb</code> creates for it, as [UpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2b969b81b5872555) would, and
+removes it afterward. This cluster is left as it was.
+
+<a id="member-79f35b2402763c7b"></a>
+
+### CopyDataDirectoryAsync(CancellationToken)
+
+Copies the stopped server's data directory, as an operator's file-level backup of a cleanly stopped server does,
+for new clusters to start from.
+
+```csharp
+public Task<PostgresTestBackup> CopyDataDirectoryAsync(CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels copying.
+
+Returns: [Task&lt;PostgresTestBackup&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+The copy, owned by the caller.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is running, or another stop or start has not finished.
+- [NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception): The data directory holds a link, such as a tablespace's.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+The copy keeps each file's permissions and is a directory beside the data directory, removed when it is disposed.
+A cluster started from it in [Crash](/api/ankus.testing.postgresrecoverymode/#member-7490809c352495b9) mode continues on the same timeline from
+the point the server stopped, and can take this cluster's place with its [Port](/api/ankus.testing.postgrestestcluster/#member-6d4577af6f62c281).
+
+<a id="member-a30ea6513f71d156"></a>
+
+### CreateBaseBackupAsync(CancellationToken)
+
+Takes a base backup of the running server with the installation's <code>pg_basebackup</code>, including the WAL that
+makes it consistent, for new clusters to start from.
+
+```csharp
+public Task<PostgresTestBackup> CreateBaseBackupAsync(CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels the backup.
+
+Returns: [Task&lt;PostgresTestBackup&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+The backup, owned by the caller.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): <code>pg_basebackup</code> failed, such as when the server is stopped.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+<code>pg_basebackup</code> connects over TCP as the superuser, with <code>--checkpoint=fast</code> and
+<code>--wal-method=stream</code>, and the backup holds the server's settings, <code>pg_hba.conf</code> and TLS files. The
+backup is a directory beside the data directory, removed when it is disposed. It stays usable after this cluster
+is stopped or disposed.
+
 <a id="member-105dfdc0a2c8279d"></a>
 
 ### CreateConnectionStringBuilder()
@@ -107,6 +203,32 @@ An open connection.
 A backend that exits with <code>incorrect checksum in control file</code> before the connection is established, as
 one that starts on Windows while another process rewrites <code>pg_control</code> can, is replaced by up to two more
 attempts. Other connection failures are reported at once.
+
+<a id="member-df6894701aa73c3c"></a>
+
+### PromoteAsync(CancellationToken)
+
+Promotes the standby or paused archive recovery with <code>pg_ctl promote</code> and waits until it accepts writes on
+a new timeline.
+
+```csharp
+public Task PromoteAsync(CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels waiting.
+
+Returns: [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+A task completing after promotion.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is not in recovery, or another stop or start has not finished.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
 
 <a id="member-2c0fe97e7f253997"></a>
 
@@ -261,6 +383,42 @@ remains for another socket to take it.
 A server that has not finished starting when the timeout ends can still be starting;
 [StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal stops it.
 
+<a id="member-a4c0c38ca3b1339d"></a>
+
+### StartStandbyAsync(PostgresTestStandbyOptions?, CancellationToken)
+
+Starts a streaming standby of this running cluster from a new base backup, and waits until it streams.
+
+```csharp
+public Task<PostgresTestCluster> StartStandbyAsync(PostgresTestStandbyOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`options` — [PostgresTestStandbyOptions](/api/ankus.testing.postgresteststandbyoptions/)
+
+The standby's slot, failover slot settings and port, or null for defaults.
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels the backup and startup.
+
+Returns: [Task&lt;PostgresTestCluster&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+The standby, owned by the caller.
+
+Exceptions:
+
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The options are invalid, such as failover slots without a slot name.
+- [NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception): Failover slots need PostgreSQL 17 or later.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): <code>pg_basebackup</code> failed or the standby did not start.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+The standby is a hot standby that accepts read-only connections. Its <code>primary_conninfo</code> connects to this
+cluster's address and port as the superuser, and when this cluster archives WAL, its <code>restore_command</code> reads
+the archive. It keeps this cluster's settings, users, <code>pg_hba.conf</code> lines and TLS files, and gets its own
+data directory, socket directory and server log. [PromoteAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-df6894701aa73c3c) promotes it.
+
 <a id="member-6a3978788033f9a0"></a>
 
 ### StopAsync(PostgresShutdownMode, CancellationToken)
@@ -300,6 +458,51 @@ loopback peer, because macOS makes connections to a bound socket that does not l
 a listener from the same account that allows address reuse can still bind the port, as beside any connection. If
 another socket has the port when the server stops, such as another account's closed connections on macOS, the
 cluster keeps trying to bind it.
+
+<a id="member-2b969b81b5872555"></a>
+
+### UpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)
+
+Upgrades this stopped cluster to another installation with <code>pg_upgrade</code>, and starts the upgraded cluster
+on this cluster's port.
+
+```csharp
+public Task<PostgresTestCluster> UpgradeAsync(PostgresTestUpgradeOptions options, CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`options` — [PostgresTestUpgradeOptions](/api/ankus.testing.postgrestestupgradeoptions/)
+
+The installation to upgrade to and the upgraded server's settings.
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels the upgrade.
+
+Returns: [Task&lt;PostgresTestCluster&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+The upgraded, running cluster, owned by the caller.
+
+Exceptions:
+
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The options select no installation, or two.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is running, another stop or start has not finished, or the upgrade or the upgraded server failed. The
+message holds <code>pg_upgrade</code>'s report.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+<p>
+<code>initdb</code> creates the new cluster with this cluster's superuser, password, locale and data checksum setting,
+and the upgrade copies every database into it, as <code>pg_upgrade</code>'s default copy mode does. The upgraded
+cluster keeps this cluster's <code>pg_hba.conf</code> lines, TLS files, client certificates, log handling and port,
+and gets its own data directory. This cluster keeps its data and its binding of the port, which passes to the
+upgraded cluster, so it can start again once the upgraded one is disposed.
+</p>
+<p>
+On Unix, while <code>pg_upgrade</code> runs, the old cluster's <code>pg_hba.conf</code> begins with a <code>local</code> line that
+trusts the superuser, since <code>pg_upgrade</code> connects through a private socket directory. The file is restored
+afterward.
+</p>
 
 
 ## Properties
@@ -410,3 +613,19 @@ public string UserName { get; }
 ```
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-312731ecc36277fb"></a>
+
+### WalArchiveDirectory
+
+Gets the directory the server's <code>archive_command</code> copies each finished WAL segment to, or null when
+[ArchiveWal](/api/ankus.testing.postgrestestclusteroptions/#member-5f95b85c5f9c8d5a) is off.
+
+```csharp
+public string? WalArchiveDirectory { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+Clusters started from this cluster's backups, copies and standbys read it with <code>restore_command</code>. It is
+removed once this cluster and every backup and cluster that reads it are disposed.

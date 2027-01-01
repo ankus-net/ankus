@@ -13,11 +13,12 @@ internal static class ExtensionControlSettings
     /// <param name="generated">The generated control assignments.</param>
     /// <param name="authored">The author control assignments.</param>
     /// <param name="major">The selected PostgreSQL major.</param>
+    /// <param name="library">The published library filename, which an authored <c>module_pathname</c> may also name.</param>
     /// <returns>The complete control text and effective relocation flag.</returns>
-    internal static (string Control, bool Relocatable) Merge(string generated, string authored, int major)
+    internal static (string Control, bool Relocatable) Merge(string generated, string authored, int major, string? library = null)
     {
         IReadOnlyDictionary<string, string> identity = ExtensionControlFile.Parse(generated);
-        Dictionary<string, string> settings = ReadSettings(identity, authored, major, secondary: false, currentVersion: true);
+        Dictionary<string, string> settings = ReadSettings(identity, authored, major, secondary: false, currentVersion: true, library);
         (Dictionary<string, string> values, bool relocatable) = Apply(identity, settings, identity["relocatable"] == "true");
         return (ExtensionControlFile.Format(values), relocatable);
     }
@@ -30,18 +31,19 @@ internal static class ExtensionControlSettings
     /// <param name="major">The selected PostgreSQL major.</param>
     /// <param name="currentVersion">Whether this file describes the generated installation SQL and native library.</param>
     /// <param name="generatedRelocatable">Whether the current generated SQL permits relocation.</param>
+    /// <param name="library">The published library filename, which an authored <c>module_pathname</c> may also name.</param>
     /// <returns>The secondary control text and effective relocation flag.</returns>
     internal static (string Control, bool Relocatable) MergeVersion(string primary, string authored, int major,
-        bool currentVersion, bool generatedRelocatable)
+        bool currentVersion, bool generatedRelocatable, string? library = null)
     {
         IReadOnlyDictionary<string, string> identity = ExtensionControlFile.Parse(primary);
-        Dictionary<string, string> settings = ReadSettings(identity, authored, major, secondary: true, currentVersion);
+        Dictionary<string, string> settings = ReadSettings(identity, authored, major, secondary: true, currentVersion, library);
         (_, bool relocatable) = Apply(identity, settings, !currentVersion || generatedRelocatable);
         return (ExtensionControlFile.Format(settings), relocatable);
     }
 
     private static Dictionary<string, string> ReadSettings(IReadOnlyDictionary<string, string> identity,
-        string authored, int major, bool secondary, bool currentVersion)
+        string authored, int major, bool secondary, bool currentVersion, string? library)
     {
         var settings = new Dictionary<string, string>(ExtensionControlFile.Parse(authored), StringComparer.Ordinal);
         foreach ((string name, string value) in settings)
@@ -60,7 +62,9 @@ internal static class ExtensionControlSettings
                             "its installation SQL names the library directly.");
                     }
 
-                    if (value != generated)
+                    // PostgreSQL appends the platform suffix to a module path that lacks one, so the published filename
+                    // names the same library.
+                    if (value != generated && (name != "module_pathname" || value != library))
                     {
                         throw new FormatException($"Control parameter '{name}' conflicts with the generated publication value '{generated}'.");
                     }

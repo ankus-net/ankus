@@ -437,7 +437,13 @@ Linux needs the OpenSSL development package, such as `libssl-dev`. Homebrew's
 `--configure-flag=--with-includes=$(brew --prefix openssl@3)/include` and
 `--configure-flag=--with-libraries=$(brew --prefix openssl@3)/lib`. The cases in `PostgresTestClusterMajorTests` start a second installed
 major beside the selected one, nearest first, and report inconclusive when
-discovery finds no other major with its server headers.
+discovery finds no other major with its server headers. `PG13_PG_CONFIG` to
+`PG19_PG_CONFIG` name a major's installation ahead of discovery, as they do for
+`ankus init`. The cross-major cases in `PostgresTestClusterUpgradeTests` pass
+over a pair `pg_upgrade` cannot move a cluster between: PostgreSQL 14.25, 15.20,
+16.16, 17.12, 18.7 and 19 record an attribute version in each column's options,
+and an earlier minor release of a newer major rejects it. CI names each
+runner's current minor releases this way.
 
 For a separate PostgreSQL 18 build, set `ANKUS_TEST_PG_CONFIG` to its `pg_config`
 path for the integration test process. The fixture uses that installation for

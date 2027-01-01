@@ -381,6 +381,77 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   now wait for the release. The TLS cases report inconclusive on servers
   without OpenSSL, which `ankus init` source builds on Linux and macOS are
   unless given `--configure-flag=--with-ssl=openssl`.
+- Test clusters restore base backups and copies, start streaming standbys and
+  upgrade with `pg_upgrade` ([#314](https://github.com/ankus-net/ankus/issues/314)),
+  which worf's pull mode needs for restore, failover and upgrade tests.
+  `CreateBaseBackupAsync` runs the installation's own `pg_basebackup` with
+  streamed WAL and a fast checkpoint as the server's account, and
+  `CopyDataDirectoryAsync` copies a stopped cluster's data directory and rejects
+  links. `PostgresTestBackup.StartClusterAsync` copies the backup again, so one
+  backup starts several clusters, each with its own data, socket and log
+  directories and password file and the source's settings, users, `pg_hba.conf`
+  lines and TLS files. Given a stopped source's port, the new cluster takes over
+  the source's hold on it, and the source starts again after the new cluster is
+  disposed. Crash recovery writes no signal file, archive recovery writes
+  `recovery.signal` and standby recovery `standby.signal` with
+  `primary_conninfo`. `ArchiveWal` sets an `archive_command` that copies into a
+  directory beside the data directory, and restores read it through
+  `restore_command`; without an archive, archive recovery gets one that finds
+  nothing. Targets cover `immediate`, restore points, WAL locations, times and
+  transaction IDs, with `recovery_target_inclusive`, a timeline and the pause,
+  promote and shutdown actions. The start waits for paused replay, for the end
+  of recovery, or for the postmaster's `shutdown at recovery target`, after
+  which the cluster is stopped and holds its port. A target in crash recovery
+  is rejected, because PostgreSQL ignores it there. The copy drops the recovery
+  lines its `postgresql.auto.conf` inherited, because PostgreSQL 13 to 19
+  reject a second kind of recovery target even when it is empty.
+  `StartStandbyAsync` takes a base backup, with `--create-slot --slot` when
+  given `SlotName`, writes `primary_conninfo` for the primary's address, port,
+  superuser and password, `primary_slot_name` and the archive's
+  `restore_command`, and waits until `pg_stat_wal_receiver` streams.
+  `FailoverSlots` adds the database to `primary_conninfo` and sets
+  `sync_replication_slots` and `hot_standby_feedback` on PostgreSQL 17 and
+  later, and throws `NotSupportedException` before 17. `PromoteAsync` runs
+  `pg_ctl promote -w`. `CheckUpgradeAsync` and `UpgradeAsync` run the target
+  installation's `pg_upgrade`, chosen by installation, major or `pg_config`, on
+  a stopped cluster. The new cluster gets the harness's settings, password and
+  TLS files and the original's data checksum setting from `pg_controldata`,
+  because `initdb` enables checksums by default from PostgreSQL 18 and
+  `pg_upgrade` requires them to match. On Unix `pg_upgrade` reaches both servers
+  through a private socket directory, so a `local` line that trusts the
+  superuser leads the original's `pg_hba.conf` while it runs; on Windows it
+  connects to `127.0.0.1` with a password file in its working directory. The
+  report holds the tool's output and the files it wrote, which 13 and 14 put in
+  the working directory and 15 and later in `pg_upgrade_output.d`, and a failed
+  upgrade throws with that report and removes the new data directory. The
+  upgraded cluster takes the original's port, and the original, which copy mode
+  leaves intact, starts again after the upgraded cluster is disposed.
+  `PostgresExtensionTest.CheckUpgradeAsync` and `UpgradeAsync` publish the
+  extension for the target first. PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7
+  and 19 record an attribute version in each column's options, `pg_attver`, and
+  earlier minor releases reject it, so `pg_upgrade` from those releases to an
+  earlier minor release of a newer major fails while restoring the schema after
+  `--check` passed; it showed here as 17.12 to 18.6 on Windows and 14.25 to
+  15.19 on Linux. The cross-major tests pass over such pairs, the test helpers
+  take `PG13_PG_CONFIG` to `PG19_PG_CONFIG` ahead of discovery, and CI names
+  the Windows and macOS ARM64 runners' current minor releases that way.
+  Upgrading an extension from 15 to 16 on macOS failed `pg_upgrade`'s library
+  check, because the control file's `module_pathname` named the `.so` library
+  and PostgreSQL 16 loads `.dylib` libraries on macOS. Generated control files now omit
+  the suffix, as cargo-pgrx's do, and PostgreSQL appends the platform's suffix
+  when it loads the library; an authored `module_pathname` may still name the
+  file with its suffix.
+  The backup, standby, upgrade and restart classes, 26 tests that include an
+  upgrade between neighboring majors, passed with exit code 0 on Linux x64
+  (Debian 13.7 PGDG packages with OpenSSL and a second account for the RunAs
+  cases) and on Windows x64 (EDB binaries, where the 2 RunAs cases skip) with
+  13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0, and on macOS x64 (macOS
+  15.8.1, MacPorts 13 to 18 with OpenSSL and a 19.0 source build) with 13.23,
+  14.25, 16.16, 17.12, 18.7 and 19.0. On macOS, 15.20 failed the fixture
+  upgrade to 16.16 on the module path; with the change above it passed those
+  26 tests and the custom and versioned library name samples.
+  Given 18.6 for PostgreSQL 18, the 17.12 run passed over that pair and
+  upgraded from 16.16 instead.
 - `PgRole` finds roles and checks what a given role may do
   ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,
   where a hub's `SECURITY DEFINER` functions identify a spoke by its session

@@ -20,22 +20,39 @@ Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 Implements: [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
-## Properties
+## Methods
 
-<a id="member-0ac2f4e88c9d693b"></a>
+<a id="member-4d5c03c43581b8e9"></a>
 
-### Cluster
+### CheckUpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)
 
-Gets the running cluster, with the published extension installed.
+Runs <code>pg_upgrade --check</code> from the fixture's stopped cluster to another installation, with the extension
+published for that installation.
 
 ```csharp
-public PostgresTestCluster Cluster { get; }
+public Task<PostgresTestUpgradeReport> CheckUpgradeAsync(PostgresTestUpgradeOptions options, CancellationToken cancellationToken = default)
 ```
 
-Value: [PostgresTestCluster](/api/ankus.testing.postgrestestcluster/)
+Parameters:
 
+`options` — [PostgresTestUpgradeOptions](/api/ankus.testing.postgrestestupgradeoptions/)
 
-## Methods
+The installation to upgrade to, and the server settings that follow the extension's, or null for the fixture's own.
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels publication and the check.
+
+Returns: [Task&lt;PostgresTestUpgradeReport&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+What <code>pg_upgrade</code> found.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The cluster is running, or publication failed.
+
+The extension is published and staged for the new installation as [StartAsync(PostgresExtensionTestOptions, CancellationToken)](/api/ankus.testing.postgresextensiontest/#member-7653a9a4654625e8)
+does, and the new server's settings load it from there. The publication is removed after the check.
 
 <a id="member-0903614eb965499d"></a>
 
@@ -207,3 +224,53 @@ Cancels discovery, publication or startup.
 Returns: [Task&lt;PostgresExtensionTest&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 The fixture that owns the cluster and temporary published library.
+
+<a id="member-b1cc85fb42a86ce7"></a>
+
+### UpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)
+
+Upgrades the fixture's stopped cluster to another installation with <code>pg_upgrade</code>, with the extension
+published for that installation, and returns a fixture that owns the upgraded cluster.
+
+```csharp
+public Task<PostgresExtensionTest> UpgradeAsync(PostgresTestUpgradeOptions options, CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`options` — [PostgresTestUpgradeOptions](/api/ankus.testing.postgrestestupgradeoptions/)
+
+The installation to upgrade to, and the server settings that follow the extension's, or null for the fixture's own.
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels publication and the upgrade.
+
+Returns: [Task&lt;PostgresExtensionTest&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+The fixture that owns the upgraded cluster and its publication.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The cluster is running, or publication, the upgrade or the upgraded server failed.
+
+The extension is published and staged for the new installation as [StartAsync(PostgresExtensionTestOptions, CancellationToken)](/api/ankus.testing.postgresextensiontest/#member-7653a9a4654625e8)
+does, and the upgraded server loads it from there. <code>pg_upgrade</code> carries the installed extension over, so
+the new fixture runs no <code>CREATE EXTENSION</code>. The upgraded cluster takes this cluster's port, users and
+options, as [UpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2b969b81b5872555)
+describes. Dispose both fixtures; this one keeps its stopped cluster and publication until then.
+
+
+## Properties
+
+<a id="member-0ac2f4e88c9d693b"></a>
+
+### Cluster
+
+Gets the running cluster, with the published extension installed.
+
+```csharp
+public PostgresTestCluster Cluster { get; }
+```
+
+Value: [PostgresTestCluster](/api/ankus.testing.postgrestestcluster/)

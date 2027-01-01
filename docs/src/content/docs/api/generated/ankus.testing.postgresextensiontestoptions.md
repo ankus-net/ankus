@@ -30,6 +30,19 @@ public PostgresExtensionTestOptions()
 
 ## Properties
 
+<a id="member-05cac1ea86310250"></a>
+
+### ArchiveWal
+
+Gets whether the cluster archives its finished WAL segments for clusters restored from its backups. See
+[ArchiveWal](/api/ankus.testing.postgrestestclusteroptions/#member-5f95b85c5f9c8d5a).
+
+```csharp
+public bool ArchiveWal { get; init; }
+```
+
+Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="member-0d4462770b908d8b"></a>
 
 ### BuildProperties

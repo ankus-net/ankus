@@ -488,6 +488,116 @@ releases the port just before `pg_ctl start`. A start that outlasts
 server may still be starting then, and `StopAsync` or disposal stops it.
 Disposing a stopped cluster removes its data as usual.
 
+## Restore from a backup or copy
+
+`CreateBaseBackupAsync` takes a base backup of a running cluster with its
+installation's own `pg_basebackup`, and `CopyDataDirectoryAsync` copies a stopped
+cluster's data directory, as a file-level backup would. Each returns a
+`PostgresTestBackup`, whose `StartClusterAsync` starts a new cluster from a copy
+of it:
+
+```csharp
+await using PostgresTestBackup backup = await cluster.CreateBaseBackupAsync(context.CancellationToken);
+// Later writes are missing from the backup.
+await cluster.StopAsync(cancellationToken: context.CancellationToken);
+await using PostgresTestCluster restored = await backup.StartClusterAsync(
+    new PostgresTestRestoreOptions { Port = cluster.Port }, context.CancellationToken);
+```
+
+The new cluster keeps the source's settings, users, databases, `pg_hba.conf`
+lines and TLS files, and gets its own data directory, socket directory, password
+file and server log. Disposal removes its data as usual. Give it the source's
+`Port` to take a stopped source's place: the stopped source's hold on the port
+passes to the new cluster, and the source can start again once the new one is
+disposed. One backup can start several clusters, and disposing it deletes it.
+
+`Recovery` chooses the signal file the server finds. `Crash`, the default, writes
+none, so the server replays the WAL the backup holds and continues the source's
+timeline. `Archive` writes `recovery.signal`, so the server also replays the
+source's WAL archive and then leaves recovery on a new timeline. Set `ArchiveWal`
+on the source's options to archive each finished WAL segment into
+`WalArchiveDirectory`. The archive holds only finished segments, so call
+`pg_switch_wal()` and wait for `pg_stat_archiver` before restoring past the
+backup. `RecoveryTarget` stops archive or standby recovery at
+`PostgresRecoveryTarget.Immediate`, a restore point, a WAL location, a transaction
+or a time, and `RecoveryTargetAction` pauses there, promotes or shuts down:
+
+```csharp
+await using PostgresTestCluster paused = await backup.StartClusterAsync(new PostgresTestRestoreOptions
+{
+    Recovery = PostgresRecoveryMode.Archive,
+    RecoveryTarget = PostgresRecoveryTarget.RestorePoint("before_change"),
+}, context.CancellationToken);
+await paused.PromoteAsync(context.CancellationToken);
+```
+
+The start returns once recovery reaches its target and the server has done the
+action, or without a target once archive recovery has ended. A target the WAL
+never reaches fails the start with the server log. After `Shutdown`, the cluster
+is returned stopped and holds its port.
+
+## Start a standby
+
+`StartStandbyAsync` takes a base backup of a running cluster and starts it as a
+hot standby that streams from that cluster, returning once its WAL receiver
+streams:
+
+```csharp
+await using PostgresTestCluster standby = await primary.StartStandbyAsync(
+    new PostgresTestStandbyOptions { SlotName = "standby", FailoverSlots = true }, context.CancellationToken);
+await standby.PromoteAsync(context.CancellationToken);
+```
+
+`SlotName` creates a physical replication slot on the primary, as
+`pg_basebackup --create-slot` does, so the primary keeps the WAL the standby still
+needs. The slot stays on the primary after the standby is disposed. On PostgreSQL
+17 and later, `FailoverSlots` sets what slot synchronization needs on the
+standby: `sync_replication_slots`, `hot_standby_feedback`, the slot as
+`primary_slot_name` and the database in `primary_conninfo`. Before PostgreSQL 19
+the primary also needs `wal_level = logical`, and its logical slots need
+`failover` set when they are created. Earlier majors reject the option.
+
+`PromoteAsync` runs `pg_ctl promote` and returns once the server accepts writes on
+a new timeline, for a standby or for archive recovery paused at its target. A
+backup started with `Recovery = PostgresRecoveryMode.Standby` is also a standby of
+its source, streaming without a slot.
+
+## Upgrade with pg_upgrade
+
+`UpgradeAsync` moves a stopped cluster to another installation with `pg_upgrade`
+and starts the result on the original's port, with its users, passwords,
+`pg_hba.conf` lines, TLS files and options. `CheckUpgradeAsync` runs
+`pg_upgrade --check` instead and returns the tool's report:
+
+```csharp
+var upgrade = new PostgresTestUpgradeOptions { PostgresMajor = 18 };
+await cluster.StopAsync(cancellationToken: context.CancellationToken);
+PostgresTestUpgradeReport report = await cluster.CheckUpgradeAsync(upgrade, context.CancellationToken);
+Assert.IsTrue(report.Succeeded, report.Output);
+await using PostgresTestCluster upgraded = await cluster.UpgradeAsync(upgrade, context.CancellationToken);
+```
+
+The new cluster gets the original's data checksum setting, which `pg_upgrade`
+requires to match and which `initdb` turns on by default from PostgreSQL 18. A
+failed check's `Output` includes the files `pg_upgrade` wrote about the problem,
+such as its list of missing libraries, and a failed upgrade throws
+`InvalidOperationException` with the same report. `pg_upgrade` copies files by
+default, so the original keeps its data and can start again after the upgraded
+cluster is disposed. On Unix, `pg_upgrade` reaches both servers through a private
+socket directory, so while it runs the original's `pg_hba.conf` begins with a
+`local` line that trusts the superuser.
+
+A fixture upgrades with its extension. `PostgresExtensionTest.UpgradeAsync`
+publishes the extension for the new installation, stages it as a fixture of that
+major would, and returns a fixture for the upgraded cluster. Dispose both
+fixtures:
+
+```csharp
+await extension.Cluster.StopAsync(cancellationToken: context.CancellationToken);
+await using PostgresExtensionTest upgraded = await extension.UpgradeAsync(
+    new PostgresTestUpgradeOptions { PostgresMajor = 18 }, context.CancellationToken);
+```
+
 ## Failures and cleanup
 
 Unhandled managed exceptions become PostgreSQL errors. The generated recovery

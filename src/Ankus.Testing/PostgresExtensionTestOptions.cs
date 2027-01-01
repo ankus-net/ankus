@@ -169,4 +169,14 @@ public sealed class PostgresExtensionTestOptions
         get;
         init;
     }
+
+    /// <summary>
+    /// Gets whether the cluster archives its finished WAL segments for clusters restored from its backups. See
+    /// <see cref="PostgresTestClusterOptions.ArchiveWal"/>.
+    /// </summary>
+    public bool ArchiveWal
+    {
+        get;
+        init;
+    }
 }

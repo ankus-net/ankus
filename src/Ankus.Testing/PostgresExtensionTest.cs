@@ -37,34 +37,23 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
     /// </summary>
     private static readonly ConcurrentDictionary<string, string> s_publications = new(StringComparer.Ordinal);
 
-    private readonly string _publishDirectory;
-    private readonly string _dataDirectoryBase;
-    private readonly PostgresServerAccount _account;
-    private readonly PostgresTestInstallation? _stagedInstallation;
-    private readonly ExtensionSchema _schema;
+    private readonly Publication _publication;
+    private readonly PostgresExtensionTestOptions _options;
+    private readonly Dictionary<string, string> _properties;
+    private readonly string[] _serverConfiguration;
     private readonly string _installedSchema;
-    private readonly bool _includeTests;
     private readonly Lock _disposeLock = new();
     private Task? _disposeTask;
 
-    private PostgresExtensionTest(
-        PostgresTestCluster cluster,
-        string publishDirectory,
-        string dataDirectoryBase,
-        PostgresServerAccount account,
-        PostgresTestInstallation? stagedInstallation,
-        ExtensionSchema schema,
-        string installedSchema,
-        bool includeTests)
+    private PostgresExtensionTest(PostgresTestCluster cluster, Publication publication, PostgresExtensionTestOptions options,
+        Dictionary<string, string> properties, string[] serverConfiguration, string installedSchema)
     {
         Cluster = cluster;
-        _publishDirectory = publishDirectory;
-        _dataDirectoryBase = dataDirectoryBase;
-        _account = account;
-        _stagedInstallation = stagedInstallation;
-        _schema = schema;
+        _publication = publication;
+        _options = options;
+        _properties = properties;
+        _serverConfiguration = serverConfiguration;
         _installedSchema = installedSchema;
-        _includeTests = includeTests;
     }
 
     /// <summary>
@@ -203,7 +192,7 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
     public Task RunTestAsync(PgTestCase test, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(test);
-        if (!_includeTests)
+        if (!_options.IncludeTests)
         {
             throw new InvalidOperationException("Enable IncludeTests when starting the extension fixture to run generated backend tests.");
         }
@@ -215,7 +204,7 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
 
         string identity = "FUNCTION " + (test.Schema is null ? string.Empty : QuoteIdentifier(test.Schema) + ".") +
             QuoteIdentifier(test.FunctionName) + "()";
-        if (_schema.Graph?.Items.Any(item => item.Kind == "function" && item.Names.Contains(test.Name) &&
+        if (_publication.Schema.Graph?.Items.Any(item => item.Kind == "function" && item.Names.Contains(test.Name) &&
             item.Names.Contains(test.FunctionName) && item.Attachments.Contains(identity)) != true)
         {
             throw new InvalidOperationException($"The published extension does not contain backend test '{test.Name}'. Rebuild the test project and extension together.");
@@ -248,14 +237,189 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
         }
 
         PostgresInstallation installation = await PostgresTestSelection.ResolveAsync(options, properties, cancellationToken).ConfigureAwait(false);
-        properties["AnkusPostgresMajor"] = installation.Version.Major.ToString(CultureInfo.InvariantCulture);
-        properties["AnkusPgConfigPath"] = installation.PgConfigPath;
         bool chosen = options.PostgresMajor is not null || options.PgConfigPath is not null;
         if (!chosen)
         {
             TestCommandContext.ValidateInstallation(installation);
         }
 
+        Publication publication = await PublishAsync(projectPath, options, properties, installation, cancellationToken).ConfigureAwait(false);
+        PostgresTestCluster? cluster = null;
+        try
+        {
+            cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+            {
+                Installation = publication.ClusterInstallation,
+                ChosenInstallation = chosen,
+                Port = options.Port,
+                DataDirectoryBase = publication.DataDirectoryBase,
+                LogDirectory = publication.LogDirectory,
+                PostgreSqlConfiguration = [.. publication.Configuration, .. serverConfiguration],
+                UseValgrind = options.UseValgrind,
+                HostBasedAuthentication = options.HostBasedAuthentication,
+                CertificateAuthority = options.CertificateAuthority,
+                ArchiveWal = options.ArchiveWal,
+            }, cancellationToken).ConfigureAwait(false);
+            await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            string name = Path.GetFileNameWithoutExtension(publication.Manifest.Control);
+            // CASCADE installs the extensions that the control file requires, as pgrx's test framework does. A test build
+            // leaves the shared tests schema to the fixture, which creates it outside every extension so each of them can
+            // install test objects there; a normal build creates its own.
+            await using var command = new NpgsqlCommand((options.IncludeTests ? "CREATE SCHEMA IF NOT EXISTS tests; " : string.Empty) +
+                "CREATE EXTENSION \"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\" CASCADE", connection);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            string installedSchema = await ReadInstalledSchemaAsync(connection, name, cancellationToken).ConfigureAwait(false);
+            return new PostgresExtensionTest(cluster, publication, options, properties, serverConfiguration, installedSchema);
+        }
+        catch
+        {
+            if (cluster is not null)
+            {
+                await cluster.DisposeAsync().ConfigureAwait(false);
+            }
+
+            await publication.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs <c>pg_upgrade --check</c> from the fixture's stopped cluster to another installation, with the extension
+    /// published for that installation.
+    /// </summary>
+    /// <remarks>
+    /// The extension is published and staged for the new installation as <see cref="StartAsync(PostgresExtensionTestOptions, CancellationToken)"/>
+    /// does, and the new server's settings load it from there. The publication is removed after the check.
+    /// </remarks>
+    /// <param name="options">
+    /// The installation to upgrade to, and the server settings that follow the extension's, or null for the fixture's own.
+    /// </param>
+    /// <param name="cancellationToken">Cancels publication and the check.</param>
+    /// <returns>What <c>pg_upgrade</c> found.</returns>
+    /// <exception cref="InvalidOperationException">The cluster is running, or publication failed.</exception>
+    public async Task<PostgresTestUpgradeReport> CheckUpgradeAsync(PostgresTestUpgradeOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Publication publication = await PublishForUpgradeAsync(options, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Cluster.CheckUpgradeAsync(CreateUpgradeOptions(options, publication), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await publication.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Upgrades the fixture's stopped cluster to another installation with <c>pg_upgrade</c>, with the extension
+    /// published for that installation, and returns a fixture that owns the upgraded cluster.
+    /// </summary>
+    /// <remarks>
+    /// The extension is published and staged for the new installation as <see cref="StartAsync(PostgresExtensionTestOptions, CancellationToken)"/>
+    /// does, and the upgraded server loads it from there. <c>pg_upgrade</c> carries the installed extension over, so
+    /// the new fixture runs no <c>CREATE EXTENSION</c>. The upgraded cluster takes this cluster's port, users and
+    /// options, as <see cref="PostgresTestCluster.UpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)"/>
+    /// describes. Dispose both fixtures; this one keeps its stopped cluster and publication until then.
+    /// </remarks>
+    /// <param name="options">
+    /// The installation to upgrade to, and the server settings that follow the extension's, or null for the fixture's own.
+    /// </param>
+    /// <param name="cancellationToken">Cancels publication and the upgrade.</param>
+    /// <returns>The fixture that owns the upgraded cluster and its publication.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The cluster is running, or publication, the upgrade or the upgraded server failed.
+    /// </exception>
+    public async Task<PostgresExtensionTest> UpgradeAsync(PostgresTestUpgradeOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Dictionary<string, string> properties = new(_properties, StringComparer.OrdinalIgnoreCase);
+        Publication publication = await PublishForUpgradeAsync(options, properties, cancellationToken).ConfigureAwait(false);
+        PostgresTestCluster? cluster = null;
+        try
+        {
+            cluster = await Cluster.UpgradeAsync(CreateUpgradeOptions(options, publication), cancellationToken).ConfigureAwait(false);
+            await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            string name = Path.GetFileNameWithoutExtension(publication.Manifest.Control);
+            string installedSchema = await ReadInstalledSchemaAsync(connection, name, cancellationToken).ConfigureAwait(false);
+            string[] serverConfiguration = options.PostgreSqlConfiguration is null ? _serverConfiguration : [.. options.PostgreSqlConfiguration];
+            return new PostgresExtensionTest(cluster, publication, _options, properties, serverConfiguration, installedSchema);
+        }
+        catch
+        {
+            if (cluster is not null)
+            {
+                await cluster.DisposeAsync().ConfigureAwait(false);
+            }
+
+            await publication.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private Task<Publication> PublishForUpgradeAsync(PostgresTestUpgradeOptions options, CancellationToken cancellationToken)
+        => PublishForUpgradeAsync(options, new Dictionary<string, string>(_properties, StringComparer.OrdinalIgnoreCase), cancellationToken);
+
+    /// <summary>
+    /// Publishes the fixture's extension for the installation an upgrade moves to.
+    /// </summary>
+    private async Task<Publication> PublishForUpgradeAsync(PostgresTestUpgradeOptions options, Dictionary<string, string> properties,
+        CancellationToken cancellationToken)
+    {
+        PostgresInstallation installation;
+        if (options.Installation is PostgresInstallation given)
+        {
+            PostgresTestSelection.RejectSecondChoice(options.PostgresMajor, options.PgConfigPath);
+            installation = given;
+        }
+        else if (options.PostgresMajor is not null || options.PgConfigPath is not null)
+        {
+            installation = await PostgresTestSelection.ChooseAsync(options.PostgresMajor, options.PgConfigPath, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            throw new ArgumentException("Select the installation to upgrade to with Installation, PostgresMajor or PgConfigPath.", nameof(options));
+        }
+
+        return await PublishAsync(Path.GetFullPath(_options.ProjectPath), _options, properties, installation, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Selects a publication's installation and settings for the upgraded cluster.
+    /// </summary>
+    private PostgresTestUpgradeOptions CreateUpgradeOptions(PostgresTestUpgradeOptions options, Publication publication) => new()
+    {
+        Installation = publication.ClusterInstallation,
+        PostgreSqlConfiguration = [.. publication.Configuration, .. options.PostgreSqlConfiguration ?? _serverConfiguration],
+        DataDirectoryBase = publication.DataDirectoryBase,
+        Timeout = options.Timeout,
+    };
+
+    private static async Task<string> ReadInstalledSchemaAsync(NpgsqlConnection connection, string name, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT namespace.nspname FROM pg_extension extension JOIN pg_namespace namespace ON namespace.oid=extension.extnamespace WHERE extension.extname=$1",
+            connection);
+        command.Parameters.AddWithValue(name);
+        return (string)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The test extension was not installed."));
+    }
+
+    /// <summary>
+    /// Publishes an extension for an installation and stages the files a cluster of that installation loads it from.
+    /// </summary>
+    /// <param name="projectPath">The extension project's full path.</param>
+    /// <param name="options">The fixture's options.</param>
+    /// <param name="properties">The publication's MSBuild properties, which receive the installation's.</param>
+    /// <param name="installation">The installation to publish for.</param>
+    /// <param name="cancellationToken">Cancels publication.</param>
+    /// <returns>The publication, owned by the caller.</returns>
+    private static async Task<Publication> PublishAsync(string projectPath, PostgresExtensionTestOptions options,
+        Dictionary<string, string> properties, PostgresInstallation installation, CancellationToken cancellationToken)
+    {
+        properties["AnkusPostgresMajor"] = installation.Version.Major.ToString(CultureInfo.InvariantCulture);
+        properties["AnkusPgConfigPath"] = installation.PgConfigPath;
         string? session = TestCommandContext.SessionDirectory;
         string? commandData = TestCommandContext.DataDirectory;
         string root = Path.GetDirectoryName(projectPath)!;
@@ -277,7 +441,6 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
         Directory.CreateDirectory(logs);
         TestLogRetention.Prune(logs);
         PostgresServerAccount account = PostgresServerAccount.Create(TestCommandContext.RunAs);
-        PostgresTestCluster? cluster = null;
         PostgresTestInstallation? stagedInstallation = null;
         try
         {
@@ -359,41 +522,11 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
                 configuration.Add($"shared_preload_libraries = '{library}'");
             }
 
-            configuration.AddRange(serverConfiguration);
-            cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
-            {
-                Installation = clusterInstallation,
-                ChosenInstallation = chosen,
-                Port = options.Port,
-                DataDirectoryBase = dataDirectoryBase,
-                LogDirectory = logs,
-                PostgreSqlConfiguration = configuration,
-                UseValgrind = options.UseValgrind,
-                HostBasedAuthentication = options.HostBasedAuthentication,
-                CertificateAuthority = options.CertificateAuthority,
-            }, cancellationToken).ConfigureAwait(false);
-            await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            string name = Path.GetFileNameWithoutExtension(manifest.Control);
-            // CASCADE installs the extensions that the control file requires, as pgrx's test framework does. A test build
-            // leaves the shared tests schema to the fixture, which creates it outside every extension so each of them can
-            // install test objects there; a normal build creates its own.
-            await using var command = new NpgsqlCommand((options.IncludeTests ? "CREATE SCHEMA IF NOT EXISTS tests; " : string.Empty) +
-                "CREATE EXTENSION \"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\" CASCADE", connection);
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            command.CommandText = "SELECT namespace.nspname FROM pg_extension extension JOIN pg_namespace namespace ON namespace.oid=extension.extnamespace WHERE extension.extname=$1";
-            command.Parameters.AddWithValue(name);
-            string installedSchema = (string)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("The test extension was not installed."));
-            return new PostgresExtensionTest(cluster, output, dataDirectoryBase, account, stagedInstallation, schema, installedSchema,
-                options.IncludeTests);
+            return new Publication(output, dataDirectoryBase, logs, account, stagedInstallation, clusterInstallation, configuration,
+                manifest, schema);
         }
         catch
         {
-            if (cluster is not null)
-            {
-                await cluster.DisposeAsync().ConfigureAwait(false);
-            }
-
             if (stagedInstallation is not null)
             {
                 await stagedInstallation.DisposeAsync().ConfigureAwait(false);
@@ -425,13 +558,7 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         await Cluster.DisposeAsync().ConfigureAwait(false);
-        if (_stagedInstallation is not null)
-        {
-            await _stagedInstallation.DisposeAsync().ConfigureAwait(false);
-        }
-
-        _account.DeleteDirectory(_dataDirectoryBase);
-        PostgresServerStorage.Delete(_publishDirectory);
+        await _publication.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -524,5 +651,74 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
 
         properties[name] = required;
         return null;
+    }
+    /// <summary>
+    /// Owns an extension's publication for one installation, the files staged for it and the parent of its cluster's
+    /// data directory.
+    /// </summary>
+    /// <param name="outputDirectory">The publication's directory.</param>
+    /// <param name="dataDirectoryBase">The parent of the cluster's data directory.</param>
+    /// <param name="logDirectory">The directory for server and build logs.</param>
+    /// <param name="account">The account that owns the data directories.</param>
+    /// <param name="stagedInstallation">The staged copy of an installation before PostgreSQL 18, or null.</param>
+    /// <param name="clusterInstallation">The installation that serves the cluster.</param>
+    /// <param name="configuration">The settings that load the extension, which precede the test's.</param>
+    /// <param name="manifest">The publication's manifest.</param>
+    /// <param name="schema">The extension's schema metadata.</param>
+    private sealed class Publication(string outputDirectory, string dataDirectoryBase, string logDirectory, PostgresServerAccount account,
+        PostgresTestInstallation? stagedInstallation, PostgresInstallation clusterInstallation, IReadOnlyList<string> configuration,
+        PublishedExtension manifest, ExtensionSchema schema) : IAsyncDisposable
+    {
+        private int _disposed;
+
+        /// <summary>
+        /// Gets the parent of the cluster's data directory.
+        /// </summary>
+        internal string DataDirectoryBase { get; } = dataDirectoryBase;
+
+        /// <summary>
+        /// Gets the directory for server and build logs.
+        /// </summary>
+        internal string LogDirectory { get; } = logDirectory;
+
+        /// <summary>
+        /// Gets the installation that serves the cluster.
+        /// </summary>
+        internal PostgresInstallation ClusterInstallation { get; } = clusterInstallation;
+
+        /// <summary>
+        /// Gets the settings that load the extension.
+        /// </summary>
+        internal IReadOnlyList<string> Configuration { get; } = configuration;
+
+        /// <summary>
+        /// Gets the publication's manifest.
+        /// </summary>
+        internal PublishedExtension Manifest { get; } = manifest;
+
+        /// <summary>
+        /// Gets the extension's schema metadata.
+        /// </summary>
+        internal ExtensionSchema Schema { get; } = schema;
+
+        /// <summary>
+        /// Deletes the staged installation, the data directories' parent and the publication, after their servers stop.
+        /// </summary>
+        /// <returns>A task completing after cleanup.</returns>
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            if (stagedInstallation is not null)
+            {
+                await stagedInstallation.DisposeAsync().ConfigureAwait(false);
+            }
+
+            account.DeleteDirectory(DataDirectoryBase);
+            PostgresServerStorage.Delete(outputDirectory);
+        }
     }
 }

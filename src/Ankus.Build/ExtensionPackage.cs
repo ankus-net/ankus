@@ -24,7 +24,7 @@ internal static class ExtensionPackage
             StringComparer.Ordinal);
         if (authored is not null)
         {
-            (package[name + ".control"], _) = ExtensionControlSettings.Merge(package[name + ".control"], authored, postgresMajor);
+            (package[name + ".control"], _) = ExtensionControlSettings.Merge(package[name + ".control"], authored, postgresMajor, library);
         }
 
         return package;
@@ -68,7 +68,12 @@ internal static class ExtensionPackage
             throw new ArgumentException("The native library must have a filename without directory components.", nameof(library));
         }
 
-        string module = versionedLibrary ? string.Empty : $"module_pathname = '{library}'\n";
+        // As in cargo-pgrx's control template, module_pathname omits the platform suffix, which PostgreSQL appends when it
+        // loads the library. Functions then keep loading after pg_upgrade to a major with another suffix, as macOS moves
+        // from .so to .dylib in PostgreSQL 16.
+        string suffix = Path.GetExtension(library);
+        string modulePath = suffix is ".so" or ".dylib" or ".dll" ? library[..^suffix.Length] : library;
+        string module = versionedLibrary ? string.Empty : $"module_pathname = '{modulePath}'\n";
         string control = $"default_version = '{version}'\n{module}encoding = 'UTF8'\nrelocatable = {(relocatable ? "true" : "false")}\n";
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {

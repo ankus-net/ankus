@@ -30,6 +30,26 @@ public PostgresTestClusterOptions()
 
 ## Properties
 
+<a id="member-5f95b85c5f9c8d5a"></a>
+
+### ArchiveWal
+
+Gets whether the server archives each finished WAL segment into [WalArchiveDirectory](/api/ankus.testing.postgrestestcluster/#member-312731ecc36277fb),
+as PostgreSQL's TAP clusters do with <code>has_archiving</code>.
+
+```csharp
+public bool ArchiveWal { get; init; }
+```
+
+Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+This sets <code>archive_mode = on</code> and an <code>archive_command</code> that copies each segment into a directory beside
+the data directory, with <code>cp</code> on Unix and <code>copy</code> on Windows. A cluster started in archive recovery or
+as a standby from this cluster's backups, copies and standbys reads the archive with <code>restore_command</code>, so
+recovery can reach WAL written after the backup. The archive has only finished segments, so call
+<code>pg_switch_wal()</code> and wait for <code>pg_stat_archiver</code> to report it before restoring to a later target. Such
+clusters and upgraded ones archive into archives of their own.
+
 <a id="member-666a0baf18d92849"></a>
 
 ### CertificateAuthority
@@ -158,6 +178,9 @@ public int? Port { get; init; }
 ```
 
 Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+A stopped cluster binds its port without listening. A cluster started on that port takes the binding over and
+takes the stopped cluster's place, which can start again after the new one is disposed.
 
 <a id="member-01b3045a725b348a"></a>
 

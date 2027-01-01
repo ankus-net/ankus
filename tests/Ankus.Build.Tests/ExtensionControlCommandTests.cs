@@ -36,7 +36,7 @@ public sealed class ExtensionControlCommandTests(TestContext context)
             "comment='a = b # value'\nschema='fixed schema'\ntrusted=yes\ndirectory=''", 18);
         IReadOnlyDictionary<string, string> control = ExtensionControlFile.Parse(authored["query_probe.control"]);
         Assert.AreEqual("1.2", control["default_version"]);
-        Assert.AreEqual("Query.so", control["module_pathname"]);
+        Assert.AreEqual("Query", control["module_pathname"]);
         Assert.AreEqual("UTF8", control["encoding"]);
         Assert.AreEqual("a = b # value", control["comment"]);
         Assert.AreEqual("fixed schema", control["schema"]);
@@ -48,6 +48,38 @@ public sealed class ExtensionControlCommandTests(TestContext context)
             "default_version='wrong'", 18));
         Assert.ThrowsExactly<FormatException>(() => ExtensionPackage.Create("query_probe", "1.2", "Query.so", Sql, true,
             "no_relocate='helper'", 15));
+    }
+
+    /// <summary>
+    /// The generated module path omits the platform suffix, as pgrx's does, and an authored one may name the published file.
+    /// </summary>
+    /// <param name="library">The published library filename.</param>
+    /// <param name="modulePath">The expected generated module path.</param>
+    [TestMethod]
+    [DataRow("Query.so", "Query")]
+    [DataRow("Query.dylib", "Query")]
+    [DataRow("Query.dll", "Query")]
+    [DataRow("Acme.Search.so", "Acme.Search")]
+    [DataRow("Acme.Search", "Acme.Search")]
+    public void ModulePathOmitsPlatformSuffix(string library, string modulePath)
+    {
+        Assert.AreEqual(modulePath, ExtensionControlFile.Parse(ExtensionPackage.Create("query_probe", "1.2", library, "SELECT 1;",
+            true)["query_probe.control"])["module_pathname"]);
+        string[] forms = [modulePath, library];
+        foreach (string authored in forms)
+        {
+            Assert.AreEqual(authored, ExtensionControlFile.Parse(ExtensionPackage.Create("query_probe", "1.2", library, "SELECT 1;",
+                true, $"module_pathname='{authored}'", 18)["query_probe.control"])["module_pathname"]);
+        }
+
+        FormatException conflict = Assert.ThrowsExactly<FormatException>(() => ExtensionPackage.Create("query_probe", "1.2", library,
+            "SELECT 1;", true, $"module_pathname='{modulePath}.other'", 18));
+        Assert.Contains($"'{modulePath}'", conflict.Message);
+        string primary = ExtensionPackage.Create("query_probe", "1.2", library, "SELECT 1;", true)["query_probe.control"];
+        Assert.AreEqual(library, ExtensionControlFile.Parse(ExtensionControlSettings.MergeVersion(primary,
+            $"module_pathname='{library}'", 18, true, true, library).Control)["module_pathname"]);
+        Assert.ThrowsExactly<FormatException>(() => ExtensionControlSettings.MergeVersion(primary, "module_pathname='Other.so'", 18,
+            true, true, library));
     }
 
     /// <summary>
@@ -72,7 +104,7 @@ public sealed class ExtensionControlCommandTests(TestContext context)
         Assert.AreEqual("  final = 'quoted' # comment  ", control["comment"]);
         Assert.AreEqual("", control["requires"]);
         Assert.AreEqual(relocatable ? "true" : "false", control["relocatable"]);
-        Assert.AreEqual("Query.so", control["module_pathname"]);
+        Assert.AreEqual("Query", control["module_pathname"]);
         Assert.AreEqual("1.2", control["default_version"]);
         Assert.AreEqual(Author, await File.ReadAllTextAsync(arguments[6], context.CancellationToken));
         Assert.AreSequenceEqual(assembly, await File.ReadAllBytesAsync(arguments[0], context.CancellationToken));
@@ -151,7 +183,7 @@ public sealed class ExtensionControlCommandTests(TestContext context)
         Assert.IsFalse(control.ContainsKey("module_pathname"));
         Assert.AreEqual("1.2", control["default_version"]);
         Assert.AreEqual("author", control["comment"]);
-        Assert.AreEqual("Query-1.2.so", ExtensionControlFile.Parse(ExtensionPackage.Create("query_probe", "1.2", "Query-1.2.so", "SELECT 1;",
+        Assert.AreEqual("Query-1.2", ExtensionControlFile.Parse(ExtensionPackage.Create("query_probe", "1.2", "Query-1.2.so", "SELECT 1;",
             true)["query_probe.control"])["module_pathname"]);
 
         await File.WriteAllTextAsync(arguments[6], "module_pathname='Query-1.2.so'", context.CancellationToken);

@@ -14,14 +14,15 @@ assembly or the SQL extension:
 
 Publishing produces `other_name.so` (`other_name.dll` on Windows,
 `other_name.dylib` on macOS with PostgreSQL 16 and later) and a control file
-whose `module_pathname` is that filename:
+whose `module_pathname` is `other_name`. PostgreSQL appends the suffix when it
+loads the library:
 
 ```sql
 CREATE EXTENSION ankus_custom_libname;
 
 SELECT hello_custom_libname();                       -- Hello, custom_libname
 SELECT probin FROM pg_proc
-WHERE oid = 'hello_custom_libname()'::regprocedure;  -- other_name.so
+WHERE oid = 'hello_custom_libname()'::regprocedure;  -- other_name
 
 -- PostgreSQL 18 and later
 SELECT module_name, file_name FROM pg_get_loaded_modules();
@@ -34,7 +35,7 @@ SELECT module_name, file_name FROM pg_get_loaded_modules();
 | --- | --- |
 | Cargo `[package] name = "custom_libname"` | The project, `Ankus.Examples.CustomLibraryName.csproj`, and its assembly name |
 | Cargo `[lib] name = "other_name"` | `<AnkusLibraryName>other_name</AnkusLibraryName>` |
-| `other_name.control` with `module_pathname = 'other_name'` | Generated `ankus_custom_libname.control` with `module_pathname = 'other_name.so'` |
+| `other_name.control` with `module_pathname = 'other_name'` | Generated `ankus_custom_libname.control` with `module_pathname = 'other_name'` |
 | `pg_module_magic!(name, version)`, which reports the package name | The generated module identity, which reports the assembly name and version |
 | `#[pg_extern] fn hello_custom_libname()` | `[PgFunction] HelloCustomLibname()` |
 
@@ -50,8 +51,6 @@ such as `other_name` do not conflict with .NET assembly naming analyzers.
   so pgrx's library and extension names are the same. Ankus names the extension
   with `AnkusExtensionName` and the library separately; this sample uses
   `ankus_custom_libname` to show that they are independent.
-- pgrx writes `module_pathname` without a suffix. Ankus generates the exact
-  filename, including the suffix PostgreSQL's loader expects on that platform.
 - pgrx's `#[pg_test]` checks the greeting. The Ankus integration test also checks
   the published filenames, the control file, the embedded schema, the function's
   `probin` and, on PostgreSQL 18 and later, the loaded module.
