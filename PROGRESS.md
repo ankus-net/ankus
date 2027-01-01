@@ -354,7 +354,8 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   18.7 ran 15,614 tests before the password file and 15,616 with it, none
   failing (exit 0; 15,556 passed and 60 skipped with it), 15,619 after the
   review fixes, of which 15,559 passed, 60 skipped and none failed (exit 0),
-  and FULL2 after the macOS fixes. #313's first CI run (52965343045) passed all 15,614 tests on
+  and 15,640 after the macOS fixes and the merge of #311, of which 15,580
+  passed, 60 skipped and none failed (exit 0). #313's first CI run (52965343045) passed all 15,614 tests on
   Linux x64 and macOS ARM64 with 18.7 and failed one on Windows x64 with 17.12,
   where PostgreSQL reports `data_directory` with forward slashes; the restart
   test now normalizes the path. The second run (52973162399) passed all three,
