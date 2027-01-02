@@ -154,6 +154,34 @@ public sealed class NativeBindingHeaderAvailabilityTests
     }
 
     /// <summary>
+    /// A required global must be declared as a variable by the selected headers, and only the hand-declared globals may
+    /// be required.
+    /// </summary>
+    [TestMethod]
+    public void RequiredGlobalsMustBeVariables()
+    {
+        NativeBindingRawCatalog empty = NativeBindingRawParser.Parse("", 18);
+        NativeHeaderRequest hook = new("ClientAuthentication_hook", "ClientAuthentication_hook", false);
+        using JsonDocument variable = JsonDocument.Parse("""
+            {"kind":"TranslationUnitDecl","inner":[{"kind":"VarDecl","name":"ClientAuthentication_hook"},{"kind":"VarDecl","name":"other_hook"}]}
+            """);
+        NativeBindingAvailability availability = NativeBindingHeaderAvailability.Read(variable.RootElement, empty, [hook]);
+        Assert.Contains(hook, availability.Available);
+        Assert.IsEmpty(availability.Absent);
+        FormatException error = Assert.ThrowsExactly<FormatException>(() => NativeBindingHeaderAvailability.Read(variable.RootElement, empty,
+            [new NativeHeaderRequest("other_hook", "other_hook", false)]));
+        Assert.Contains("other_hook", error.Message);
+        using JsonDocument function = JsonDocument.Parse("""
+            {"kind":"TranslationUnitDecl","inner":[{"kind":"FunctionDecl","name":"ClientAuthentication_hook"}]}
+            """);
+        error = Assert.ThrowsExactly<FormatException>(() => NativeBindingHeaderAvailability.Read(function.RootElement, empty, [hook]));
+        Assert.Contains("Required native global 'ClientAuthentication_hook' has no matching variable declaration", error.Message);
+        using JsonDocument missing = JsonDocument.Parse("""{"kind":"TranslationUnitDecl","inner":[]}""");
+        Assert.ThrowsExactly<FormatException>(() => NativeBindingHeaderAvailability.Read(missing.RootElement, empty, [hook]));
+        Assert.AreEqual(hook, NativeBindingHeaderAvailability.Request(empty, "ClientAuthentication_hook"));
+    }
+
+    /// <summary>
     /// Malformed compiler observations and conflicting declaration kinds never become ordinary absence.
     /// </summary>
     /// <param name="ast">An independently invalid compiler observation.</param>

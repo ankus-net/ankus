@@ -34,6 +34,16 @@ did so for `HeapTupleHeaderGetTypMod`, and those and 18.7 for
 those releases, and a build wraps the macro only when its installation's
 headers lack the function, as on 13.23, 14.24 and 18.6.
 
+pgrx's generated bindings leave out `libpq/libpq-be.h` and `libpq/auth.h`, and
+pgrx-pg-sys declares `ClientAuthentication_hook` and `Port` by hand in its `libpq`
+module. The selected headers here also include `libpq/auth.h`, which declares the
+hook on every major and lays `Port` out from that installation's headers. A server
+built with GSSAPI includes its headers from `libpq-be.h`; when they are missing the
+declarations compile as for a server without GSSAPI, which leaves `Port`'s layout
+unchanged because it reaches GSSAPI state through a pointer. A server built with
+OpenSSL needs the OpenSSL headers, since PostgreSQL 13 through 17 declare `Port`'s
+OpenSSL fields only with them.
+
 `ReferenceConstants` retain unevaluated expressions from pgrx's reference build.
 They include configuration values and platform-specific widths. Never use them
 as measurements of the extension's selected target; use its headers and compiler.

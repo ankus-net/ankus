@@ -167,9 +167,9 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 | Startup-sized shared memory | `PgLwLock<THeader, TElement>`: a header and an array whose length a `[PgModuleLoad]` method chooses, such as one slot per `max_worker_processes`, behind one lightweight lock, with copies, indexers and span callbacks under the existing guard rules. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
 | Error context and exit cleanup | `PgErrorContext` adds lines to errors and messages raised while it is active, including managed exceptions. `PgProcess.OnExit` runs managed callbacks at process exit through one `before_shmem_exit` callback per process. `PG_ENSURE_ERROR_CLEANUP`'s FATAL case is covered by ordinary `try`/`finally`, because Ankus unwinds managed code before reporting a FATAL raised in a backend call. | Done; context and exit-callback tests pass on PostgreSQL 13, 18 and 19 |
 | Child processes | `PgChildProcess.Run` starts a program such as `pg_dump` with `posix_spawn` (Unix) or `CreateProcessW` (Windows), without .NET `Process` and its `SIGCHLD` handling, and waits on the latch so cancellation and termination stop it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
-| Role and privilege checks | `PgRole` checks what a given role may do, such as the session user that called a `SECURITY DEFINER` function or the remote role an apply worker writes for: membership, inherited privileges, `SET ROLE`, table and column privileges and row-level security, through `is_member_of_role`, `has_privs_of_role`, `member_can_set_role`, `pg_class_aclcheck`, `pg_attribute_aclcheck` and `check_enable_rls` with no subtransaction ([#308](https://github.com/ankus-net/ankus/issues/308)). | Done; backend tests pass on PostgreSQL 13–19 (Linux x64) |
+| Role and privilege checks | `PgRole` checks what a given role may do, such as the session user that called a `SECURITY DEFINER` function or the remote role an apply worker writes for: membership, inherited privileges, `SET ROLE`, table, column and parameter privileges and row-level security, through `is_member_of_role`, `has_privs_of_role`, `member_can_set_role`, `pg_class_aclcheck`, `pg_attribute_aclcheck`, `pg_parameter_aclcheck` and `check_enable_rls` with no subtransaction ([#308](https://github.com/ankus-net/ankus/issues/308), [#318](https://github.com/ankus-net/ankus/issues/318)). | Done; backend tests pass on PostgreSQL 13–19 (Linux x64) |
 | Output plugin aliases | `AnkusOutputPluginAlias` items publish a generated C library per name, such as `pglogical_output`, that loads the extension library and forwards `_PG_output_plugin_init` to its managed plugin; install and package copy it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
-| Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. A receive returns `Woken` when the latch is set and no whole message is ready. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend or worker. `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | Done; channel tests pass on PostgreSQL 13 through 19 (Linux x64), and full suites on 18 (Linux x64, macOS ARM64) and 17 (Windows x64) |
+| Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. A receive returns `Woken` when the latch is set and no whole message is ready. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend, worker or `ClientAuthentication_hook`, under a custom wait event from PostgreSQL 17 ([#318](https://github.com/ankus-net/ankus/issues/318)). `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | Done; channel tests pass on PostgreSQL 13 through 19 (Linux x64), and full suites on 18 (Linux x64, macOS ARM64) and 17 (Windows x64) |
 
 Order: the replication connection first, tested against the test cluster
 itself, then relation writes, origins and long-lived worker transactions. The
@@ -280,6 +280,57 @@ Earlier timings, outcomes, failed checks and superseded acceptance details remai
 in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-table-before-spi-flow-acceptance-2026-10-05).
 
 ## Active validation and work
+
+- Client authentication hooks, custom wait events and parameter privileges
+  ([#318](https://github.com/ankus-net/ankus/issues/318)), for the restore hold
+  in worf's pull mode ([ankus-net/worf#49](https://github.com/ankus-net/worf/issues/49)).
+  pgrx declares `ClientAuthentication_hook` and `Port` by hand in pgrx-pg-sys's
+  `libpq.rs`, because its bindings leave out `libpq/libpq-be.h` and
+  `libpq/auth.h`. The selected headers now include `libpq/auth.h`, the hook is a
+  required global and `Port` a required record, so both come from each
+  installation's headers on 13 through 19. A server built with GSSAPI whose
+  GSSAPI headers are missing compiles the include as without GSSAPI, which keeps
+  `Port`'s layout, since `Port` reaches that state through a pointer. The hooks
+  sample now installs the hook, which only chains: pgrx's calls a
+  `knock_knock` placeholder whose `todo!()` would end every login. An exception
+  from the hook ends the login with its SQLSTATE, message, detail and hint. The
+  callback wrapper raises it after the managed frames unwind, inside `PG_TRY`,
+  and with no outer handler during authentication `pg_re_throw` reports it as
+  FATAL. `PgLatch.Wait(PgWaitEvent, TimeSpan?)` waits under a wait event, and
+  `PgWaitEvent.RegisterExtension` calls `WaitEventExtensionNew` from 17. It
+  raises `0A000` before 17, and `55000` while PostgreSQL loads
+  `shared_preload_libraries`, where the call would use shared memory that does
+  not exist yet. `PgRole.HasParameterPrivilege` calls `pg_parameter_aclcheck`
+  from 15 and raises `0A000` before. PostgreSQL authenticates inside a
+  transaction before it selects a database, and there `pg_parameter_aclcheck`
+  for a role that is not a superuser opens `pg_parameter_acl` through a
+  database's `pg_class`: a C hook on 18.7 ended the login with `FATAL: cannot
+  read pg_class without having selected a database`. So that check, and every
+  relation check, returns `55000` in a process without a database, while role
+  lookups, attributes and membership, which use shared catalogs, work in the
+  hook. The parameter check's error says so and hints at PostgreSQL's own check:
+  a hook can trust a startup option for a `SuperuserSet` parameter, because
+  PostgreSQL applies startup options after it selects the database and ends the
+  login of a role without `SET` on it. The `ankus_authentication` test extension preloads with the hooks
+  sample after it, whose hook chains to the extension's. `ClientAuthenticationTests`
+  read `Port`'s user, database, application, startup options, status, remote
+  host, address family, protocol, `pg_hba.conf` method and startup packet
+  options; end logins with `57P03` and its detail and hint, with a managed
+  exception's `38000` and with a backend call's `42704`, each passing the
+  sample's hook, with one hook call per login and no server restart; hold a
+  login on its latch until another session releases it, shown as
+  `AnkusAuthenticationHold` in `pg_wait_events` from 17 and in
+  `pg_stat_activity` from 18, with the released session in the same process;
+  end a held login at `authentication_timeout`; check roles before the
+  database is selected as a superuser and as a member of a granted role, with
+  the parameter check's message, detail and hint; skip the hold on a
+  `skip_hold` startup option and see PostgreSQL end the login with `42501` for a
+  role without `SET`, and for every role that is not a superuser before 15; and
+  register custom wait events with the same value in two sessions, a case
+  difference, a 63-byte name and a 64-byte one, and wait under them.
+  `RoleTests` compare `HasParameterPrivilege` with `has_parameter_privilege` for
+  grantees, members with and without inheritance, `PUBLIC`, superusers, case
+  differences, undefined names and a revoke.
 
 - In-backend connections send data, bind parameters and bound every wait
   ([#306](https://github.com/ankus-net/ankus/issues/306)). `walrcv_*` calls wait

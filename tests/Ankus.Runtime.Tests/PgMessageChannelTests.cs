@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
 namespace Ankus.Runtime.Tests;
 
 /// <summary>
@@ -207,17 +210,77 @@ public sealed unsafe class PgMessageChannelTests
         Assert.IsTrue(PgLatch.Wait());
         Assert.IsTrue(PgLatch.Wait(TimeSpan.Zero));
         Assert.IsFalse(PgLatch.Wait(TimeSpan.FromMilliseconds(7)));
+        Assert.IsTrue(PgLatch.Wait(PgWaitEvent.Extension, TimeSpan.FromMilliseconds(8)));
         Assert.IsTrue(fixture.Requests.All(static request => request._operation == NativeMemoryOperation.Latch));
-        Assert.AreSequenceEqual([(0, int.MaxValue), (0, 7), (1, -1), (1, 0), (1, 7)],
-            fixture.Requests.Select(static request => (request._flags, (int)request._value)));
+        Assert.AreSequenceEqual([(0, int.MaxValue, 0), (0, 7, 0), (1, -1, 0x07000000), (1, 0, 0x07000000), (1, 7, 0x07000000), (1, 8, 0x07000000)],
+            fixture.Requests.Select(static request => (request._flags, (int)request._value, (long)request._data)));
         int before = fixture.Requests.Count;
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PgLatch.Set(0));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PgLatch.Set(-1));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PgLatch.Wait(TimeSpan.FromTicks(1)));
+        Assert.ThrowsExactly<ArgumentException>(() => PgLatch.Wait(default(PgWaitEvent)));
+        Assert.ThrowsExactly<ArgumentException>(() => PgLatch.Wait(default, TimeSpan.Zero));
         Assert.HasCount(before, fixture.Requests);
         fixture.Handler = static _ => new() { _value = 2 };
         Assert.ThrowsExactly<InvalidOperationException>(() => PgLatch.Set(1));
         Assert.ThrowsExactly<InvalidOperationException>(() => PgLatch.Wait());
+    }
+
+    /// <summary>
+    /// Registration sends the name as zero-terminated UTF-8, a wait carries the registered event, and each status
+    /// becomes PostgreSQL's SQLSTATE.
+    /// </summary>
+    [TestMethod]
+    public void WaitEventsRegisterByName()
+    {
+        using var fixture = new MemoryContextTestFixture();
+        using MemoryContextTestFixture.Scope scope = MemoryContextTestFixture.Enter();
+        List<byte[]> names = [];
+        fixture.Handler = request =>
+        {
+            if (request._flags != 2)
+            {
+                return new() { _value = 1 };
+            }
+
+            ReadOnlySpan<byte> name = MemoryMarshal.CreateReadOnlySpanFromNullTerminated((byte*)request._pointer);
+            names.Add([.. name, ((byte*)request._pointer)[name.Length]]);
+            return new() { _value = unchecked((nint)0x07000000U) + names.Count };
+        };
+        Assert.AreEqual(0x07000000U, PgWaitEvent.Extension.Info);
+        Assert.AreEqual(0U, default(PgWaitEvent).Info);
+        PgWaitEvent hold = PgWaitEvent.RegisterExtension("WorfRestoreHold");
+        PgWaitEvent other = PgWaitEvent.RegisterExtension("Attente 🐘");
+        Assert.AreEqual(0x07000001U, hold.Info);
+        Assert.AreEqual(0x07000002U, other.Info);
+        Assert.AreNotEqual(hold, other);
+        Assert.AreNotEqual(PgWaitEvent.Extension, hold);
+        Assert.IsTrue(PgLatch.Wait(hold, TimeSpan.FromMilliseconds(3)));
+        Assert.AreSequenceEqual([.. "WorfRestoreHold\0"u8], names[0]);
+        Assert.AreSequenceEqual([.. Encoding.UTF8.GetBytes("Attente 🐘"), (byte)0], names[1]);
+        NativeMemoryRequest wait = fixture.Requests[^1];
+        Assert.AreEqual((1, 3, 0x07000001), (wait._flags, (int)wait._value, (int)wait._data));
+
+        int before = fixture.Requests.Count;
+        Assert.ThrowsExactly<ArgumentNullException>(() => PgWaitEvent.RegisterExtension(null!));
+        Assert.ThrowsExactly<ArgumentException>(() => PgWaitEvent.RegisterExtension("a\0b"));
+        Assert.ThrowsExactly<EncoderFallbackException>(() => PgWaitEvent.RegisterExtension("\ud800"));
+        Assert.HasCount(before, fixture.Requests);
+
+        foreach ((int status, string sqlState, string message) in new[]
+        {
+            (1, "0A000", "custom wait events need PostgreSQL 17 or later"),
+            (2, "55000", "custom wait events cannot be registered while PostgreSQL loads shared_preload_libraries"),
+        })
+        {
+            fixture.Handler = _ => new() { _context = status, _value = 1 };
+            PgException error = Assert.ThrowsExactly<PgException>(() => PgWaitEvent.RegisterExtension("x"));
+            Assert.AreEqual(sqlState, error.SqlState);
+            Assert.AreEqual(message, error.Message);
+        }
+
+        fixture.Handler = static _ => new() { _context = 3 };
+        Assert.ThrowsExactly<InvalidOperationException>(() => PgWaitEvent.RegisterExtension("x"));
     }
 
     private static InvalidOperationException? Record(Action action)

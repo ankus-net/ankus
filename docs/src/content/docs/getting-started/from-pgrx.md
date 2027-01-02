@@ -104,6 +104,11 @@ allocator and lifetime correctness. Raw calls and global accesses require an
 unsafe context, including signatures containing only scalars. Data pointers
 retain their C# pointee types. See [native bindings](/raw-values/).
 
+pgrx declares `ClientAuthentication_hook` and `Port` by hand in
+`pg_sys::libpq`; Ankus generates both in `NativeGlobals` and the `Ankus.Postgres`
+types from the selected headers. See
+[managed native callbacks and hooks](/raw-values/#managed-native-callbacks-and-hooks).
+
 Native addresses from hooks and raw calls have unsafe constructors, as in pgrx:
 `PgMemoryContext.DangerousBorrow` for `PgMemoryContexts::For`, `DangerousGetOwner`
 for `GetMemoryChunkContext`, and `PgHeapTuple.DangerousCopy`,
@@ -234,11 +239,12 @@ replication extensions, can be written in ordinary C#:
   state and calls those functions through `pg_sys` for each PostgreSQL version.
 - [Message queues](/message-queues/) pass messages of any size between a backend
   and its worker through `shm_mq` in a dynamic shared memory segment, and
-  `PgLatch` wakes another process by PID. A pgrx extension calls the `shm_mq`,
-  `dsm` and latch functions through `pg_sys` itself.
+  `PgLatch` wakes another process by PID and waits under a custom wait event. A
+  pgrx extension calls the `shm_mq`, `dsm`, latch and `WaitEventExtensionNew`
+  functions through `pg_sys` itself.
 - [Roles and privileges](/roles-and-privileges/) check what any role may do on a
-  table or column, and whether row-level security applies to it, where a pgrx
-  extension calls `pg_sys::pg_class_aclcheck` and its relatives itself.
+  table, column or parameter, and whether row-level security applies to it, where
+  a pgrx extension calls `pg_sys::pg_class_aclcheck` and its relatives itself.
 
 ## Coming from pgrx 0.20
 

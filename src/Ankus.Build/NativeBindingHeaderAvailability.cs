@@ -13,7 +13,7 @@ internal static class NativeBindingHeaderAvailability
     /// </summary>
     /// <param name="root">A successful complete compiler observation of the selected headers.</param>
     /// <param name="inventory">The supported major's reference function and global inventory.</param>
-    /// <param name="required">Supplemental native functions that must be declared by the selected headers.</param>
+    /// <param name="required">Supplemental native functions and globals that must be declared by the selected headers.</param>
     /// <returns>Deterministically ordered available and absent requests, retaining their native identities.</returns>
     internal static NativeBindingAvailability Read(JsonElement root, NativeBindingRawCatalog inventory,
         IReadOnlyList<NativeHeaderRequest>? required = null)
@@ -98,9 +98,13 @@ internal static class NativeBindingHeaderAvailability
                 throw new FormatException($"Duplicate native inventory entry '{request.Name}'.");
             }
 
-            if (!request.IsFunction || !declarations.TryGetValue(request.NativeName, out string? helperKind) || helperKind != "FunctionDecl")
+            string expected = request.IsFunction ? "FunctionDecl" : "VarDecl";
+            if (!declarations.TryGetValue(request.NativeName, out string? helperKind) || helperKind != expected ||
+                (!request.IsFunction && !NativeBindingHeaderHelpers.RequiredGlobals.Contains(request.Name, StringComparer.Ordinal)))
             {
-                throw new FormatException($"Required native helper '{request.Name}' has no matching function declaration '{request.NativeName}'.");
+                throw new FormatException(request.IsFunction
+                    ? $"Required native helper '{request.Name}' has no matching function declaration '{request.NativeName}'."
+                    : $"Required native global '{request.Name}' has no matching variable declaration '{request.NativeName}'.");
             }
 
             available.Add(request);
@@ -129,6 +133,11 @@ internal static class NativeBindingHeaderAvailability
         if (helper is not null)
         {
             return new(helper.Name, helper.NativeName, true);
+        }
+
+        if (NativeBindingHeaderHelpers.RequiredGlobals.Contains(name, StringComparer.Ordinal))
+        {
+            return new(name, name, false);
         }
 
         throw new FormatException($"Unknown native function or global '{name}'.");

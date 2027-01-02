@@ -176,6 +176,28 @@ passes. Cancellation and `statement_timeout` end it with an exception, and a
 worker that is asked to stop gets true and then sees `CanContinue` turn false.
 The wait shows as `Extension` in `pg_stat_activity`.
 
+From PostgreSQL 17, a wait can show under a name of its own, a custom wait event
+of the type `Extension`:
+
+```csharp
+private static PgWaitEvent? s_holdEvent;
+
+public static bool WaitForRecovery(TimeSpan timeout)
+{
+    s_holdEvent ??= PgWaitEvent.RegisterExtension("MyExtensionRecovery");
+    return PgLatch.Wait(s_holdEvent.Value, timeout);
+}
+```
+
+`RegisterExtension` calls `WaitEventExtensionNew`, which keeps the name in
+shared memory, so every process that registers the same name gets the same
+event, and `pg_wait_events` lists it. Register in each process before it waits,
+and keep the event in a static field. The postmaster has no shared memory while
+it loads `shared_preload_libraries`, so registration there raises `55000`.
+Servers before PostgreSQL 17 raise `0A000`; wait with `PgWaitEvent.Extension`
+there. Names are cluster-wide UTF-8 strings shorter than `NAMEDATALEN`, 64 bytes
+by default, and a name outside ASCII shows correctly only in UTF-8 databases.
+
 A set latch stays set until its process waits, so a wakeup that arrives first
 is not lost. PostgreSQL also sets latches for its own reasons, and a backend
 clears its latch while it is idle between statements. Keep the condition itself

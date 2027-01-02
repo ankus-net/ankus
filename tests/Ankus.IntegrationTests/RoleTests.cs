@@ -5,8 +5,9 @@ namespace Ankus.IntegrationTests;
 
 /// <summary>
 /// Finds roles and checks their membership and privileges through <c>PgRole</c>, and compares each answer with
-/// PostgreSQL's own <c>pg_has_role</c>, <c>has_table_privilege</c>, <c>has_column_privilege</c> and
-/// <c>row_security_active</c>. Roles are created inside each test's transaction, which rolls back.
+/// PostgreSQL's own <c>pg_has_role</c>, <c>has_table_privilege</c>, <c>has_column_privilege</c>,
+/// <c>has_parameter_privilege</c> and <c>row_security_active</c>. Roles are created inside each test's transaction,
+/// which rolls back.
 /// </summary>
 /// <param name="context">The current cancellation and diagnostic context.</param>
 [TestClass]
@@ -248,6 +249,80 @@ public sealed class RoleTests(TestContext context)
         });
 
     /// <summary>
+    /// Parameter privileges match <c>has_parameter_privilege</c> for grantees, members that inherit and those that do
+    /// not, <c>PUBLIC</c> and superusers, in any case and for parameters nobody defined. PostgreSQL 13 and 14 have no
+    /// parameter privileges.
+    /// </summary>
+    [TestMethod]
+    public async Task ParameterPrivilegesMatchPostgres()
+        => await RunAsync(async (connection, prefix, token) =>
+        {
+            int version = await VersionAsync(connection, token);
+            await ExecuteAsync(connection, $"""
+                CREATE ROLE {prefix}_group;
+                CREATE ROLE {prefix}_inherit INHERIT;
+                CREATE ROLE {prefix}_noinherit NOINHERIT;
+                CREATE ROLE {prefix}_unrelated;
+                GRANT {prefix}_group TO {prefix}_inherit;
+                GRANT {prefix}_group TO {prefix}_noinherit;
+                """, token);
+            uint group = await RoleAsync(connection, prefix + "_group", token);
+            if (version < 150000)
+            {
+                Assert.AreEqual("0A000:parameter privileges need PostgreSQL 15 or later" + Recovered,
+                    await AttemptAsync(connection, "parameter", group, "0", token));
+                await ExpectErrorAsync(connection, $"SELECT role_check.parameter_privilege({group}, 'work_mem', 'SET')", "0A000",
+                    "parameter privileges need PostgreSQL 15 or later", token);
+                return;
+            }
+
+            await ExecuteAsync(connection, $"""
+                GRANT SET ON PARAMETER {prefix}.setting TO {prefix}_group;
+                GRANT ALTER SYSTEM ON PARAMETER work_mem TO {prefix}_group;
+                GRANT SET ON PARAMETER {prefix}.open TO PUBLIC;
+                """, token);
+            string[] parameters = [$"{prefix}.setting", $"{prefix.ToUpperInvariant()}.Setting", "work_mem", "WORK_MEM", $"{prefix}.open",
+                $"{prefix}.undefined"];
+            string list = string.Join(", ", parameters.Select(static parameter => $"'{parameter}'"));
+            Assert.AreEqual("", await MismatchesAsync(connection, $"""
+                SELECT coalesce(string_agg(r.rolname || ' ' || n || ' ' || p, ', '), '')
+                FROM pg_roles AS r, unnest(ARRAY[{list}]) AS n, unnest(ARRAY['SET', 'ALTER SYSTEM']) AS p
+                WHERE (r.rolname LIKE '{prefix}%' OR r.rolname = current_user)
+                  AND role_check.parameter_privilege(r.oid, n, p) <> has_parameter_privilege(r.oid, n, p)
+                """, token));
+
+            string superuser = await ScalarAsync<string>(connection, "SELECT current_user::text", token);
+            (string Role, string Parameter, string Privilege, bool Expected)[] expectations =
+            [
+                (prefix + "_group", $"{prefix}.setting", "SET", true),
+                (prefix + "_group", $"{prefix.ToUpperInvariant()}.SETTING", "SET", true),
+                (prefix + "_group", $"{prefix}.setting", "ALTER SYSTEM", false),
+                (prefix + "_group", "work_mem", "ALTER SYSTEM", true),
+                (prefix + "_group", "work_mem", "SET", false),
+                (prefix + "_inherit", $"{prefix}.setting", "SET", true),
+                (prefix + "_inherit", "work_mem", "ALTER SYSTEM", true),
+                (prefix + "_noinherit", $"{prefix}.setting", "SET", false),
+                (prefix + "_noinherit", "work_mem", "ALTER SYSTEM", false),
+                (prefix + "_unrelated", $"{prefix}.setting", "SET", false),
+                (prefix + "_unrelated", $"{prefix}.open", "SET", true),
+                (prefix + "_unrelated", $"{prefix}.open", "ALTER SYSTEM", false),
+                (prefix + "_unrelated", $"{prefix}.undefined", "SET", false),
+                (superuser, $"{prefix}.undefined", "SET", true),
+                (superuser, "work_mem", "ALTER SYSTEM", true),
+            ];
+            foreach ((string role, string parameter, string privilege, bool expected) in expectations)
+            {
+                Assert.AreEqual(expected, await ScalarAsync<bool>(connection,
+                    $"SELECT role_check.parameter_privilege(oid, '{parameter}', '{privilege}') FROM pg_roles WHERE rolname = '{role}'", token),
+                    $"{role} {parameter} {privilege}");
+            }
+
+            await ExecuteAsync(connection, $"REVOKE SET ON PARAMETER {prefix}.setting FROM {prefix}_group", token);
+            Assert.IsFalse(await ScalarAsync<bool>(connection, $"SELECT role_check.parameter_privilege({group}, '{prefix}.setting', 'SET')", token));
+            Assert.AreEqual("False" + Recovered, await AttemptAsync(connection, "parameter", group, "0", token));
+        });
+
+    /// <summary>
     /// Column privileges match <c>has_column_privilege</c> by name and by ordinal, from column grants, table grants and
     /// inherited grants, including system columns, and a missing or dropped column raises an error.
     /// </summary>
@@ -419,7 +494,7 @@ public sealed class RoleTests(TestContext context)
             foreach ((string check, uint other) in new[]
             {
                 ("name", 0U), ("superuser", 0U), ("member", spoke), ("privileges", spoke), ("set", spoke), ("table", table),
-                ("column", table), ("ordinal", table), ("security", table), ("maintain", table),
+                ("column", table), ("ordinal", table), ("security", table), ("maintain", table), ("parameter", 0U),
             })
             {
                 Assert.AreEqual(missingRole, await AttemptAsync(connection, check, dropped, other.ToString(CultureInfo.InvariantCulture), token), check);

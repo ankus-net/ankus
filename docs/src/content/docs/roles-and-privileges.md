@@ -1,6 +1,6 @@
 ---
 title: Roles and privileges
-description: Check what a given role may do on a table or column, and whether row-level security applies to it, with PostgreSQL's own checks.
+description: Check what a given role may do on a table, column or configuration parameter, and whether row-level security applies to it, with PostgreSQL's own checks.
 ---
 
 PostgreSQL checks each statement's privileges for the current user. `PgRole`
@@ -103,6 +103,39 @@ worker checks the columns a change sets. The ordinal is zero-based, as in
 [`PgTupleDescriptor`](/composites/), and names may be system columns such as
 `ctid`. A column privilege does not grant the table privilege.
 
+## Parameter privileges
+
+```csharp
+bool set = spoke.HasParameterPrivilege("my_extension.skip_checks", PgParameterPrivilege.Set);
+bool alter = spoke.HasParameterPrivilege("work_mem", PgParameterPrivilege.AlterSystem);
+```
+
+`HasParameterPrivilege` answers as `has_parameter_privilege` does, with
+`pg_parameter_aclcheck`. PostgreSQL 15 added `GRANT SET ON PARAMETER` and
+`GRANT ALTER SYSTEM ON PARAMETER`; earlier servers raise `0A000`. The role holds
+a privilege through a grant to it, to `PUBLIC` or to a role whose privileges it
+has, or as a superuser. The name is matched in any case and need not belong to a
+defined parameter. Other roles hold only what was granted, so `Set` is false on
+`work_mem` even though any user may set it. PostgreSQL checks `Set` when a role
+that is not a superuser sets a `superuser` context parameter, with `SET` or as a
+startup option.
+
+A [`ClientAuthentication_hook`](/raw-values/#managed-native-callbacks-and-hooks)
+cannot check a parameter privilege for a role that is not a superuser, because
+the process has not selected a database yet (see [Errors](#errors-and-cost)).
+PostgreSQL makes the check itself later. To let only granted roles change what
+the hook does through a startup option, give the parameter the `SuperuserSet`
+context and have the hook read the option from the `Port`. PostgreSQL applies
+startup options after it selects the database and ends the login of a role that
+lacks `SET` on the parameter with `42501`. Before PostgreSQL 15 only superusers
+may set it:
+
+```csharp
+[PgGucBool("my_extension.skip_hold", false, "Skip the login hold",
+    Context = PgGucContext.SuperuserSet)]
+public static partial bool SkipHold { get; }
+```
+
 ## Row-level security
 
 `IsRowLevelSecurityActive` reports whether a table's policies apply to the role,
@@ -122,6 +155,14 @@ except `SessionUser` and `CurrentUser` reads the catalogs and needs a
 transaction, raising `25000` without one, as in a commit callback. A background
 worker has no user until it connects to a database, so `SessionUser` and
 `CurrentUser` raise `55000` before then.
+
+Relation checks read a database's catalogs, and so do parameter checks for a
+role that is not a superuser, so they raise `55000` in a process that has not
+selected a database. That includes a worker connected without one and a
+[`ClientAuthentication_hook`](/raw-values/#managed-native-callbacks-and-hooks),
+which PostgreSQL runs inside a transaction before it selects the database. There
+a hook can still find the role, read `Name` and `IsSuperuser`, and check
+membership, which use catalogs every database shares.
 
 The checks read PostgreSQL's catalog caches and start no subtransaction, so
 they are cheap enough to make for every change an apply worker writes. They

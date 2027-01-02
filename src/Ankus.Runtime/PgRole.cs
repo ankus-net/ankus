@@ -14,14 +14,20 @@ namespace Ankus;
 /// PostgreSQL checks privileges for the current user, which a <c>SECURITY DEFINER</c> function changes to its owner.
 /// These checks take the role as an argument instead, so an extension can ask what another role may do, such as the
 /// session user that called a <c>SECURITY DEFINER</c> function, or the role a background worker acts for. They call
-/// <c>pg_class_aclcheck</c>, <c>pg_attribute_aclcheck</c>, <c>has_privs_of_role</c>, <c>is_member_of_role</c> and
-/// <c>check_enable_rls</c>, which read the system caches, and start no subtransaction.
+/// <c>pg_class_aclcheck</c>, <c>pg_attribute_aclcheck</c>, <c>pg_parameter_aclcheck</c>, <c>has_privs_of_role</c>,
+/// <c>is_member_of_role</c> and <c>check_enable_rls</c>, which read the system caches, and start no subtransaction.
 /// </para>
 /// <para>
 /// A role, relation or column that does not exist raises <see cref="PgException"/> with PostgreSQL's SQLSTATE from
 /// managed code, so the caller can catch it and keep using the backend. Checks other than <see cref="SessionUser"/>
 /// and <see cref="CurrentUser"/> read the catalogs and need a transaction. The value is a plain OID: it holds no
 /// reference to the role, which can be dropped while a copy of the value lives on.
+/// </para>
+/// <para>
+/// PostgreSQL authenticates a client inside a transaction before it selects a database, so a
+/// <c>ClientAuthentication_hook</c> can find roles, read their attributes and check membership, which use shared
+/// catalogs that every process can read. Relation checks, and parameter checks for a role that is not a superuser,
+/// need a database and raise <see cref="PgException"/> there, as they do in a background worker without one.
 /// </para>
 /// </remarks>
 public readonly record struct PgRole(uint Oid)
@@ -208,6 +214,50 @@ public readonly record struct PgRole(uint Oid)
     /// <exception cref="PgException">The role or relation does not exist, or there is no transaction.</exception>
     public bool IsRowLevelSecurityActive(uint relationOid) => Invoke(13, Oid, relationOid)._value != 0;
 
+    /// <summary>
+    /// Gets whether the role holds a privilege on a configuration parameter, as <c>has_parameter_privilege</c>
+    /// answers.
+    /// </summary>
+    /// <param name="parameter">
+    /// The parameter's name, in any case, such as a custom <c>my_extension.setting</c>. It need not be defined.
+    /// </param>
+    /// <param name="privilege">The privilege.</param>
+    /// <returns>Whether the role holds the privilege.</returns>
+    /// <remarks>
+    /// <para>
+    /// <c>GRANT SET ON PARAMETER</c> and <c>GRANT ALTER SYSTEM ON PARAMETER</c>, which PostgreSQL 15 added, give these
+    /// privileges to a role, to <c>PUBLIC</c> or to a role whose privileges it has. A superuser holds both on every
+    /// parameter, and other roles hold none that was not granted, including on a parameter any user may set.
+    /// </para>
+    /// <para>
+    /// PostgreSQL checks <see cref="PgParameterPrivilege.Set"/> when a role that is not a superuser sets a
+    /// <c>superuser</c> context parameter with <c>SET</c> or as a startup option.
+    /// </para>
+    /// <para>
+    /// Grants live in <c>pg_parameter_acl</c>, which a process opens through the <c>pg_class</c> of its database, so
+    /// for a role that is not a superuser the check raises <c>55000</c> before the process selects a database. A
+    /// <c>ClientAuthentication_hook</c> runs before that. To let only some roles change what the hook does, read the
+    /// startup option from the <c>Port</c> and give the parameter the <see cref="PgGucContext.SuperuserSet"/>
+    /// context: PostgreSQL applies startup options after it selects the database, checks this privilege for each, and
+    /// ends the login of a role that lacks it.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">The name contains a zero character or is not valid UTF-16.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The privilege is not a defined value.</exception>
+    /// <exception cref="PgException">
+    /// The role does not exist, there is no transaction, the server is older than PostgreSQL 15, or the process has not
+    /// selected a database and the role is not a superuser.
+    /// </exception>
+    public bool HasParameterPrivilege(string parameter, PgParameterPrivilege privilege)
+    {
+        if (!Enum.IsDefined(privilege))
+        {
+            throw new ArgumentOutOfRangeException(nameof(privilege), privilege, "Unknown parameter privilege.");
+        }
+
+        return Invoke(14, Oid, 0, value: (nint)privilege, text: Encode(parameter, nameof(parameter)))._value != 0;
+    }
+
     private static nint ToTablePrivilege(PgColumnPrivilege privilege) => privilege switch
     {
         PgColumnPrivilege.Select => (nint)PgTablePrivilege.Select,
@@ -266,6 +316,13 @@ public readonly record struct PgRole(uint Oid)
                 ? string.Create(CultureInfo.InvariantCulture, $"relation with OID {other} has no column at ordinal {data - 1}")
                 : string.Create(CultureInfo.InvariantCulture, $"column \"{column}\" of relation with OID {other} does not exist")),
             7 => throw new PgException(PgSqlStates.FeatureNotSupported, "the MAINTAIN privilege needs PostgreSQL 17 or later"),
+            8 => throw new PgException(PgSqlStates.FeatureNotSupported, "parameter privileges need PostgreSQL 15 or later"),
+            9 when operation == 14 => throw new PgException(PgSqlStates.ObjectNotInPrerequisiteState,
+                "parameter privileges of a role that is not a superuser cannot be checked before the process selects a database",
+                "PostgreSQL opens pg_parameter_acl through the pg_class of the selected database.",
+                "PostgreSQL checks SET on a superuser context parameter itself when it applies startup options after authentication."),
+            9 => throw new PgException(PgSqlStates.ObjectNotInPrerequisiteState,
+                "this check reads catalogs of a database, and the process has not selected one"),
             _ => throw new InvalidOperationException("Invalid role check status."),
         };
     }

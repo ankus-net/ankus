@@ -20,7 +20,7 @@ public static class PgLatch
     /// shared memory.</param>
     /// <returns>Whether a PostgreSQL process with that ID was found.</returns>
     /// <remarks>
-    /// The process wakes from <see cref="Wait"/>, and from <see cref="PgMessageChannel.Receive"/> with
+    /// The process wakes from <see cref="Wait(TimeSpan?)"/>, and from <see cref="PgMessageChannel.Receive"/> with
     /// <see cref="PgMessageChannelResult.Woken"/> or with a message that arrived at the same time. A
     /// <see cref="PgMessageChannel.Send"/> keeps waiting and clears the wakeup. Backends and background workers are found, including workers without database access. A process that has just
     /// started is found once PostgreSQL has set up its process entry. The process may exit between the lookup and the
@@ -48,16 +48,70 @@ public static class PgLatch
     /// </remarks>
     /// <exception cref="ArgumentException">The timeout is negative, fractional or too long.</exception>
     /// <exception cref="PgQueryCanceledException">PostgreSQL canceled the wait.</exception>
-    public static bool Wait(TimeSpan? timeout = null)
-        => Invoke(1, NativeBackgroundWorker.WholeUnits(timeout, TimeSpan.TicksPerMillisecond, nameof(timeout)));
+    public static bool Wait(TimeSpan? timeout = null) => Wait(PgWaitEvent.Extension, timeout);
 
-    private static bool Invoke(int operation, int value)
+    /// <summary>
+    /// Waits until this process's latch is set or the timeout passes, showing a wait event in <c>pg_stat_activity</c>.
+    /// </summary>
+    /// <param name="waitEvent">The wait event to show, such as a custom one from <see cref="PgWaitEvent.RegisterExtension"/>.</param>
+    /// <param name="timeout">How long to wait in whole milliseconds; null waits until the latch is set.</param>
+    /// <returns>True when the latch was set, or when a background worker has been asked to stop; false when the
+    /// timeout passed.</returns>
+    /// <remarks>
+    /// The wait behaves as <see cref="Wait(TimeSpan?)"/> does. It also works in a <c>ClientAuthentication_hook</c>,
+    /// where termination and <c>authentication_timeout</c> end the login. PostgreSQL shows a process that is still
+    /// authenticating in <c>pg_stat_activity</c> only from version 18 on.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// The wait event is the default value, or the timeout is negative, fractional or too long.
+    /// </exception>
+    /// <exception cref="PgQueryCanceledException">PostgreSQL canceled the wait.</exception>
+    public static bool Wait(PgWaitEvent waitEvent, TimeSpan? timeout = null)
+    {
+        if (waitEvent.Info == 0)
+        {
+            throw new ArgumentException("The wait event has no value.", nameof(waitEvent));
+        }
+
+        int milliseconds = NativeBackgroundWorker.WholeUnits(timeout, TimeSpan.TicksPerMillisecond, nameof(timeout));
+        return Invoke(1, milliseconds, waitEvent.Info);
+    }
+
+    /// <summary>
+    /// Registers a custom <c>Extension</c> wait event by its zero-terminated UTF-8 name.
+    /// </summary>
+    internal static unsafe uint Register(byte[] name)
+    {
+        NativeMemoryResult result;
+        fixed (byte* address = name)
+        {
+            NativeMemoryRequest request = new()
+            {
+                _operation = NativeMemoryOperation.Latch,
+                _flags = 2,
+                _pointer = (nint)address,
+            };
+            NativeMemoryContext.Invoke(ref request, out result);
+        }
+
+        return (int)result._context switch
+        {
+            0 => checked((uint)result._value),
+            1 => throw new PgException(PgSqlStates.FeatureNotSupported, "custom wait events need PostgreSQL 17 or later"),
+            2 => throw new PgException(PgSqlStates.ObjectNotInPrerequisiteState,
+                "custom wait events cannot be registered while PostgreSQL loads shared_preload_libraries"),
+            _ => throw new InvalidOperationException("PostgreSQL returned an invalid wait event result."),
+        };
+    }
+
+    private static bool Invoke(int operation, int value, uint waitEvent = 0)
     {
         NativeMemoryRequest request = new()
         {
             _operation = NativeMemoryOperation.Latch,
             _flags = operation,
             _value = value,
+            _data = unchecked((nint)waitEvent),
         };
         NativeMemoryContext.Invoke(ref request, out NativeMemoryResult result);
         return result._value switch

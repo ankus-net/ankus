@@ -21,8 +21,10 @@ public sealed class NativeBindingHeaderHelpersTests
     public void HeaderHelpersRespectSelectedMajorAndExistingDeclarations(int major)
     {
         IReadOnlyList<NativeBindingHeaderHelper> helpers = NativeBindingHeaderHelpers.Read(major);
-        Assert.AreSequenceEqual<string>(["PageHeaderData"], NativeBindingHeaderHelpers.RequiredTypes);
+        Assert.AreSequenceEqual<string>(["PageHeaderData", "Port"], NativeBindingHeaderHelpers.RequiredTypes);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<string>)NativeBindingHeaderHelpers.RequiredTypes).Clear());
+        Assert.AreSequenceEqual<string>(["ClientAuthentication_hook"], NativeBindingHeaderHelpers.RequiredGlobals);
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<string>)NativeBindingHeaderHelpers.RequiredGlobals).Clear());
         Dictionary<string, NativeBindingHeaderHelper> names = helpers.ToDictionary(static helper => helper.Name, StringComparer.Ordinal);
         string[] expected = ["pg_add_s32_overflow", "GETSTRUCT", "TYPEALIGN", "MAXALIGN", "GetMemoryChunkContext", "MemoryContextIsValid", "MemoryContextSwitchTo",
             "TransactionIdIsNormal", "TransactionIdPrecedes", "TransactionIdPrecedesOrEquals", "TransactionIdFollows", "TransactionIdFollowsOrEquals",
@@ -99,13 +101,14 @@ public sealed class NativeBindingHeaderHelpersTests
         NativeBindingRawCatalog inventory = NativeBindingResources.ReadRawCatalog(major);
         IReadOnlyList<NativeHeaderRequest> requests = NativeBindingHeaderHelpers.Requests(inventory);
         Assert.AreSequenceEqual(requests.OrderBy(static request => request.Name, StringComparer.Ordinal), requests);
-        Assert.AreSequenceEqual(expected.Except(inventory.Functions.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal),
-            requests.Select(static request => request.Name));
+        Assert.AreSequenceEqual(expected.Except(inventory.Functions.Keys, StringComparer.Ordinal).Append("ClientAuthentication_hook")
+            .Order(StringComparer.Ordinal), requests.Select(static request => request.Name));
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<NativeHeaderRequest>)requests).Clear());
+        Assert.DoesNotContain("ClientAuthentication_hook", inventory.Globals.Keys);
         foreach (NativeHeaderRequest request in requests)
         {
-            Assert.IsTrue(request.IsFunction);
-            Assert.AreEqual(names[request.Name].NativeName, request.NativeName);
+            Assert.AreEqual(request.Name != "ClientAuthentication_hook", request.IsFunction);
+            Assert.AreEqual(request.IsFunction ? names[request.Name].NativeName : request.Name, request.NativeName);
             Assert.AreEqual(request, NativeBindingHeaderAvailability.Request(inventory, request.Name));
         }
 
@@ -134,6 +137,12 @@ public sealed class NativeBindingHeaderHelpersTests
         FormatException error = Assert.ThrowsExactly<FormatException>(() => NativeBindingHeaderHelpers.Requests(conflict));
         Assert.Contains("TYPEALIGN", error.Message);
         Assert.Contains("global", error.Message);
+        NativeBindingRawCatalog hook = NativeBindingRawParser.Parse("extern \"C\" { pub fn ClientAuthentication_hook(); }", 18);
+        error = Assert.ThrowsExactly<FormatException>(() => NativeBindingHeaderHelpers.Requests(hook));
+        Assert.Contains("ClientAuthentication_hook", error.Message);
+        Assert.Contains("function", error.Message);
+        NativeBindingRawCatalog declared = NativeBindingRawParser.Parse("extern \"C\" { pub static mut ClientAuthentication_hook: usize; }", 18);
+        Assert.DoesNotContain("ClientAuthentication_hook", NativeBindingHeaderHelpers.Requests(declared).Select(static request => request.Name));
         Assert.ThrowsExactly<ArgumentNullException>(() => NativeBindingHeaderHelpers.Requests(null!));
         Assert.ThrowsExactly<FormatException>(() => NativeBindingHeaderAvailability.Request(inventory, "unknown_helper"));
     }

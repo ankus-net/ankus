@@ -12,7 +12,9 @@ internal static class NativeMessageQueueBridge
     /// <remarks>
     /// Operation 51: 0 creates a segment holding one queue in each direction, 1 attaches to one as its other side, 2
     /// records the dynamic worker expected to attach, 3 sends, 4 receives and 5 detaches. Operation 52: 0 sets the latch
-    /// of the process with a PID and 1 waits on this process's latch. A queue's handles and receive buffer live in its
+    /// of the process with a PID, 1 waits on this process's latch under the wait event in the request's data, and 2
+    /// registers a custom <c>Extension</c> wait event with <c>WaitEventExtensionNew</c>, which PostgreSQL 17 added. A
+    /// queue's handles and receive buffer live in its
     /// own memory context under <c>TopMemoryContext</c>, and its mapping is pinned, so it lasts until it is disposed or
     /// the process exits. Sends and receives use <c>shm_mq</c>'s no-wait mode and wait on the latch between attempts,
     /// so cancellation, timeouts and termination end the wait; a worker that is asked to stop gets a result instead.
@@ -466,7 +468,14 @@ internal static class NativeMessageQueueBridge
             if (request->flags == 0)
                 return request->value <= 0 || request->value > INT_MAX ? "invalid process ID" : NULL;
             if (request->flags == 1)
-                return request->value < -1 || request->value > INT_MAX ? "invalid latch timeout" : NULL;
+            {
+                if (request->value < -1 || request->value > INT_MAX)
+                    return "invalid latch timeout";
+                return request->data == 0 || (uintptr_t) request->data > PG_UINT32_MAX ? "invalid wait event" : NULL;
+            }
+
+            if (request->flags == 2)
+                return request->pointer == 0 ? "invalid wait event name" : NULL;
             return "unknown latch operation";
         }
 
@@ -500,6 +509,22 @@ internal static class NativeMessageQueueBridge
                 return;
             }
 
+            if (request->flags == 2)
+            {
+        #if PG_VERSION_NUM >= 170000
+                /* The names live in shared memory, which PostgreSQL has not created while it loads
+                 * shared_preload_libraries. A name is shown in every database, so it keeps its UTF-8 bytes, as shared
+                 * memory and lock names do, and the same name gives the same event in every process. */
+                if (process_shared_preload_libraries_in_progress)
+                    result->context = 2;
+                else
+                    result->value = (intptr_t) WaitEventExtensionNew((const char *) request->pointer);
+        #else
+                result->context = 1;
+        #endif
+                return;
+            }
+
             if (ankus_queue_stopping())
             {
                 result->value = 1;
@@ -509,7 +534,7 @@ internal static class NativeMessageQueueBridge
             {
                 long timeout = (long) request->value;
                 int events = WaitLatch(MyLatch, WL_LATCH_SET | WL_POSTMASTER_DEATH | (timeout >= 0 ? WL_TIMEOUT : 0),
-                    timeout >= 0 ? timeout : 0, PG_WAIT_EXTENSION);
+                    timeout >= 0 ? timeout : 0, (uint32) request->data);
                 /* As for queue waits, a wakeup that comes as the timeout passes stays for the next wait. */
                 if ((events & WL_LATCH_SET) != 0)
                     ResetLatch(MyLatch);

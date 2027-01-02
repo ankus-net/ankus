@@ -551,9 +551,9 @@ explicit reference cleanup, including arrays and iterators. See
 [relation access](https://ankus.net/relations/) for ownership and locking.
 
 `PgRole` finds roles and checks what a given role may do, such as the session
-user that called a `SECURITY DEFINER` function: membership, table and column
-privileges, and whether row-level security applies. The checks are PostgreSQL's
-own and start no subtransaction. See
+user that called a `SECURITY DEFINER` function: membership, table, column and
+parameter privileges, and whether row-level security applies. The checks are
+PostgreSQL's own and start no subtransaction. See
 [roles and privileges](https://ankus.net/roles-and-privileges/).
 
 `PgBuiltInOid` supplies typed native constants, and `PgOid` classifies values
@@ -764,7 +764,8 @@ the worker it starts, through PostgreSQL's shared memory message queues in a
 dynamic shared memory segment that lasts for the session. Waits end on
 cancellation, timeouts and termination, and either side learns when the other
 goes away. `PgLatch` wakes another process by PID, including one waiting to
-receive from a channel. See
+receive from a channel, and waits under a custom wait event from PostgreSQL 17.
+See
 [message queues and latches](https://ankus.net/message-queues/).
 
 Declare PostgreSQL settings with `[PgGucBool]`, `[PgGucInt]`, `[PgGucReal]`,
