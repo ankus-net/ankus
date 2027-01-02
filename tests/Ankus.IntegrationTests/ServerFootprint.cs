@@ -78,8 +78,7 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
             arguments = ["-A", "-ww", "-o", "pid=", "-o", "args="];
         }
 
-        ProcessResult listing = await ProcessRunner.RunAsync(fileName, arguments, new Dictionary<string, string?>(), token);
-        listing.EnsureSuccess(fileName, arguments);
+        ProcessResult listing = await ListAsync(fileName, arguments, token);
         // pg_ctl names the data directory on the postmaster's command line, and on Unix the postmaster keeps the
         // command line until it starts other processes, which change their own.
         string name = Path.GetFileName(dataDirectory);
@@ -161,8 +160,7 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
         {
             // Linux and macOS both list a creator column, though at different positions.
             string[] arguments = ["-m", "-p"];
-            ProcessResult listing = await ProcessRunner.RunAsync("ipcs", arguments, new Dictionary<string, string?>(), token);
-            listing.EnsureSuccess("ipcs", arguments);
+            ProcessResult listing = await ListAsync("ipcs", arguments, token);
             string[][] rows = [.. listing.StandardOutput.Split('\n').Select(row => row.Split(' ', StringSplitOptions.RemoveEmptyEntries))];
             int header = Array.FindIndex(rows, row => row.Contains("cpid", StringComparer.OrdinalIgnoreCase));
             Assert.IsGreaterThanOrEqualTo(0, header, $"ipcs listed no creators:\n{listing.StandardOutput}");
@@ -180,6 +178,18 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
 
     /// <inheritdoc/>
     public void Dispose() => postmaster?.Dispose();
+
+    /// <summary>
+    /// Runs a command that lists processes or segments, failing once two minutes pass.
+    /// </summary>
+    private static async Task<ProcessResult> ListAsync(string fileName, string[] arguments, CancellationToken token)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromMinutes(2));
+        ProcessResult listing = await ProcessRunner.RunAsync(fileName, arguments, new Dictionary<string, string?>(), limit.Token);
+        listing.EnsureSuccess(fileName, arguments);
+        return listing;
+    }
 
     private static bool HasShutDown(string log)
     {

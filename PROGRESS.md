@@ -462,7 +462,27 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   run-as cases, and the restart and port handoff tests passed with the same
   versions on Windows x64, 24 of 25 each with the run-as case skipped. The full
   suite with 18.7 on Debian 13 x64 then ran 15,647 tests, of which 15,587
-  passed, 60 skipped and none failed (exit 0), and left no segment. The TLS
+  passed, 60 skipped and none failed (exit 0), and left no segment. CI run
+  53210834549 then hung in the macOS ARM64 job until its timeout. On macOS,
+  `waitid` reports a stopped child as waitable even when asked only for
+  children that have exited, and .NET 10 then checks that child again and
+  again and reaps no other. Once the start stopped `pg_ctl`, which the test
+  host had started, every process the host ran after it waited forever. The
+  restart tests reproduced it on macOS x64 (15.8.1) with 18.7 in
+  `FirstStartsWhoseServerNeverWritesThePidFileEndIt`: `pg_ctl` and its
+  postmaster stayed stopped, the host's signal thread spun in that check, and
+  its exited children were never reaped. The start now stops only the
+  processes below `pg_ctl`, once `pg_ctl` has started the postmaster, and
+  `pg_ctl` exits when it sees a killed server exit. The process table reads,
+  signals and `sudo` commands on that path and the wait for `pg_ctl` to exit
+  each fail after a limit, and so do the restart tests' waits for a start to
+  finish. Five tests check the lookup against a shell that stands in for
+  `pg_ctl`. It lists the shell's process and leaves out the shell, directly
+  and under `sudo`, waits until the shell starts a process, lists nothing once
+  the shell exits, and fails once its limit passes. The restart tests and these
+  five passed on Linux x64 with 18.7, 17 of 19 with the run-as cases skipped,
+  and the full suite with 18.7 on Debian 13 x64 ran 15,652 tests, of which
+  15,592 passed, 60 skipped and none failed (exit 0). The TLS
   cases report inconclusive on servers without OpenSSL, which `ankus init`
   source builds on Linux and macOS are unless given
   `--configure-flag=--with-ssl=openssl`.

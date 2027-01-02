@@ -265,8 +265,8 @@ remains for another socket to take it.
 A start that times out or is canceled returns once the new server has written <code>postmaster.pid</code> or has
 exited, and [StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal then stops a server
 that is still starting. A server that has not written the file within
-[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended with <code>pg_ctl</code>, which leaves no shared
-memory behind because PostgreSQL creates it only after writing the file.
+[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended, which leaves no shared memory behind because
+PostgreSQL creates it only after writing the file.
 
 <a id="member-6a3978788033f9a0"></a>
 
