@@ -834,12 +834,17 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         {
             // initdb reads the superuser's password from a file. With scram-sha-256 host authentication it stores a SCRAM
             // secret and sets password_encryption to match, which PostgreSQL 13 would otherwise leave at md5.
-            await _account.WritePrivateFileAsync(passwordFile, Password + "\n", cancellationToken).ConfigureAwait(false);
             arguments.AddRange(["--auth-local=trust", "--auth-host=scram-sha-256", "--pwfile=" + passwordFile]);
         }
 
         try
         {
+            // A write canceled once the file exists still deletes it below.
+            if (passwordFile is not null)
+            {
+                await _account.WritePrivateFileAsync(passwordFile, Password + "\n", cancellationToken).ConfigureAwait(false);
+            }
+
             await RunInitDbAsync(arguments, cancellationToken).ConfigureAwait(false);
         }
         finally
