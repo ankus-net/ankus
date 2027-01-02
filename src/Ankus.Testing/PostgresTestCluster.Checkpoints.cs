@@ -142,7 +142,7 @@ public sealed partial class PostgresTestCluster
                     throw PostgresServerAccount.CreateLinkError(dumped.StandardError[link..dumped.StandardError.IndexOf('\n', link)]);
                 }
 
-                dumped.EnsureSuccess("criu", command);
+                dumped.EnsureSuccess(command[0], command[1..]);
                 checkpoint = new PostgresTestProcessCheckpoint(this, directory, (int)identity.Process, identity.StartTime);
                 return checkpoint;
             }
@@ -353,7 +353,7 @@ public sealed partial class PostgresTestCluster
         try
         {
             ProcessResult result = await RunCriuAsync(command, copy: null, _options.RevertGate, "revert", cancellationToken).ConfigureAwait(false);
-            result.EnsureSuccess("criu", command);
+            result.EnsureSuccess(command[0], command[1..]);
             restored = true;
         }
         finally
