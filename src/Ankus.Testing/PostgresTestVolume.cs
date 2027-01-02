@@ -21,7 +21,9 @@ namespace Ankus.Testing;
 /// named for it with <c>.lock</c> appended, keeps it to one lease at a time across processes, and the lease empties
 /// the volume when it begins and when it ends. Otherwise the volume is created: on macOS as a disk image that
 /// <c>hdiutil</c> attaches, which needs no administrator; on Linux as a <c>tmpfs</c> mounted through <c>sudo -n</c>;
-/// and on Windows as a virtual disk that <c>diskpart</c> attaches, which needs an elevated process.
+/// and on Windows as a virtual disk that <c>diskpart</c> attaches, which needs an elevated process. A created volume is
+/// mounted beneath <c>/tmp</c> on Linux and macOS, which every account can search, and beneath the temporary directory
+/// on Windows.
 /// </para>
 /// <para>
 /// Every account can create entries in the volume's root, as in <c>/tmp</c>, so a server that
@@ -98,7 +100,10 @@ public sealed class PostgresTestVolume : IAsyncDisposable
         }
 
         long mebibytes = (size + Mebibyte - 1) / Mebibyte;
-        string mount = System.IO.Path.Join(System.IO.Path.GetTempPath(), "ankus-volume-" + Guid.NewGuid().ToString("N"));
+        // A server that another account runs reaches its log through the mount point's parent. macOS gives each account a
+        // private temporary directory, and every account can search /tmp.
+        string parent = OperatingSystem.IsWindows() ? System.IO.Path.GetTempPath() : "/tmp";
+        string mount = System.IO.Path.Join(parent, "ankus-volume-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(mount);
         Func<Task> release = () =>
         {

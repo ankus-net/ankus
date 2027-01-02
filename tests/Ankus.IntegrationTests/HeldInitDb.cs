@@ -58,7 +58,7 @@ internal sealed class HeldInitDb : IAsyncDisposable
     {
         ConfigurationGate gate = await ConfigurationGate.CreateAsync(token);
         // Another account reads the copy, so others may search the directory and read its files.
-        DirectoryInfo shared = Directory.CreateTempSubdirectory("ankus-share-");
+        DirectoryInfo shared = IntegrationEnvironment.CreateSharedTemporaryDirectory("ankus-share-");
         if (!OperatingSystem.IsWindows())
         {
             shared.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |

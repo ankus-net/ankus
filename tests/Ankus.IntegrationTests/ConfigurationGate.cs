@@ -77,7 +77,7 @@ internal sealed class ConfigurationGate : IAsyncDisposable
         }
 
         // A server run as another account reads the FIFO too, so others may search its directory and read it.
-        DirectoryInfo directory = Directory.CreateTempSubdirectory("ankus-gate-");
+        DirectoryInfo directory = IntegrationEnvironment.CreateSharedTemporaryDirectory("ankus-gate-");
         directory.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
             UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
         string fifo = Path.Join(directory.FullName, "gate.conf");
