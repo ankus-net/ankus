@@ -488,6 +488,58 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   cases report inconclusive on servers without OpenSSL, which `ankus init`
   source builds on Linux and macOS are unless given
   `--configure-flag=--with-ssl=openssl`.
+  A first start canceled or out of time while `initdb` runs now lets `initdb`
+  finish within `ShutdownTimeout`, because the single-user `postgres` it runs
+  keeps its System V segment unless it exits on its own. Past that the start
+  kills the processes below `initdb` until it exits and removes their
+  segments, and on Windows it ends `initdb`'s process tree; `RunAs` starts do
+  the same through `sudo`. `WalDirectory` passes `--waldir` to `initdb`, and
+  `PostgresTestVolume` gives tests a small file system: a disk image on macOS,
+  a `tmpfs` through `sudo -n mount` on Linux, a virtual disk on Windows, or a
+  leased volume from `ANKUS_TEST_VOLUMES` on runners without root. The initdb
+  tests hold `initdb` on a `COPY` from a FIFO, or a named pipe on Windows, at
+  the end of a copied `system_views.sql`, and the WAL tests fill the volume
+  until the server stops and check that it recovers once space returns. A
+  sweep outside the repository then canceled and timed out each process the
+  harness starts at random moments and checked for processes, segments and
+  directories left behind. A canceled `pg_basebackup` run as another account,
+  for a backup or a new standby, hung in 11 of 505 iterations with 18.7 and
+  13.23 on Linux x64: the WAL streamer that `--wal-method=stream` forks
+  between the process table read and the kill outlived it under init, holding
+  the output open and its walsender busy.
+  Cancellation now stops the tool's descendants with `SIGSTOP`, reads the
+  table again until every process it lists has stopped, and then kills them.
+  A tool whose descendants it ends runs under a shell that stays its parent,
+  because `sudo` stops itself when its child stops and a stopped child of the
+  test host stalls .NET on macOS. `CanceledCommandsEndWhatTheyStartMeanwhile`
+  cancels a shell that starts a process every millisecond, and before the
+  change it timed out after 30 seconds as another account with 18.7 on Linux
+  x64. A password file whose write is canceled once it exists is now deleted.
+  On Windows `initdb` starts a restricted copy of itself, PostgreSQL 13.23's
+  single-user `postgres` waited on its own buffer lock while exiting once its
+  data directory was deleted under it, and `DriveInfo` reports the host
+  drive's space for a folder-mounted VHD, so the tests find the outer
+  `initdb`, let a held start finish before deleting its directory, and read
+  the volume's space from `Win32_Volume`. On macOS `ps -o comm` cuts paths to
+  16 characters, so the tests read `ucomm`. Directories that a server run as
+  another account reads are made beneath `/tmp` on macOS, because the
+  per-user temporary directory there admits only its owner, and the disk image
+  is attached with ownership honored, which an account's own attach otherwise
+  ignores. A mount that failed deleted its mount point twice, and the second
+  delete's exception hid the mount's error. The WAL cases now report
+  inconclusive with that error where the host can neither create a volume nor
+  lease one, as in an unprivileged container, and CI warns there. The cluster, account, process tree
+  and installation tests then passed with 13.23, 14.25, 15.20, 16.16, 17.12,
+  18.7 and 19.0 on Linux x64 (Debian 13), 69 of 69 each with the run-as cases.
+  After the macOS and volume changes they passed 69 of 69 with 18.7 on Linux
+  x64 with leased volumes, 69 of 69 with 18.7 on macOS 15.8.1 x64, the two
+  mixed-major cases beside 19.0 in a second run, and 51 of 69 with 17.12 on
+  Windows 11 x64, where the 18 run-as and Unix process cases skip. In an
+  unprivileged Debian 13 container the five WAL cases reported inconclusive
+  with the mount's error. The sweep, run on #317's branch, which adds
+  restores, upgrades and checkpoints, then left nothing behind in 300
+  iterations each with 14.25 and 18.7 on Linux x64, 18.7 on macOS x64 and
+  17.12 on Windows x64.
 
 - `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
   system that holds a path, and `GetWalDirectory` resolves the data directory's
