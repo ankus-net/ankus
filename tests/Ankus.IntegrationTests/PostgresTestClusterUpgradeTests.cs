@@ -15,6 +15,29 @@ public sealed class PostgresTestClusterUpgradeTests(TestContext context)
 {
     private const string Rules = "host all reader 127.0.0.1/32 scram-sha-256";
 
+    private static readonly TimeSpan s_heldStartupTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How a server that <c>pg_upgrade</c> starts is held when the upgrade ends.
+    /// </summary>
+    private enum HeldServer
+    {
+        /// <summary>
+        /// The server is ready and holds <c>pg_upgrade</c>'s first connection.
+        /// </summary>
+        Running,
+
+        /// <summary>
+        /// The server is held in its configuration and let go once the upgrade has waited past the startup timeout.
+        /// </summary>
+        Released,
+
+        /// <summary>
+        /// The server is held in its configuration until it is ended.
+        /// </summary>
+        Never,
+    }
+
     /// <summary>
     /// A stopped cluster upgrades from the older of two installed majors to the newer one. The check reports the
     /// clusters compatible, and the upgraded cluster serves the original's port with its rows, databases, users,
@@ -247,6 +270,52 @@ public sealed class PostgresTestClusterUpgradeTests(TestContext context)
     }
 
     /// <summary>
+    /// An upgrade or check that is canceled, or that runs out of <c>Timeout</c>, while <c>pg_upgrade</c> has the
+    /// original's server or the new one starting or running, returns only after that server has shut down. No process
+    /// or shared memory segment of it remains, nothing is left beside the original, and the original starts again on
+    /// its own port with its rows. A starting server is held in its configuration before it writes
+    /// <c>postmaster.pid</c> for longer than the cluster's <c>StartupTimeout</c>, and a running one holds
+    /// <c>pg_upgrade</c>'s first connection in <c>post_auth_delay</c>.
+    /// </summary>
+    /// <param name="check">Whether to run <c>CheckUpgradeAsync</c> in place of <c>UpgradeAsync</c>.</param>
+    /// <param name="newServer">Whether to end the upgrade at the new cluster's server in place of the original's.</param>
+    /// <param name="starting">Whether to end it before that server writes <c>postmaster.pid</c>.</param>
+    /// <param name="timeout">Whether to end it with its timeout in place of the caller's token.</param>
+    /// <returns>A task completing when the checks pass.</returns>
+    [TestMethod]
+    [DataRow(false, false, true, false, DisplayName = "UpgradeAsync canceled while the original's server starts")]
+    [DataRow(false, false, false, true, DisplayName = "UpgradeAsync out of time while the original's server runs")]
+    [DataRow(false, true, true, true, DisplayName = "UpgradeAsync out of time while the new server starts")]
+    [DataRow(false, true, false, false, DisplayName = "UpgradeAsync canceled while the new server runs")]
+    [DataRow(true, false, true, true, DisplayName = "CheckUpgradeAsync out of time while the original's server starts")]
+    [DataRow(true, false, false, false, DisplayName = "CheckUpgradeAsync canceled while the original's server runs")]
+    [DataRow(true, true, true, false, DisplayName = "CheckUpgradeAsync canceled while the new server starts")]
+    [DataRow(true, true, false, true, DisplayName = "CheckUpgradeAsync out of time while the new server runs")]
+    public Task UpgradesEndedWithAServerUpStopIt(bool check, bool newServer, bool starting, bool timeout)
+        => EndUpgradeWithServerUpAsync(check, newServer, starting ? HeldServer.Released : HeldServer.Running, timeout, otherAccount: false);
+
+    /// <summary>
+    /// An upgrade or check that is canceled, or that runs out of <c>Timeout</c>, while <c>pg_upgrade</c> starts a
+    /// server that never finishes reading its configuration, ends that server once the wait for
+    /// <c>postmaster.pid</c> that follows runs out. The server has not created its shared memory, so no process or
+    /// segment of it remains, nothing is left beside the original, and the original starts again on its own port with
+    /// its rows. Another account's upgrade runs under <c>sudo</c>, whose own processes run as root.
+    /// </summary>
+    /// <param name="check">Whether to run <c>CheckUpgradeAsync</c> in place of <c>UpgradeAsync</c>.</param>
+    /// <param name="newServer">Whether to hold the new cluster's server in place of the original's.</param>
+    /// <param name="timeout">Whether to end the upgrade with its timeout in place of the caller's token.</param>
+    /// <param name="otherAccount">Whether another account runs the clusters.</param>
+    /// <returns>A task completing when the checks pass.</returns>
+    [TestMethod]
+    [DataRow(false, false, true, false, DisplayName = "UpgradeAsync out of time while the original's server never starts")]
+    [DataRow(false, true, false, false, DisplayName = "UpgradeAsync canceled while the new server never starts")]
+    [DataRow(true, false, false, false, DisplayName = "CheckUpgradeAsync canceled while the original's server never starts")]
+    [DataRow(true, true, true, false, DisplayName = "CheckUpgradeAsync out of time while the new server never starts")]
+    [DataRow(false, true, true, true, DisplayName = "UpgradeAsync as another account out of time while the new server never starts")]
+    public Task UpgradesEndedWhileAServerNeverWritesThePidFileEndIt(bool check, bool newServer, bool timeout, bool otherAccount)
+        => EndUpgradeWithServerUpAsync(check, newServer, HeldServer.Never, timeout, otherAccount);
+
+    /// <summary>
     /// An upgrade names exactly one installation.
     /// </summary>
     [TestMethod]
@@ -262,6 +331,225 @@ public sealed class PostgresTestClusterUpgradeTests(TestContext context)
         Assert.StartsWith("Installation already selects the PostgreSQL; leave PostgresMajor and PgConfigPath unset.", twice.Message);
         await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => cluster.UpgradeAsync(
             new PostgresTestUpgradeOptions { Installation = cluster.Installation, Timeout = TimeSpan.Zero }, token));
+    }
+
+    /// <summary>
+    /// Ends an upgrade or check while <c>pg_upgrade</c> has a server starting or running, and checks that the server
+    /// is gone and that the original starts again on its own port with its rows.
+    /// </summary>
+    private async Task EndUpgradeWithServerUpAsync(bool check, bool newServer, HeldServer held, bool timeout, bool otherAccount)
+    {
+        CancellationToken token = context.CancellationToken;
+        string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
+        PostgresInstallation installation = await IntegrationEnvironment.GetInstallationAsync(token);
+        string dataBase = account is null
+            ? Path.Join(IntegrationEnvironment.RepositoryRoot, "artifacts", "test-pgdata", "upgrade-" + Guid.NewGuid().ToString("N")[..8])
+            : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
+        string upgradeBase = Path.Join(dataBase, "upgraded");
+        var clock = new ManualTimeProvider();
+        try
+        {
+            await using ConfigurationGate? gate = held == HeldServer.Running ? null : await ConfigurationGate.CreateAsync(token);
+            string hold = gate?.Setting ?? "post_auth_delay = 600";
+            await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+            {
+                Installation = installation,
+                DataDirectoryBase = dataBase,
+                LogDirectory = Path.Join(IntegrationEnvironment.RepositoryRoot, "artifacts", "test-logs"),
+                // A short StartupTimeout shows that pg_ctl within pg_upgrade outlasts it for a server held longer.
+                StartupTimeout = gate is null ? IntegrationEnvironment.StartupTimeout : s_heldStartupTimeout,
+                TimeProvider = clock,
+                RunAs = account,
+            }, token);
+            int port = cluster.Port;
+            await using (NpgsqlConnection connection = await cluster.OpenConnectionAsync(token))
+            {
+                await ExecuteAsync(connection, "CREATE TABLE kept (id integer); INSERT INTO kept VALUES (1), (2);", token);
+            }
+
+            await cluster.StopAsync(cancellationToken: token);
+            // Another account's data directory is private to it, so its row holds the new server through the upgrade's settings.
+            string settings = Path.Join(cluster.DataDirectory, "postgresql.auto.conf");
+            string? configuration = null;
+            if (!newServer)
+            {
+                configuration = await File.ReadAllTextAsync(settings, token);
+                await File.AppendAllTextAsync(settings, hold + "\n", token);
+            }
+
+            var options = new PostgresTestUpgradeOptions
+            {
+                Installation = installation,
+                DataDirectoryBase = upgradeBase,
+                PostgreSqlConfiguration = newServer ? [hold] : null,
+            };
+            using var canceling = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task upgrading = check ? cluster.CheckUpgradeAsync(options, canceling.Token) : cluster.UpgradeAsync(options, canceling.Token);
+            Func<string?> directory = newServer ? () => FindUpgradedDirectory(upgradeBase) : () => cluster.DataDirectory;
+            ServerFootprint footprint;
+            if (gate is not null)
+            {
+                await gate.WaitForServerAsync(upgrading, token);
+                footprint = await ServerFootprint.FindStartingAsync(directory()!, token);
+            }
+            else
+            {
+                footprint = await WaitForReadyServerAsync(directory, upgrading, token);
+            }
+
+            using (footprint)
+            {
+                if (timeout)
+                {
+                    Assert.AreEqual(1, clock.Expire());
+                }
+                else
+                {
+                    await canceling.CancelAsync();
+                }
+
+                if (gate is not null)
+                {
+                    // pg_upgrade's pg_ctl once gave up on the server after StartupTimeout and left it running.
+                    Task finished = await Task.WhenAny(upgrading, Task.Delay(s_heldStartupTimeout + TimeSpan.FromSeconds(2), token));
+                    Assert.AreNotSame(upgrading, finished, "The upgrade returned while its server was still starting.");
+                    if (held == HeldServer.Released)
+                    {
+                        gate.Release();
+                    }
+                    else
+                    {
+                        await ExpireUntilEndedAsync(clock, upgrading, token);
+                    }
+                }
+
+                Task ended = await Task.WhenAny(upgrading, Task.Delay(TimeSpan.FromMinutes(2), token));
+                Assert.AreSame(upgrading, ended, "The upgrade did not finish within two minutes of being ended.");
+                if (!timeout)
+                {
+                    await Assert.ThrowsAsync<OperationCanceledException>(() => upgrading);
+                }
+                else if (check)
+                {
+                    await Assert.ThrowsExactlyAsync<TimeoutException>(() => upgrading);
+                }
+                else
+                {
+                    InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => upgrading);
+                    Assert.StartsWith("The upgrade exceeded Timeout", error.Message);
+                }
+
+                await footprint.AssertGoneAsync(token);
+            }
+
+            if (account is null)
+            {
+                Assert.IsFalse(File.Exists(Path.Join(cluster.DataDirectory, "postmaster.pid")), "The original's server did not shut down.");
+            }
+
+            Assert.IsFalse(Directory.Exists(upgradeBase) && Directory.EnumerateFileSystemEntries(upgradeBase).Any(),
+                "The upgrade left files beside the original.");
+            if (configuration is not null)
+            {
+                await File.WriteAllTextAsync(settings, configuration, token);
+            }
+
+            await cluster.StartAsync(token);
+            Assert.AreEqual(port, cluster.Port);
+            await using NpgsqlConnection reopened = await cluster.OpenConnectionAsync(token);
+            Assert.AreEqual(port, await ScalarAsync<int>(reopened, "SELECT current_setting('port')::integer", token));
+            Assert.AreEqual("1,2", await ScalarAsync<string>(reopened, Rows, token));
+        }
+        finally
+        {
+            if (account is not null)
+            {
+                await IntegrationEnvironment.DeleteAccountDirectoryAsync(account, dataBase);
+            }
+            else if (Directory.Exists(dataBase))
+            {
+                Directory.Delete(dataBase, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Expires the clock until an upgrade ends, which fires the wait for <c>postmaster.pid</c> that follows its end once
+    /// that wait begins.
+    /// </summary>
+    /// <param name="clock">The cluster's clock.</param>
+    /// <param name="upgrading">The upgrade.</param>
+    /// <param name="token">Cancels waiting.</param>
+    /// <returns>A task completing once the upgrade has ended.</returns>
+    private static async Task ExpireUntilEndedAsync(ManualTimeProvider clock, Task upgrading, CancellationToken token)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromMinutes(2));
+        while (!upgrading.IsCompleted)
+        {
+            _ = clock.Expire();
+            await Task.WhenAny(upgrading, Task.Delay(20, limit.Token));
+            limit.Token.ThrowIfCancellationRequested();
+        }
+    }
+
+    /// <summary>
+    /// Finds the data directory an upgrade creates in its own base directory, beside which it keeps its working
+    /// directory.
+    /// </summary>
+    /// <param name="upgradeBase">The upgrade's <c>DataDirectoryBase</c>.</param>
+    /// <returns>The data directory, or null until it exists.</returns>
+    private static string? FindUpgradedDirectory(string upgradeBase)
+        => Directory.Exists(upgradeBase)
+            ? Directory.EnumerateDirectories(upgradeBase).FirstOrDefault(static path => !path.EndsWith(".upgrade", StringComparison.Ordinal))
+            : null;
+
+    /// <summary>
+    /// Waits until <c>postmaster.pid</c> records that the server in a data directory is ready, and reads its footprint.
+    /// </summary>
+    /// <param name="directory">Finds the data directory, or returns null until it exists.</param>
+    /// <param name="upgrading">The upgrade, which must not finish first.</param>
+    /// <param name="token">Cancels waiting.</param>
+    /// <returns>The server's footprint, which the caller disposes.</returns>
+    private static async Task<ServerFootprint> WaitForReadyServerAsync(Func<string?> directory, Task upgrading, CancellationToken token)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromMinutes(2));
+        while (true)
+        {
+            if (upgrading.IsCompleted)
+            {
+                await upgrading;
+                Assert.Fail("The upgrade finished before its server was ready.");
+            }
+
+            if (directory() is string found && IsReady(Path.Join(found, "postmaster.pid")))
+            {
+                return ServerFootprint.Read(found);
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(5), limit.Token);
+        }
+
+        static bool IsReady(string file)
+        {
+            try
+            {
+                // The eighth line holds the server's status, which it rewrites as it starts.
+                string[] lines = File.ReadAllLines(file);
+                return lines.Length >= 8 && lines[7].Trim() == "ready";
+            }
+            catch (IOException)
+            {
+                // The file is missing until the server writes it.
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Windows refuses to open a file that is being deleted.
+                return false;
+            }
+        }
     }
 
     /// <summary>

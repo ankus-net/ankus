@@ -595,7 +595,10 @@ such as its list of missing libraries, and a failed upgrade throws
 default, so the original keeps its data and can start again after the upgraded
 cluster is disposed. On Unix, `pg_upgrade` reaches both servers through a private
 socket directory, so while it runs the original's `pg_hba.conf` begins with a
-`local` line that trusts the superuser.
+`local` line that trusts the superuser. An upgrade or check that is canceled or
+outlasts `Timeout` returns once the servers `pg_upgrade` started have shut down,
+and the original can then start again. As with a canceled start, a server that
+hasn't written `postmaster.pid` within `ShutdownTimeout` is ended.
 
 A fixture upgrades with its extension. `PostgresExtensionTest.UpgradeAsync`
 publishes the extension for the new installation, stages it as a fixture of that

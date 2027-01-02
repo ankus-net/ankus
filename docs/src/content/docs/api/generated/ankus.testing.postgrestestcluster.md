@@ -54,7 +54,11 @@ Exceptions:
 - [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
 
 The check runs against a new cluster that <code>initdb</code> creates for it, as [UpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2b969b81b5872555) would, and
-removes it afterward. This cluster is left as it was.
+removes it afterward. This cluster is left as it was. A check that is canceled or runs out of
+[Timeout](/api/ankus.testing.postgrestestupgradeoptions/#member-79bb068e2c5cbf80) returns once the servers <code>pg_upgrade</code> started have shut
+down. A server that has not written <code>postmaster.pid</code> within
+[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended, which leaves no shared memory behind because
+PostgreSQL creates it only after writing the file.
 
 <a id="member-79f35b2402763c7b"></a>
 
@@ -509,6 +513,12 @@ upgraded cluster, so it can start again once the upgraded one is disposed.
 On Unix, while <code>pg_upgrade</code> runs, the old cluster's <code>pg_hba.conf</code> begins with a <code>local</code> line that
 trusts the superuser, since <code>pg_upgrade</code> connects through a private socket directory. The file is restored
 afterward.
+</p>
+<p>
+An upgrade that is canceled or runs out of [Timeout](/api/ankus.testing.postgrestestupgradeoptions/#member-79bb068e2c5cbf80) returns once the
+servers <code>pg_upgrade</code> started have shut down, and this cluster can then start again. A server that has not
+written <code>postmaster.pid</code> within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended, which
+leaves no shared memory behind because PostgreSQL creates it only after writing the file.
 </p>
 
 

@@ -1240,70 +1240,97 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
     {
         if (OperatingSystem.IsWindows())
         {
-            // The runner disposes its process object as soon as pg_ctl exits, which is partway through ending the
-            // tree, so the tree is ended through a process object of its own. Its handle keeps Windows from giving
-            // the ID to another process.
-            Process pgCtl;
-            try
-            {
-                pgCtl = Process.GetProcessById(pgCtlId);
-            }
-            catch (ArgumentException)
-            {
-                // pg_ctl exited on its own, once its server had.
-                return;
-            }
-
-            using (pgCtl)
-            {
-                try
-                {
-                    _ = pgCtl.SafeHandle;
-                    if (pgCtl.StartTime != pgCtlStart)
-                    {
-                        return;
-                    }
-                }
-                catch (InvalidOperationException)
-                {
-                    // pg_ctl exited on its own, once its server had.
-                    return;
-                }
-
-                pgCtl.Kill(entireProcessTree: true);
-            }
-
+            using Process? pgCtl = OpenStartedProcess(pgCtlId, pgCtlStart);
+            pgCtl?.Kill(entireProcessTree: true);
             return;
         }
 
         using var listing = new CancellationTokenSource(s_statusTimeout);
         int[] processes = await ServerProcessTree.FindAsync(pgCtlId, listing.Token).ConfigureAwait(false);
+        await EndUnlessWrittenAsync(processes, () => HasNewPostmasterFile(previous, startedAt)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Opens a process that a runner started on Windows with a handle of its own. The runner disposes its process object
+    /// as soon as the process exits, which can be partway through ending its tree, and the handle keeps Windows from
+    /// giving the ID to another process.
+    /// </summary>
+    /// <param name="id">The process ID.</param>
+    /// <param name="startTime">When the process started, which tells it from a later process given the same ID.</param>
+    /// <returns>The process, owned by the caller, or null once it has exited.</returns>
+    private static Process? OpenStartedProcess(int id, DateTime startTime)
+    {
+        Process process;
+        try
+        {
+            process = Process.GetProcessById(id);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        try
+        {
+            _ = process.SafeHandle;
+            if (process.StartTime == startTime)
+            {
+                return process;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // The process exited before its handle was opened.
+        }
+
+        process.Dispose();
+        return null;
+    }
+
+    /// <summary>
+    /// Stops a starting server's processes on Linux or macOS and checks whether the server has written
+    /// <c>postmaster.pid</c> while none of them can run, then continues them if it has and kills them if it has not.
+    /// </summary>
+    /// <param name="processes">The server's processes and the <c>pg_ctl</c> that is still its parent.</param>
+    /// <param name="written">Tells whether the server has written the file.</param>
+    /// <returns>A task completing once the processes have been continued or have exited.</returns>
+    private async Task EndUnlessWrittenAsync(int[] processes, Func<bool> written)
+    {
         if (processes.Length == 0)
         {
             return;
         }
 
         await _account.SignalAsync("STOP", processes).ConfigureAwait(false);
-        bool written = true;
+        bool wrote = true;
         try
         {
             await ServerProcessTree.WaitUntilStoppedAsync(processes, s_statusTimeout).ConfigureAwait(false);
-            // PostgreSQL writes a new file's lines in one write, so a file without them is one the new postmaster has
-            // just created.
-            written = ReadPostmasterIdentity() is { } identity
-                ? IsNewPostmaster(identity, previous, startedAt)
-                : _account.Exists(Path.Join(DataDirectory, "postmaster.pid"));
+            wrote = written();
         }
         finally
         {
-            await _account.SignalAsync(written ? "CONT" : "KILL", processes).ConfigureAwait(false);
+            await _account.SignalAsync(wrote ? "CONT" : "KILL", processes).ConfigureAwait(false);
         }
 
-        if (!written)
+        if (!wrote)
         {
             await ServerProcessTree.WaitUntilExitedAsync(processes, s_statusTimeout).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Tells whether <c>postmaster.pid</c> names a postmaster that started since a start began, or is a file without its
+    /// lines. PostgreSQL writes a new file's lines in one write, so such a file is one the new postmaster has just
+    /// created.
+    /// </summary>
+    /// <param name="previous">The process ID and start time that the file recorded before the start, if any.</param>
+    /// <param name="startedAt">The start's Unix time in seconds.</param>
+    /// <returns>Whether a new postmaster has written the file.</returns>
+    private bool HasNewPostmasterFile((long Process, long StartTime)? previous, long startedAt)
+        => ReadPostmasterIdentity() is { } identity
+            ? IsNewPostmaster(identity, previous, startedAt)
+            : _account.Exists(Path.Join(DataDirectory, "postmaster.pid"));
 
     /// <summary>
     /// Tells whether <c>postmaster.pid</c> names a postmaster that a start began.
@@ -1419,6 +1446,68 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Stops the server running in this cluster's data directory, if <c>postmaster.pid</c> names one, with a fast
+    /// shutdown and then an immediate one, within <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>.
+    /// </summary>
+    private async Task StopServerIfRunningAsync()
+    {
+        using var timeout = new CancellationTokenSource(_options.ShutdownTimeout);
+        // A status check reads postmaster.pid and returns at once, so it gets its own allowance; a short shutdown
+        // timeout on a slow host must not cancel the check before pg_ctl has even started.
+        using var probe = new CancellationTokenSource(s_statusTimeout);
+        ProcessResult status = await _account.RunAsync(
+            Installation.PgCtlPath, ["status", "-D", DataDirectory], _environment, probe.Token).ConfigureAwait(false);
+        if (status.ExitCode == 0)
+        {
+            TimeSpan fastDuration = TimeSpan.FromTicks(Math.Min(
+                _options.ShutdownTimeout.Ticks / 2,
+                TimeSpan.FromSeconds(5).Ticks));
+            using var fastTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+            fastTimeout.CancelAfter(fastDuration);
+            ProcessResult? fast = null;
+            try
+            {
+                fast = await _account.RunAsync(
+                    Installation.PgCtlPath,
+                    ["stop", "-D", DataDirectory, "-m", "fast", "-w", "-t", GetTimeoutSeconds(fastDuration)],
+                    _environment,
+                    fastTimeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
+            {
+                // The fast stop used up its share of the timeout, so an immediate stop follows.
+            }
+
+            if (fast?.ExitCode != 0)
+            {
+                string[] immediateArguments =
+                [
+                    "stop", "-D", DataDirectory, "-m", "immediate", "-w", "-t", GetTimeoutSeconds(_options.ShutdownTimeout),
+                ];
+                ProcessResult immediate = await _account.RunAsync(
+                    Installation.PgCtlPath,
+                    immediateArguments,
+                    _environment,
+                    timeout.Token).ConfigureAwait(false);
+                if (immediate.ExitCode != 0)
+                {
+                    using var stoppedProbe = new CancellationTokenSource(s_statusTimeout);
+                    ProcessResult stopped = await _account.RunAsync(
+                        Installation.PgCtlPath, ["status", "-D", DataDirectory], _environment, stoppedProbe.Token).ConfigureAwait(false);
+                    if (stopped.ExitCode != 3)
+                    {
+                        immediate.EnsureSuccess(Installation.PgCtlPath, immediateArguments);
+                    }
+                }
+            }
+        }
+        else if (status.ExitCode != 3)
+        {
+            status.EnsureSuccess(Installation.PgCtlPath, ["status", "-D", DataDirectory]);
+        }
+    }
+
     private async Task ShutdownAsync(Task? transition)
     {
         AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
@@ -1432,61 +1521,7 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
 
         if (_requiresShutdown)
         {
-            using var timeout = new CancellationTokenSource(_options.ShutdownTimeout);
-            // A status check reads postmaster.pid and returns at once, so it gets its own allowance; a short shutdown
-            // timeout on a slow host must not cancel the check before pg_ctl has even started.
-            using var probe = new CancellationTokenSource(s_statusTimeout);
-            ProcessResult status = await _account.RunAsync(
-                Installation.PgCtlPath, ["status", "-D", DataDirectory], _environment, probe.Token).ConfigureAwait(false);
-            if (status.ExitCode == 0)
-            {
-                TimeSpan fastDuration = TimeSpan.FromTicks(Math.Min(
-                    _options.ShutdownTimeout.Ticks / 2,
-                    TimeSpan.FromSeconds(5).Ticks));
-                using var fastTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-                fastTimeout.CancelAfter(fastDuration);
-                ProcessResult? fast = null;
-                try
-                {
-                    fast = await _account.RunAsync(
-                        Installation.PgCtlPath,
-                        ["stop", "-D", DataDirectory, "-m", "fast", "-w", "-t", GetTimeoutSeconds(fastDuration)],
-                        _environment,
-                        fastTimeout.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
-                {
-                    // The fast stop used up its share of the timeout, so an immediate stop follows.
-                }
-
-                if (fast?.ExitCode != 0)
-                {
-                    string[] immediateArguments =
-                    [
-                        "stop", "-D", DataDirectory, "-m", "immediate", "-w", "-t", GetTimeoutSeconds(_options.ShutdownTimeout),
-                    ];
-                    ProcessResult immediate = await _account.RunAsync(
-                        Installation.PgCtlPath,
-                        immediateArguments,
-                        _environment,
-                        timeout.Token).ConfigureAwait(false);
-                    if (immediate.ExitCode != 0)
-                    {
-                        using var stoppedProbe = new CancellationTokenSource(s_statusTimeout);
-                        ProcessResult stopped = await _account.RunAsync(
-                            Installation.PgCtlPath, ["status", "-D", DataDirectory], _environment, stoppedProbe.Token).ConfigureAwait(false);
-                        if (stopped.ExitCode != 3)
-                        {
-                            immediate.EnsureSuccess(Installation.PgCtlPath, immediateArguments);
-                        }
-                    }
-                }
-            }
-            else if (status.ExitCode != 3)
-            {
-                status.EnsureSuccess(Installation.PgCtlPath, ["status", "-D", DataDirectory]);
-            }
-
+            await StopServerIfRunningAsync().ConfigureAwait(false);
             await WaitForServerLogReleaseAsync().ConfigureAwait(false);
         }
 

@@ -59,8 +59,10 @@ public sealed class PostgresTestUpgradeOptions
     /// The default is ten minutes.
     /// </summary>
     /// <remarks>
-    /// Each server start within <c>pg_upgrade</c> also waits up to the cluster's
-    /// <see cref="PostgresTestClusterOptions.StartupTimeout"/>, through <c>PGCTLTIMEOUT</c>.
+    /// The server starts and stops within <c>pg_upgrade</c> count against this time. Their <c>pg_ctl</c> waits longer,
+    /// through a <c>PGCTLTIMEOUT</c> of this time plus the cluster's
+    /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> and 30 seconds, so a server still starting when the
+    /// upgrade ends keeps <c>pg_ctl</c> as its parent and can be ended.
     /// </remarks>
     public TimeSpan Timeout
     {

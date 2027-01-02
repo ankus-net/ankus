@@ -555,6 +555,58 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   with a copy of that fix, passed all 15,664 tests on each platform, with the
   same passed and skipped counts as above, and left no segment on the macOS
   ARM64 runner. CodeQL reported no findings.
+  Review then found that an upgrade or check ended by its `Timeout` or the
+  caller's token could leave a server running. `pg_upgrade` starts each server
+  with `pg_ctl`, which exits once the server is ready, so the postmaster left
+  `pg_upgrade`'s process tree and killing the tree missed it. The new cluster's
+  disposal then deleted the data directory under its server, and the
+  original's server kept running on `pg_upgrade`'s port. Cancellation now
+  sends `pg_upgrade` `SIGSTOP` on Linux and macOS, so it starts nothing more
+  and stays the parent of what it started, and on Windows ends `pg_upgrade`
+  alone through a handle that keeps its descendants findable. On Unix its
+  standard input is a copy of its output, so each tool it starts holds the
+  output open until it exits, while `pg_ctl` gives the server `/dev/null`. On
+  Windows the servers inherit the output too. Until the tools it started have
+  exited, or on Windows until the output closes, any server that
+  `postmaster.pid` names in either data directory is stopped, which also ends
+  a tool that was using it and the `pg_ctl` that was starting it. As in #313's
+  starts, `pg_ctl` within `pg_upgrade` also gave up after `PGCTLTIMEOUT`, which
+  was the cluster's `StartupTimeout`, and left a server that had not yet
+  written `postmaster.pid` where no stop could find it. `PGCTLTIMEOUT` is now
+  the upgrade's `Timeout` plus `ShutdownTimeout` plus 30 seconds, and a server
+  still without the file `ShutdownTimeout` after the cancellation is ended
+  with its `pg_ctl`. On Linux and macOS that follows the same stop and second
+  check as a start, and on Windows it ends `pg_upgrade`'s process tree.
+  One test ends `UpgradeAsync` and `CheckUpgradeAsync` with the caller's token
+  and with `Timeout` while the original's server or the new one is held before
+  `postmaster.pid` by an `include` of a FIFO or named pipe and released 17
+  seconds later, past a 15 second `StartupTimeout`, or is running with
+  `pg_upgrade`'s first connection held in `post_auth_delay`. Another never
+  releases the held server, in both methods, for both servers, with the token
+  and with `Timeout`, and once as another account. Each checks that the
+  upgrade waits while the server is held, that the postmaster exits within two
+  seconds of the upgrade returning and leaves no segment, that the original
+  has no `postmaster.pid` and nothing is left beside it, and that it starts
+  again on its own port with its rows. A postmaster whose data directory was
+  deleted under it ran for about 15 seconds on Linux before a write there
+  failed, and then exited and removed its segment, so only the time tells that
+  nothing stopped it. Before cancellation stopped those servers, all 8 cases
+  of the first test failed with 18.7 on Linux x64 and macOS x64: the four
+  starting cases returned at once, and the four running ones left the
+  postmaster running, on macOS two of them in deleted data directories after
+  the test run had ended. On Windows x64 the starting cases failed the same
+  way, and the running ones had not returned 17 minutes later, because the
+  servers, one of them in a deleted data directory, held `pg_upgrade`'s output
+  open. With that change but the old `PGCTLTIMEOUT`, all eight held cases
+  failed with 18.7 on Linux x64, returning once `pg_ctl`'s 15 seconds ran out
+  while the server was still held. With both changes the upgrade, restart,
+  port handoff and run-as cluster tests passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64 (Debian 13), 46 each with the
+  run-as cases. #313's macOS fix then showed that stopping a child of the test
+  host stalls .NET 10 on macOS, and `pg_upgrade` was the host's or `sudo`'s
+  child. It now runs under a shell that stays its parent, so stopping it
+  leaves every process that the host or `sudo` started running, and the end
+  of a canceled upgrade and the tests' wait for it fail after a limit.
 - `PgRole` finds roles and checks what a given role may do
   ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,
   where a hub's `SECURITY DEFINER` functions identify a spoke by its session

@@ -99,5 +99,7 @@ public TimeSpan Timeout { get; init; }
 
 Value: [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
-Each server start within <code>pg_upgrade</code> also waits up to the cluster's
-[StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427), through <code>PGCTLTIMEOUT</code>.
+The server starts and stops within <code>pg_upgrade</code> count against this time. Their <code>pg_ctl</code> waits longer,
+through a <code>PGCTLTIMEOUT</code> of this time plus the cluster's
+[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) and 30 seconds, so a server still starting when the
+upgrade ends keeps <code>pg_ctl</code> as its parent and can be ended.

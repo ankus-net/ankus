@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -18,7 +19,11 @@ public sealed partial class PostgresTestCluster
     /// </summary>
     /// <remarks>
     /// The check runs against a new cluster that <c>initdb</c> creates for it, as <see cref="UpgradeAsync"/> would, and
-    /// removes it afterward. This cluster is left as it was.
+    /// removes it afterward. This cluster is left as it was. A check that is canceled or runs out of
+    /// <see cref="PostgresTestUpgradeOptions.Timeout"/> returns once the servers <c>pg_upgrade</c> started have shut
+    /// down. A server that has not written <c>postmaster.pid</c> within
+    /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended, which leaves no shared memory behind because
+    /// PostgreSQL creates it only after writing the file.
     /// </remarks>
     /// <param name="options">The installation to upgrade to and the new server's settings.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
@@ -43,7 +48,7 @@ public sealed partial class PostgresTestCluster
             var cluster = new PostgresTestCluster(CreateUpgradeOptions(options, target), target, Port, Password);
             try
             {
-                return await cluster.RunUpgradeAsync(this, check: true, timeout.Token).ConfigureAwait(false);
+                return await cluster.RunUpgradeAsync(this, check: true, options.Timeout, timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException error) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
@@ -77,6 +82,12 @@ public sealed partial class PostgresTestCluster
     /// trusts the superuser, since <c>pg_upgrade</c> connects through a private socket directory. The file is restored
     /// afterward.
     /// </para>
+    /// <para>
+    /// An upgrade that is canceled or runs out of <see cref="PostgresTestUpgradeOptions.Timeout"/> returns once the
+    /// servers <c>pg_upgrade</c> started have shut down, and this cluster can then start again. A server that has not
+    /// written <c>postmaster.pid</c> within <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended, which
+    /// leaves no shared memory behind because PostgreSQL creates it only after writing the file.
+    /// </para>
     /// </remarks>
     /// <param name="options">The installation to upgrade to and the upgraded server's settings.</param>
     /// <param name="cancellationToken">Cancels the upgrade.</param>
@@ -97,7 +108,7 @@ public sealed partial class PostgresTestCluster
         {
             await RequireStoppedForUpgradeAsync(cancellationToken).ConfigureAwait(false);
             return await CreateAsync(CreateUpgradeOptions(options, target), target, Port, Password,
-                (cluster, _, token) => cluster.UpgradeFromAsync(this, token), options.Timeout, "The upgrade", "Timeout", cancellationToken)
+                (cluster, _, token) => cluster.UpgradeFromAsync(this, options.Timeout, token), options.Timeout, "The upgrade", "Timeout", cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
@@ -141,9 +152,9 @@ public sealed partial class PostgresTestCluster
     /// <summary>
     /// Upgrades a source cluster into this new cluster and starts it.
     /// </summary>
-    private async Task UpgradeFromAsync(PostgresTestCluster source, CancellationToken cancellationToken)
+    private async Task UpgradeFromAsync(PostgresTestCluster source, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        PostgresTestUpgradeReport report = await RunUpgradeAsync(source, check: false, cancellationToken).ConfigureAwait(false);
+        PostgresTestUpgradeReport report = await RunUpgradeAsync(source, check: false, timeout, cancellationToken).ConfigureAwait(false);
         if (!report.Succeeded)
         {
             throw new InvalidOperationException("pg_upgrade failed.\n" + report.Output);
@@ -160,9 +171,11 @@ public sealed partial class PostgresTestCluster
     /// </summary>
     /// <param name="source">The stopped cluster to upgrade.</param>
     /// <param name="check">Whether to run <c>pg_upgrade --check</c>.</param>
+    /// <param name="timeout">The upgrade's <see cref="PostgresTestUpgradeOptions.Timeout"/>.</param>
     /// <param name="cancellationToken">Cancels the upgrade.</param>
     /// <returns>The tool's report.</returns>
-    private async Task<PostgresTestUpgradeReport> RunUpgradeAsync(PostgresTestCluster source, bool check, CancellationToken cancellationToken)
+    private async Task<PostgresTestUpgradeReport> RunUpgradeAsync(PostgresTestCluster source, bool check, TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
         string[] checksums = await source.GetUpgradeChecksumArgumentsAsync(Installation.Version.Major, cancellationToken).ConfigureAwait(false);
         await InitializeDataDirectoryAsync(checksums, source, cancellationToken).ConfigureAwait(false);
@@ -198,8 +211,11 @@ public sealed partial class PostgresTestCluster
             environment.TryAdd("PGHOST", ServerAddress);
             environment.TryAdd("PGPORT", null);
             environment.TryAdd("PGUSER", null);
-            // pg_upgrade starts and stops each server with pg_ctl, which waits this long.
-            environment.TryAdd("PGCTLTIMEOUT", GetTimeoutSeconds(_options.StartupTimeout));
+            // pg_upgrade starts and stops each server with pg_ctl, which waits this long. The wait outlasts the upgrade's
+            // budget and the wait for postmaster.pid after it, so pg_ctl stays a starting server's parent until a
+            // canceled upgrade has stopped or ended that server.
+            TimeSpan budget = _useValgrind ? timeout + TimeSpan.FromMinutes(1) : timeout;
+            environment["PGCTLTIMEOUT"] = GetTimeoutSeconds(budget + _options.ShutdownTimeout + s_statusTimeout);
             int oldPort;
             int newPort;
             using (PortReservation oldReservation = PortReservation.Create())
@@ -230,8 +246,7 @@ public sealed partial class PostgresTestCluster
                 arguments.Add("--check");
             }
 
-            ProcessResult result = await _account.RunAsync(GetToolPath("pg_upgrade"), arguments, environment, cancellationToken,
-                workingDirectory: work).ConfigureAwait(false);
+            ProcessResult result = await RunUpgradeToolAsync(source, arguments, environment, work, cancellationToken).ConfigureAwait(false);
             var output = new StringBuilder(result.StandardOutput);
             if (result.StandardError.Length > 0)
             {
@@ -270,6 +285,160 @@ public sealed partial class PostgresTestCluster
                 _account.DeleteDirectory(work);
             }
         }
+    }
+
+    /// <summary>
+    /// Runs <c>pg_upgrade</c> and, when it is canceled, ends it and stops or ends the servers it started in both data
+    /// directories before returning.
+    /// </summary>
+    /// <param name="source">The cluster being upgraded.</param>
+    /// <param name="arguments">The arguments to <c>pg_upgrade</c>.</param>
+    /// <param name="environment">The environment to run it with.</param>
+    /// <param name="workingDirectory">The directory it runs in.</param>
+    /// <param name="cancellationToken">Cancels the upgrade.</param>
+    /// <returns>The tool's result.</returns>
+    private async Task<ProcessResult> RunUpgradeToolAsync(PostgresTestCluster source, IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string?> environment, string workingDirectory, CancellationToken cancellationToken)
+    {
+        (long Process, long StartTime)? sourcePrevious = source.ReadPostmasterIdentity();
+        (long Process, long StartTime)? previous = ReadPostmasterIdentity();
+        long startedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        using var ending = new CancellationTokenSource();
+        int toolId = 0;
+        DateTime toolStart = default;
+        Task<ProcessResult> upgrading = _account.RunAsync(GetToolPath("pg_upgrade"), arguments, environment, ending.Token,
+            workingDirectory: workingDirectory, terminateProcessTree: false, awaitDescendants: true,
+            started: process => (toolId, toolStart) = (process.Id, OperatingSystem.IsWindows() ? process.StartTime : default));
+        try
+        {
+            return await upgrading.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await EndUpgradeToolAsync(source, upgrading, ending, toolId, toolStart,
+                () => source.HasNewPostmasterFile(sourcePrevious, startedAt) || HasNewPostmasterFile(previous, startedAt))
+                .ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Ends a canceled <c>pg_upgrade</c> once the servers and tools it started have exited, stopping each server that
+    /// has written <c>postmaster.pid</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>pg_upgrade</c> starts each server with <c>pg_ctl</c>, which exits once the server is ready and leaves it
+    /// outside <c>pg_upgrade</c>'s process tree. Ending that tree would miss a ready server and kill a starting one
+    /// without a shutdown, so any server that <c>postmaster.pid</c> names is stopped instead, which also ends a tool
+    /// that was using it and the <c>pg_ctl</c> that was starting it.
+    /// </para>
+    /// <para>
+    /// On Linux and macOS, <c>pg_upgrade</c> is stopped with <c>SIGSTOP</c>, so it starts nothing more and stays the
+    /// parent of what it started. It runs under a shell, which goes on running. On Windows it is ended, and its process object keeps its ID, through which its
+    /// descendants are found. A server that has not written the file within
+    /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended with <c>pg_ctl</c>, which is still its parent,
+    /// and so leaves no shared memory behind.
+    /// </para>
+    /// </remarks>
+    /// <param name="source">The cluster being upgraded.</param>
+    /// <param name="upgrading">The run, which completes once the tool's output has closed.</param>
+    /// <param name="ending">Ends the process that the runner started.</param>
+    /// <param name="toolId">The ID of that process, which is <c>sudo</c> for another account.</param>
+    /// <param name="toolStart">When that process started on Windows.</param>
+    /// <param name="written">Tells whether a server that <c>pg_upgrade</c> started has written <c>postmaster.pid</c>.</param>
+    /// <returns>A task completing once the tool and its servers have exited.</returns>
+    private async Task EndUpgradeToolAsync(PostgresTestCluster source, Task<ProcessResult> upgrading, CancellationTokenSource ending,
+        int toolId, DateTime toolStart, Func<bool> written)
+    {
+        int[] tool = [];
+        Process? windowsTool = null;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                windowsTool = OpenStartedProcess(toolId, toolStart);
+                await ending.CancelAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                using var listing = new CancellationTokenSource(s_statusTimeout);
+                // The first process that is not sudo's own is the shell that waits for pg_upgrade's descendants, and
+                // pg_upgrade is its child. Stopping pg_upgrade leaves every process that this one or sudo started
+                // running, which on macOS keeps this process able to reap its other children.
+                tool = [.. (await ServerProcessTree.FindAsync(toolId, listing.Token).ConfigureAwait(false)).Skip(1).Take(1)];
+                if (tool.Length > 0)
+                {
+                    await _account.SignalAsync("STOP", tool).ConfigureAwait(false);
+                    await ServerProcessTree.WaitUntilStoppedAsync(tool, s_statusTimeout).ConfigureAwait(false);
+                }
+            }
+
+            using var waiting = new CancellationTokenSource(_options.ShutdownTimeout, _options.TimeProvider);
+            bool limited = false;
+            long deadline = 0;
+            while (true)
+            {
+                bool finished = tool.Length == 0
+                    ? upgrading.IsCompleted
+                    : (await FindUpgradeDescendantsAsync(tool[0]).ConfigureAwait(false)).Length == 0;
+                await source.StopServerIfRunningAsync().ConfigureAwait(false);
+                await StopServerIfRunningAsync().ConfigureAwait(false);
+                if (finished)
+                {
+                    break;
+                }
+
+                if (limited && Environment.TickCount64 >= deadline)
+                {
+                    throw new InvalidOperationException(
+                        $"pg_upgrade's servers and tools did not exit within {s_statusTimeout.TotalSeconds} seconds of being ended.");
+                }
+
+                if (waiting.IsCancellationRequested && !limited)
+                {
+                    limited = true;
+                    deadline = Environment.TickCount64 + (long)s_statusTimeout.TotalMilliseconds;
+                    if (tool.Length > 0)
+                    {
+                        int[] descendants = await FindUpgradeDescendantsAsync(tool[0]).ConfigureAwait(false);
+                        await EndUnlessWrittenAsync(descendants, written).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        windowsTool?.Kill(entireProcessTree: true);
+                    }
+
+                    continue;
+                }
+
+                await Task.WhenAny(upgrading, Task.Delay(TimeSpan.FromMilliseconds(20), CancellationToken.None)).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            windowsTool?.Dispose();
+            if (tool.Length > 0)
+            {
+                await _account.SignalAsync("KILL", tool).ConfigureAwait(false);
+            }
+
+            await ending.CancelAsync().ConfigureAwait(false);
+        }
+
+        if (await Task.WhenAny(upgrading, Task.Delay(s_statusTimeout, CancellationToken.None)).ConfigureAwait(false) != upgrading)
+        {
+            throw new InvalidOperationException($"pg_upgrade did not exit within {s_statusTimeout.TotalSeconds} seconds of being ended.");
+        }
+    }
+
+    /// <summary>
+    /// Lists the processes that a stopped <c>pg_upgrade</c> started and that have not exited.
+    /// </summary>
+    private static async Task<int[]> FindUpgradeDescendantsAsync(int tool)
+    {
+        using var listing = new CancellationTokenSource(s_statusTimeout);
+        return await ServerProcessTree.FindDescendantsAsync(tool, listing.Token).ConfigureAwait(false);
     }
 
     /// <summary>

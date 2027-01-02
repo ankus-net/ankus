@@ -9,8 +9,8 @@ using System.Threading.Tasks;
 namespace Ankus.Testing;
 
 /// <summary>
-/// Reads the process table on Linux and macOS to find the processes of a <c>pg_ctl start</c> and to tell when they have
-/// stopped.
+/// Reads the process table on Linux and macOS to find the processes of a <c>pg_ctl start</c> or of <c>pg_upgrade</c>
+/// and to tell when they have stopped.
 /// </summary>
 internal static class ServerProcessTree
 {
@@ -18,19 +18,37 @@ internal static class ServerProcessTree
     /// Lists a process and its descendants, leaving out those running as root. PostgreSQL refuses to run as root, so
     /// those are <c>sudo</c>'s own.
     /// </summary>
-    /// <param name="root">The <c>pg_ctl</c> process, or the <c>sudo</c> process that runs it.</param>
+    /// <param name="root">The <c>pg_ctl</c> or <c>pg_upgrade</c> process, or the <c>sudo</c> process that runs it.</param>
     /// <param name="cancellationToken">Cancels reading the process table.</param>
     /// <returns>The process IDs, parents before their children.</returns>
     internal static async Task<int[]> FindAsync(int root, CancellationToken cancellationToken)
+        => [.. Walk(await ReadAsync(cancellationToken).ConfigureAwait(false), root)];
+
+    /// <summary>
+    /// Lists a process's descendants that have not exited, leaving out those running as root.
+    /// </summary>
+    /// <param name="process">The process, which is not listed.</param>
+    /// <param name="cancellationToken">Cancels reading the process table.</param>
+    /// <returns>The process IDs, parents before their children.</returns>
+    internal static async Task<int[]> FindDescendantsAsync(int process, CancellationToken cancellationToken)
     {
         Dictionary<int, Entry> table = await ReadAsync(cancellationToken).ConfigureAwait(false);
+        return [.. Walk(table, process).Where(found => found != process && table[found].State is not ('Z' or 'X'))];
+    }
+
+    /// <summary>
+    /// Lists a process and its descendants in a process table, parents before their children, leaving out those running
+    /// as root.
+    /// </summary>
+    private static List<int> Walk(Dictionary<int, Entry> table, int root)
+    {
+        var found = new List<int>();
         if (!table.ContainsKey(root))
         {
-            return [];
+            return found;
         }
 
         ILookup<int, int> children = table.Values.ToLookup(static entry => entry.Parent, static entry => entry.Process);
-        var found = new List<int>();
         var pending = new Queue<int>([root]);
         while (pending.TryDequeue(out int process))
         {
@@ -45,7 +63,7 @@ internal static class ServerProcessTree
             }
         }
 
-        return [.. found];
+        return found;
     }
 
     /// <summary>
@@ -88,7 +106,7 @@ internal static class ServerProcessTree
             if (Environment.TickCount64 >= deadline)
             {
                 throw new InvalidOperationException(
-                    $"Processes {string.Join(", ", remaining)} of a starting server did not {verb} within {limit.TotalSeconds} seconds.");
+                    $"Processes {string.Join(", ", remaining)} did not {verb} within {limit.TotalSeconds} seconds.");
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(10)).ConfigureAwait(false);

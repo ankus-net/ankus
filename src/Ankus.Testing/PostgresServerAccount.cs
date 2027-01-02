@@ -71,20 +71,40 @@ internal sealed class PostgresServerAccount
     /// Whether cancellation also terminates the tool's descendants. Another account's tools are run by <c>sudo</c>,
     /// and cancellation terminates only <c>sudo</c>.
     /// </param>
-    /// <param name="started">Receives the started tool, or the <c>sudo</c> process that runs it, before this returns.</param>
+    /// <param name="awaitDescendants">
+    /// Whether the result also waits for the processes the tool starts, which hold its output open until they exit. On
+    /// Unix they hold it through the tool's standard input, which is then a copy of the output and which
+    /// <c>pg_ctl</c> replaces with <c>/dev/null</c> for a server it starts. On Windows they inherit the output itself,
+    /// and so do servers.
+    /// </param>
+    /// <param name="started">
+    /// Receives the started process before this returns: the tool, the shell that waits for its descendants, or the
+    /// <c>sudo</c> process that runs either.
+    /// </param>
     /// <returns>The captured process result.</returns>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
-        string? workingDirectory = null, bool terminateProcessTree = true, Action<Process>? started = null)
+        string? workingDirectory = null, bool terminateProcessTree = true, bool awaitDescendants = false,
+        Action<Process>? started = null)
     {
+        string tool = fileName;
+        IReadOnlyList<string> toolArguments = arguments;
+        if (awaitDescendants && !OperatingSystem.IsWindows())
+        {
+            tool = "/bin/sh";
+            // The shell stays the tool's parent, so the tool can be stopped without stopping a process that this one
+            // or sudo started.
+            toolArguments = ["-c", "\"$0\" \"$@\" 0>&1; exit $?", fileName, .. arguments];
+        }
+
         if (Name is null)
         {
-            return ProcessRunner.RunAsync(fileName, arguments, environment, cancellationToken, captureOutput, workingDirectory,
+            return ProcessRunner.RunAsync(tool, toolArguments, environment, cancellationToken, captureOutput, workingDirectory,
                 terminateProcessTree, started);
         }
 
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
-        string[] command = ["env", .. assignments, fileName, .. arguments];
+        string[] command = ["env", .. assignments, tool, .. toolArguments];
         if (workingDirectory is not null)
         {
             // sudo starts the tool in the caller's directory, which the account may not reach, so the shell changes to
