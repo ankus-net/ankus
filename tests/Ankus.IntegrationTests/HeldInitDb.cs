@@ -16,6 +16,8 @@ internal sealed class HeldInitDb : IAsyncDisposable
 {
     private readonly string _sharedDirectory;
 
+    private Task? _operation;
+
     private HeldInitDb(ConfigurationGate gate, string sharedDirectory, string dataDirectoryBase, string? account)
     {
         Gate = gate;
@@ -94,6 +96,20 @@ internal sealed class HeldInitDb : IAsyncDisposable
     };
 
     /// <summary>
+    /// Records the start or upgrade that runs the held <c>initdb</c>, so that disposal waits for it to finish and
+    /// disposes the cluster it returns.
+    /// </summary>
+    /// <typeparam name="T">The operation's task type.</typeparam>
+    /// <param name="operation">The operation.</param>
+    /// <returns>The operation.</returns>
+    internal T Track<T>(T operation)
+        where T : Task
+    {
+        _operation = operation;
+        return operation;
+    }
+
+    /// <summary>
     /// Asserts that nothing remains in the data directory base.
     /// </summary>
     /// <param name="token">Cancels listing another account's directory.</param>
@@ -118,12 +134,33 @@ internal sealed class HeldInitDb : IAsyncDisposable
     }
 
     /// <summary>
-    /// Releases a server that still reads the gate, and removes the copy and the data directory base.
+    /// Releases a server that still reads the gate, waits for the tracked operation and disposes its cluster, and
+    /// removes the copy and the data directory base.
     /// </summary>
+    /// <remarks>
+    /// A test that fails while the gate holds <c>initdb</c> leaves its operation running. Deleting the data directory
+    /// under that <c>initdb</c> left PostgreSQL 13's single-user <c>postgres</c> waiting for a buffer lock it held
+    /// itself as it exited, on Windows, so the operation finishes first. Expiring the clock ends each wait on it.
+    /// </remarks>
     /// <returns>A task completing after cleanup.</returns>
     public async ValueTask DisposeAsync()
     {
         await Gate.DisposeAsync();
+        if (_operation is not null)
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            while (!_operation.IsCompleted && !limit.IsCancellationRequested)
+            {
+                _ = Clock.Expire();
+                await Task.WhenAny(_operation, Task.Delay(20, limit.Token));
+            }
+
+            if (_operation is Task<PostgresTestCluster> { IsCompletedSuccessfully: true } finished)
+            {
+                await finished.Result.DisposeAsync();
+            }
+        }
+
         Directory.Delete(_sharedDirectory, recursive: true);
         if (Account is null)
         {

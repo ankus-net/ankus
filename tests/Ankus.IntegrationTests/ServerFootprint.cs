@@ -102,7 +102,7 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
     /// </summary>
     /// <remarks>
     /// <c>initdb</c> names the data directory on its own command line and passes it to <c>postgres</c> through
-    /// <c>PGDATA</c>, so the process is found below it.
+    /// <c>PGDATA</c>, so the process is found below the outermost <c>initdb</c> that names it.
     /// </remarks>
     /// <param name="dataDirectoryBase">The directory that holds the new data directory, whose name is unique.</param>
     /// <param name="token">Cancels listing processes.</param>
@@ -135,9 +135,14 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
                     Path.GetFileNameWithoutExtension(fields[2]), fields.Length == 4 ? fields[3] : string.Empty)),
         ];
         string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(dataDirectoryBase));
+        HashSet<int> initDbs =
+        [
+            .. processes.Where(process => process.Name == "initdb" && process.Arguments.Contains(name, StringComparison.Ordinal))
+                .Select(static process => process.Process),
+        ];
+        // On Windows initdb starts itself again with a restricted token and waits for that copy.
         int initDb = Assert.ContainsSingle(
-            [.. processes.Where(process => process.Name == "initdb" && process.Arguments.Contains(name, StringComparison.Ordinal))
-                .Select(static process => process.Process)],
+            [.. processes.Where(process => initDbs.Contains(process.Process) && !initDbs.Contains(process.Parent)).Select(static process => process.Process)],
             $"No single initdb runs in {dataDirectoryBase}:\n{listing.StandardOutput}");
         var below = new HashSet<int> { initDb };
         for (int count = 0; count != below.Count;)
