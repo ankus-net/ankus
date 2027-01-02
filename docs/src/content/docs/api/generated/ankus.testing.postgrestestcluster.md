@@ -223,7 +223,9 @@ while another rewrites the file can read a partial copy and exit with <code>inco
 A startup that ends that way is retried with a new cluster under the same three-attempt limit.
 Failed attempts remove their data and socket directories and retain their server logs. A startup that is
 canceled or times out first shuts down a server that has begun to start, and ends one that has not written
-<code>postmaster.pid</code> within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6).
+<code>postmaster.pid</code> within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6). One canceled while
+<code>initdb</code> runs lets it finish first, since the <code>postgres</code> process it runs removes its shared memory
+only when it exits on its own, and ends an <code>initdb</code> that has not finished within the shutdown timeout.
 
 <a id="member-2979d1cc4cdd7f6d"></a>
 
@@ -417,3 +419,18 @@ public string UserName { get; }
 ```
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-982a3189cfa9434e"></a>
+
+### WalDirectory
+
+Gets the directory that holds the write-ahead log, which <code>pg_wal</code> links to, or null when the log stays in the
+data directory. Disposal removes it.
+
+```csharp
+public string? WalDirectory { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+It is a unique directory beneath [WalDirectoryBase](/api/ankus.testing.postgrestestclusteroptions/#member-dbcfd1505ff6f46a).

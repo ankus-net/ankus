@@ -17,6 +17,7 @@ Assembly: `Ankus.Testing.dll`
 - [PostgresTestClusterOptions](/api/ankus.testing.postgrestestclusteroptions/)
 - [PostgresTestException](/api/ankus.testing.postgrestestexception/)
 - [PostgresTestInstallation](/api/ankus.testing.postgrestestinstallation/)
+- [PostgresTestVolume](/api/ankus.testing.postgrestestvolume/)
 
 ## Enums
 

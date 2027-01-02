@@ -232,3 +232,16 @@ public bool UseValgrind { get; init; }
 Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <code>ankus test --valgrind</code> enables it for every fixture in the run. See [UseValgrind](/api/ankus.testing.postgrestestclusteroptions/#member-298fce8165470b13).
+
+<a id="member-c6c86a5912801944"></a>
+
+### WalDirectoryBase
+
+Gets a base directory under which the cluster keeps its write-ahead log apart from its data directory, or null to
+keep the log in <code>pg_wal</code>. See [WalDirectoryBase](/api/ankus.testing.postgrestestclusteroptions/#member-dbcfd1505ff6f46a).
+
+```csharp
+public string? WalDirectoryBase { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)

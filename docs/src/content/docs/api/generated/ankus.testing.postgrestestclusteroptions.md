@@ -299,3 +299,21 @@ Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 This corresponds to pgrx's <code>USE_VALGRIND</code> and <code>ankus test --valgrind</code>. Valgrind must be on <code>PATH</code>, and
 Windows is not supported. Memory errors appear in the server log between <code>VALGRINDERROR-BEGIN</code> and
 <code>VALGRINDERROR-END</code> markers. Startup gets an extra minute beyond [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427).
+
+<a id="member-dbcfd1505ff6f46a"></a>
+
+### WalDirectoryBase
+
+Gets or sets a base directory under which each cluster keeps its write-ahead log apart from its data directory,
+or null to keep the log in the data directory's <code>pg_wal</code>.
+
+```csharp
+public string? WalDirectoryBase { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<code>initdb --waldir</code> creates the cluster's own directory beneath this one, and <code>pg_wal</code> links to it, as a
+symbolic link on Unix and a junction on Windows. Disposal removes the link and the directory. A test can put the
+base on a small file system, such as a [PostgresTestVolume](/api/ankus.testing.postgrestestvolume/), to fill the disk that holds the log
+and leave the data directory's disk alone.
