@@ -346,8 +346,11 @@ only backend tests call, is compiled into test publications and left out of
 ordinary ones, as pgrx's `pg_test` feature does.
 
 Binding reuse checks file contents and current compiler inputs. Identical SDK
-generator files can share generated sources across package directories. Native
-layout and declaration checks still run against the selected installation.
+generator files can share generated sources across package directories. An
+entry whose key matches the preprocessed headers, Clang, libclang, the C
+compiler and the generator is reused as it stands, as pgrx reuses its
+generated bindings, and any change to one of them collects and verifies the
+bindings again.
 Compiled companions also reuse identical runtime references at different
 locations. Each project receives its own companion files, so cleaning one project
 does not remove another project's outputs. The companion restore follows the

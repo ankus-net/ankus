@@ -8,7 +8,8 @@ namespace Ankus.IntegrationTests;
 public sealed partial class ToolCommandTests
 {
     /// <summary>
-    /// Identical packaged helpers share verified sources after relocation and producer cleanup, while changed helper bytes invalidate them.
+    /// Identical packaged helpers share verified sources after relocation and producer cleanup, while changed helper bytes or
+    /// another C compiler file for the layout probe invalidate them.
     /// </summary>
     [TestMethod]
     public async Task NativeSourceCacheSurvivesHelperRelocationAndProducerCleanup()
@@ -71,6 +72,21 @@ public sealed partial class ToolCommandTests
             Assert.AreEqual(timestamp, File.GetLastWriteTimeUtc(cachedSource));
             Assert.AreEquivalent(expected, await SourceArtifactHashesAsync(rebuilt, token));
 
+            // A wrapper that runs the default compiler is another file, so its layouts are collected and verified again.
+            string wrapper = Path.Join(Directory.CreateDirectory(Path.Join(root, "wrapper")).FullName,
+                OperatingSystem.IsWindows() ? "cl.cmd" : "clang");
+            await File.WriteAllTextAsync(wrapper, OperatingSystem.IsWindows() ? "@cl.exe %*\r\n" : "#!/bin/sh\nexec clang \"$@\"\n", token);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            string wrapped = await GenerateAsync("other-compiler", second, reused: false, wrapper);
+            Assert.HasCount(3, Directory.GetDirectories(sources));
+            Assert.HasCount(2, Directory.GetDirectories(catalogs), "The C compiler does not change the catalogs Clang derives.");
+            Assert.AreEquivalent(expected, await SourceArtifactHashesAsync(wrapped, token));
+            _ = await GenerateAsync("other-compiler-again", second, reused: true, wrapper);
+
             async Task AssertReuseAsync(string name)
             {
                 string output = await GenerateAsync(name, second, reused: true);
@@ -80,14 +96,14 @@ public sealed partial class ToolCommandTests
                 Assert.AreEquivalent(expected, await SourceArtifactHashesAsync(output, token));
             }
 
-            async Task<string> GenerateAsync(string name, string directory, bool reused)
+            async Task<string> GenerateAsync(string name, string directory, bool reused, string compiler = "")
             {
                 string output = Path.Join(root, name);
                 string[] arguments = [Path.Join(directory, "Ankus.Build.dll"), "binding-sources", MajorText(),
-                    s_installation.PgConfigPath, output, "", "", RuntimeInformation.RuntimeIdentifier, "", "", "", cache];
+                    s_installation.PgConfigPath, output, compiler, "", RuntimeInformation.RuntimeIdentifier, "", "", "", cache];
                 ProcessResult result = await PackageProcessRunner.RunAsync("dotnet", arguments, s_environment, token, workingDirectory: root);
                 result.EnsureSuccess("dotnet", ["binding-sources"]);
-                Assert.Contains(reused ? "Native binding sources: reused after native verification."
+                Assert.Contains(reused ? "Native binding sources: reused."
                     : "Native binding sources: collected and verified.", result.StandardOutput);
                 return output;
             }

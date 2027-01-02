@@ -282,6 +282,22 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
 
 ## Active validation and work
 
+- A build whose binding sources match a cache entry now reuses them as pgrx
+  reuses its generated bindings, without re-deriving the declarations with
+  libclang and compiling and running the layout probe again
+  ([#321](https://github.com/ankus-net/ankus/issues/321)). That check took
+  21.5 of 27 seconds of a warm publish against PostgreSQL 18 on a busy Linux
+  x64 machine, and every build of a new project paid it. On an idle Linux x64
+  host, warm publishes of three samples went from 13.0 to 14.3 seconds down to
+  9.8 to 10.4. The entry's key already covered the preprocessed headers, Clang,
+  libclang and the generator, and now also covers the C compiler file that the
+  layout probe and helper checks build with, so another compiler collects and
+  verifies the bindings again. A reused layout is still checked against the
+  requested runtime, which the key does not cover. The cases that forged a
+  consistent cache entry to show the check rejected it went with the check.
+  The affected binding and source cache tests passed 5 of 5 on Linux x64 with
+  PostgreSQL 18, macOS x64 with 18 and Windows x64 with 17.
+
 - `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
   system that holds a path, and `GetWalDirectory` resolves the data directory's
   `pg_wal` ([#315](https://github.com/ankus-net/ankus/issues/315)), for worf's
