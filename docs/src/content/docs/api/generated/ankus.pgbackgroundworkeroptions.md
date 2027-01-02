@@ -58,6 +58,8 @@ public nuint Argument { get; init; }
 
 Value: [nuint](https://learn.microsoft.com/dotnet/api/system.uintptr)
 
+A [Handle](/api/ankus.pgmessagechannel/#member-1695e1c535591113) fits here, as PostgreSQL's own users pass a dynamic shared memory handle.
+
 <a id="member-2693e4d90a01baca"></a>
 
 ### DatabaseAccess
@@ -93,6 +95,22 @@ public string Extra { get; init; }
 ```
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-b5c4bf0ca805f8b5"></a>
+
+### ExtraData
+
+Gets optional bytes copied into the worker's fixed extra-data field in place of [Extra](/api/ankus.pgbackgroundworkeroptions/#member-845bc8e2f19111ae) text.
+
+```csharp
+public ReadOnlyMemory<byte> ExtraData { get; init; }
+```
+
+Value: [ReadOnlyMemory&lt;byte&gt;](https://learn.microsoft.com/dotnet/api/system.readonlymemory-1)
+
+PostgreSQL's field holds 128 bytes, and zero bytes follow shorter data. The worker reads all of them from
+[ExtraData](/api/ankus.pgbackgroundworker/#member-bd149e47511d0a03). PostgreSQL passes a dynamic shared memory handle this way when the
+argument carries something else, such as a slot number. [Extra](/api/ankus.pgbackgroundworkeroptions/#member-845bc8e2f19111ae) must stay empty when this is set.
 
 <a id="member-278a23b716a2e367"></a>
 

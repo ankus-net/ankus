@@ -11,6 +11,8 @@ public sealed partial class ToolCommandTests
     /// Worker connection names and OIDs preserve database and role identity, privileges and process-ending failures,
     /// and reports before a worker's first transaction use its database encoding. A worker has no user to report as
     /// <c>PgRole.SessionUser</c> or <c>PgRole.CurrentUser</c> until it connects, and then reports its role as both.
+    /// Before it connects, a worker reads the space of its WAL directory, which it resolves as its backend does, and a
+    /// missing path raises a .NET exception in the worker.
     /// </summary>
     [TestMethod]
     public async Task BackgroundWorkerConnectionsPreserveRolesAndFailures()
@@ -72,7 +74,7 @@ public sealed partial class ToolCommandTests
             int workerProcess = int.Parse(failed[0], CultureInfo.InvariantCulture);
             Assert.IsGreaterThan(0, workerProcess);
             Assert.AreNotEqual(connection.ProcessID, workerProcess);
-            Assert.AreSequenceEqual(["0", "0", "0", "0", "0", "0", "0", "1", "Stopped"], failed.Skip(1));
+            Assert.AreSequenceEqual(["0", "0", "0", "0", "0", "0", "0", "1", "7", "Stopped"], failed.Skip(1));
             string[] diagnostics = [.. cluster.ReadServerLog().Split('\n').Where(line =>
                 line.Contains($"[{workerProcess}]", StringComparison.Ordinal) && line.Contains(message, StringComparison.Ordinal))];
             string diagnostic = Assert.ContainsSingle(diagnostics, $"Worker {workerProcess}, expected {state}: {message}\n{cluster.ReadServerLog()}");
@@ -87,7 +89,7 @@ public sealed partial class ToolCommandTests
         await ExecutePackageGucAsync(connection, "CREATE DATABASE worker_latin1 TEMPLATE template0 ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C'");
         (int Native, int Server) mark = EncodedServerLog.Mark(cluster);
         string[] encoded = await ObserveWorkerConnectionAsync(connection, 3, "worker_latin1", null, 0, 0, true);
-        Assert.AreSequenceEqual(["1", "0", "0", "0", "0", "0", "47", "3", "Stopped"], encoded.Skip(1));
+        Assert.AreSequenceEqual(["1", "0", "0", "0", "0", "0", "47", "3", "7", "Stopped"], encoded.Skip(1));
         await EncodedServerLog.AssertReportedAsync(cluster, mark, "worker report café", Encoding.Latin1, token);
     }
 
@@ -106,7 +108,7 @@ public sealed partial class ToolCommandTests
         command.Parameters.AddWithValue(access);
         string result = Assert.IsInstanceOfType<string>(await command.ExecuteScalarAsync(context.CancellationToken));
         string[] fields = result.Split('|');
-        Assert.HasCount(10, fields);
+        Assert.HasCount(11, fields);
         Assert.IsGreaterThan(0, int.Parse(fields[0], CultureInfo.InvariantCulture));
         Assert.AreNotEqual(connection.ProcessID.ToString(CultureInfo.InvariantCulture), fields[0]);
         return fields;
@@ -119,7 +121,7 @@ public sealed partial class ToolCommandTests
     {
         Assert.AreSequenceEqual(
             ["1", databaseOid.ToString(CultureInfo.InvariantCulture), roleOid.ToString(CultureInfo.InvariantCulture),
-                superuser ? "1" : "0", databaseOid == 0 ? "0" : "42", !superuser && databaseOid != 0 ? "1" : "0", "47", "3", "Stopped"],
+                superuser ? "1" : "0", databaseOid == 0 ? "0" : "42", !superuser && databaseOid != 0 ? "1" : "0", "47", "3", "7", "Stopped"],
             fields.Skip(1));
     }
 
@@ -142,6 +144,8 @@ public sealed partial class ToolCommandTests
             private static readonly PgAtomic<int> Denied = new("ankus_worker_connections.denied");
             private static readonly PgAtomic<int> Recovered = new("ankus_worker_connections.recovered");
             private static readonly PgAtomic<int> Identity = new("ankus_worker_connections.identity");
+            private static readonly PgAtomic<int> FileSystem = new("ankus_worker_connections.file_system");
+            private static readonly PgAtomic<uint> WalHash = new("ankus_worker_connections.wal_hash");
 
             [PgModuleLoad]
             public static void Load()
@@ -155,6 +159,38 @@ public sealed partial class ToolCommandTests
                 PgSharedMemory.Initialize(Denied);
                 PgSharedMemory.Initialize(Recovered);
                 PgSharedMemory.Initialize(Identity);
+                PgSharedMemory.Initialize(FileSystem);
+                PgSharedMemory.Initialize(WalHash);
+            }
+
+            private static uint Hash(string text)
+            {
+                uint hash = 2166136261;
+                foreach (char value in text)
+                {
+                    hash = (hash ^ value) * 16777619;
+                }
+
+                return hash;
+            }
+
+            private static void RecordFileSystem()
+            {
+                string wal = PgFileSystem.GetWalDirectory();
+                WalHash.Exchange(Hash(wal));
+                PgFileSystemSpace space = PgFileSystem.GetSpace(wal);
+                int result = space.TotalSize > 0 && space.TotalFreeSpace <= space.TotalSize && space.AvailableFreeSpace <= space.TotalFreeSpace ? 1 : 0;
+                string missing = System.IO.Path.Join(wal, "missing", "child");
+                try
+                {
+                    _ = PgFileSystem.GetSpace(missing);
+                }
+                catch (DirectoryNotFoundException exception) when (exception.Message.Contains(missing, StringComparison.Ordinal))
+                {
+                    result |= 2;
+                }
+
+                FileSystem.Exchange(result);
             }
 
             private static bool HasNoUser(Func<PgRole> read)
@@ -192,6 +228,7 @@ public sealed partial class ToolCommandTests
                     string[] fields = PgBackgroundWorker.Extra.Split('|');
                     Process.Exchange(Environment.ProcessId);
                     Identity.Exchange(HasNoUser(static () => PgRole.SessionUser) && HasNoUser(static () => PgRole.CurrentUser) ? 1 : 0);
+                    RecordFileSystem();
                     if (mode == 3)
                     {
                         PgBackgroundWorker.Connect(fields[0], null);
@@ -253,6 +290,8 @@ public sealed partial class ToolCommandTests
                 Denied.Exchange(0);
                 Recovered.Exchange(0);
                 Identity.Exchange(0);
+                FileSystem.Exchange(0);
+                WalHash.Exchange(0);
                 string extra = string.Create(CultureInfo.InvariantCulture, $"{database ?? "\u0001"}|{role ?? "\u0001"}|{databaseOid}|{roleOid}");
                 if (!PgBackgroundWorker.TryStart(new("connection probe", "WorkerConnections", nameof(Connect))
                 {
@@ -271,8 +310,9 @@ public sealed partial class ToolCommandTests
                     try
                     {
                         PgBackgroundWorkerStatus stopped = worker.WaitForShutdown();
+                        int fileSystem = FileSystem.Value | (WalHash.Value == Hash(PgFileSystem.GetWalDirectory()) ? 4 : 0);
                         return string.Create(CultureInfo.InvariantCulture,
-                            $"{Process.Value}|{Connected.Value}|{Database.Value}|{Role.Value}|{Superuser.Value}|{Value.Value}|{Denied.Value}|{Recovered.Value}|{Identity.Value}|{stopped}");
+                            $"{Process.Value}|{Connected.Value}|{Database.Value}|{Role.Value}|{Superuser.Value}|{Value.Value}|{Denied.Value}|{Recovered.Value}|{Identity.Value}|{fileSystem}|{stopped}");
                     }
                     finally
                     {

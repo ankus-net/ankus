@@ -29,6 +29,24 @@ internal sealed class NativeBackgroundWorkerLease(NativeBorrowScope scope, int n
     }
 
     /// <summary>
+    /// Gets the native observation identity after checking lifetime and ownership.
+    /// </summary>
+    internal nint Identity
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_identity == 0, this);
+            scope.Validate();
+            if (_process != Environment.ProcessId)
+            {
+                throw new InvalidOperationException("A background-worker handle belongs to its registering backend process.");
+            }
+
+            return _identity;
+        }
+    }
+
+    /// <summary>
     /// Executes a status operation and rejects impossible state or PID combinations.
     /// </summary>
     internal PgBackgroundWorkerState Observe(int operation)
@@ -54,17 +72,7 @@ internal sealed class NativeBackgroundWorkerLease(NativeBorrowScope scope, int n
     /// <summary>
     /// Validates lifetime and ownership before accessing the native registry.
     /// </summary>
-    internal NativeMemoryResult Invoke(int operation)
-    {
-        ObjectDisposedException.ThrowIf(_identity == 0, this);
-        scope.Validate();
-        if (_process != Environment.ProcessId)
-        {
-            throw new InvalidOperationException("A background-worker handle belongs to its registering backend process.");
-        }
-
-        return NativeBackgroundWorker.Invoke(operation, _identity);
-    }
+    internal NativeMemoryResult Invoke(int operation) => NativeBackgroundWorker.Invoke(operation, Identity);
 
     /// <summary>
     /// Releases native observation storage without sending any worker signal.

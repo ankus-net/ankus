@@ -317,6 +317,7 @@ internal static class IntegrationEnvironment
             ("tests", "Ankus.PreloadExtension"),
             ("tests", "Ankus.GucAssignExtension"),
             ("tests", "Ankus.GucShowExtension"),
+            ("tests", "Ankus.MessageChannelExtension"),
             ("samples", "Ankus.Examples.Hello"),
         ];
         string publishRoot = Path.Join(RepositoryRoot, "artifacts", "native-publish", RuntimeInformation.RuntimeIdentifier);

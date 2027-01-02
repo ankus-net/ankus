@@ -40,9 +40,9 @@ public sealed class PgRemoteException : Exception
     /// <summary>
     /// Creates an exception with the server's SQLSTATE and message.
     /// </summary>
-    /// <param name="sqlState">The server's five-character SQLSTATE, or null when the server's version does not report
-    /// it to PostgreSQL 13.</param>
-    /// <param name="message">The server's message.</param>
+    /// <param name="sqlState">The server's five-character SQLSTATE, or null for a failure libpq reports itself, such as
+    /// a lost connection.</param>
+    /// <param name="message">The server's primary message.</param>
     public PgRemoteException(string? sqlState, string message)
         : base(message) => SqlState = sqlState;
 
@@ -50,4 +50,31 @@ public sealed class PgRemoteException : Exception
     /// Gets the server's five-character SQLSTATE, or null when it was not reported.
     /// </summary>
     public string? SqlState { get; }
+
+    /// <summary>
+    /// Gets the server's detail message, or null when it sent none.
+    /// </summary>
+    public string? Detail
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the server's hint, or null when it sent none.
+    /// </summary>
+    public string? Hint
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets the server's context lines, such as the PL/pgSQL statement that raised the error, or null when it sent none.
+    /// </summary>
+    public string? Context
+    {
+        get;
+        init;
+    }
 }
