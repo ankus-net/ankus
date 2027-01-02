@@ -657,6 +657,48 @@ their own logs beneath the same base. A copy of a stopped cluster holds the log
 in its own `pg_wal`, and a cluster started from it moves the log to its own
 directory.
 
+## Checkpoint and revert a server
+
+On Linux, `CheckpointAsync` saves a running server's processes and memory with
+[CRIU](https://criu.org), along with a copy of the data directory and write-ahead
+log from the same moment. `RevertAsync` brings all of it back, under the same
+postmaster start, so a test can return to a known state without restarting the
+server:
+
+```csharp
+await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+{
+    Installation = installation,
+    Checkpointable = true,
+}, context.CancellationToken);
+await using PostgresTestProcessCheckpoint checkpoint = await cluster.CheckpointAsync(context.CancellationToken);
+// Changes made here, including the WAL they write, are gone after the revert.
+await cluster.RevertAsync(checkpoint, context.CancellationToken);
+```
+
+`Checkpointable` starts the server in an IPC namespace of its own, because CRIU
+saves System V shared memory only from such a namespace, and it sets
+`dynamic_shared_memory_type = sysv` so that the checkpoint holds dynamic shared
+memory as well. CRIU and `unshare` run as root through `sudo -n`, so the test
+account needs passwordless `sudo`. The server itself still runs as its own
+account, or as `RunAs`. macOS and Windows throw `PlatformNotSupportedException`.
+
+Connections stay open across a checkpoint and are closed by a revert, so open a
+new one afterward. A revert kills the running server's processes, which takes
+their shared memory with their namespace, and a stopped cluster can be reverted
+as well. A checkpoint can be reverted to more than once, and disposing it
+deletes it. The data directory can't hold links other than `pg_wal`, such as a
+tablespace's.
+
+A checkpoint takes up to `ShutdownTimeout` and a revert up to `StartupTimeout`.
+Stopping CRIU partway would leave the server's processes frozen or half
+restored, so once either is canceled or runs out of time, CRIU may finish within
+another `ShutdownTimeout` before it's killed. A canceled checkpoint leaves the
+server running and deletes its files. A revert canceled before it kills the
+server leaves the server as it was, and one canceled later leaves the cluster
+stopped with the checkpoint's files, which `StartAsync` recovers as after a
+crash.
+
 ## Failures and cleanup
 
 Unhandled managed exceptions become PostgreSQL errors. The generated recovery

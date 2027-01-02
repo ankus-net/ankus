@@ -71,6 +71,18 @@ internal static class ServerProcessTree
     }
 
     /// <summary>
+    /// Lists a process's descendants that have not exited, including those running as root.
+    /// </summary>
+    /// <param name="process">The process, which is not listed.</param>
+    /// <param name="cancellationToken">Cancels reading the process table.</param>
+    /// <returns>The process IDs, parents before their children.</returns>
+    internal static async Task<int[]> FindAllDescendantsAsync(int process, CancellationToken cancellationToken)
+    {
+        Dictionary<int, Entry> table = await ReadAsync(cancellationToken).ConfigureAwait(false);
+        return [.. Walk(table, process, includeRoot: true).Where(found => found != process && !HasExited(table[found]))];
+    }
+
+    /// <summary>
     /// Finds the command that <c>sudo</c> runs, which is the first process below it that does not run as root.
     /// </summary>
     /// <param name="sudo">The <c>sudo</c> process.</param>
@@ -85,9 +97,9 @@ internal static class ServerProcessTree
 
     /// <summary>
     /// Lists a process and its descendants in a process table, parents before their children, leaving out those running
-    /// as root.
+    /// as root unless asked.
     /// </summary>
-    private static List<int> Walk(Dictionary<int, Entry> table, int root)
+    private static List<int> Walk(Dictionary<int, Entry> table, int root, bool includeRoot = false)
     {
         var found = new List<int>();
         if (!table.ContainsKey(root))
@@ -99,7 +111,7 @@ internal static class ServerProcessTree
         var pending = new Queue<int>([root]);
         while (pending.TryDequeue(out int process))
         {
-            if (table[process].User != 0)
+            if (includeRoot || table[process].User != 0)
             {
                 found.Add(process);
             }

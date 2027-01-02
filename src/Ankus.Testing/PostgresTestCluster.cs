@@ -321,6 +321,11 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
             throw new PlatformNotSupportedException("Valgrind requires a supported Unix platform; native Windows PostgreSQL cannot run under Valgrind.");
         }
 
+        if (options.Checkpointable)
+        {
+            await RequireCheckpointsAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (useValgrind)
         {
@@ -1056,6 +1061,12 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
             configuration.AppendLine("ssl_ca_file = 'root.crt'");
         }
 
+        if (_options.Checkpointable)
+        {
+            // CRIU keeps the contents of the namespace's System V segments, and of no POSIX ones.
+            configuration.AppendLine("dynamic_shared_memory_type = sysv");
+        }
+
         if (_archive is not null)
         {
             configuration.AppendLine("archive_mode = on");
@@ -1265,7 +1276,8 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
                 ending.Token,
                 captureOutput: !OperatingSystem.IsWindows(),
                 terminateProcessTree: false,
-                started: process => (pgCtlId, pgCtlStart) = (process.Id, OperatingSystem.IsWindows() ? process.StartTime : default));
+                started: process => (pgCtlId, pgCtlStart) = (process.Id, OperatingSystem.IsWindows() ? process.StartTime : default),
+                ipcNamespace: _options.Checkpointable);
             ProcessResult result;
             try
             {

@@ -86,11 +86,16 @@ internal sealed class PostgresServerAccount
     /// Receives the started process before this returns: the tool, the shell that waits for its descendants, or the
     /// <c>sudo</c> process that runs either.
     /// </param>
+    /// <param name="ipcNamespace">
+    /// Whether the tool runs in a new IPC namespace, which root creates through <c>sudo -n unshare --ipc</c> before
+    /// <c>sudo</c> runs the tool as this account, so that a server it starts keeps its System V shared memory apart and
+    /// CRIU can checkpoint it. Only Linux has IPC namespaces.
+    /// </param>
     /// <returns>The captured process result.</returns>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
         string? workingDirectory = null, bool terminateProcessTree = true, bool awaitDescendants = false,
-        Action<Process>? started = null)
+        Action<Process>? started = null, bool ipcNamespace = false)
     {
         string tool = fileName;
         IReadOnlyList<string> toolArguments = arguments;
@@ -102,7 +107,7 @@ internal sealed class PostgresServerAccount
             toolArguments = ["-c", "\"$0\" \"$@\" 0>&1; exit $?", fileName, .. arguments];
         }
 
-        if (Name is null)
+        if (Name is null && !ipcNamespace)
         {
             return ProcessRunner.RunAsync(tool, toolArguments, environment, cancellationToken, captureOutput, workingDirectory,
                 terminateProcessTree, started);
@@ -117,7 +122,12 @@ internal sealed class PostgresServerAccount
             command = ["sh", "-c", "cd -- \"$0\" && exec \"$@\"", workingDirectory, .. command];
         }
 
-        return ProcessRunner.RunAsync("sudo", ["-u", Name, "--", .. command],
+        // For a new IPC namespace, root creates it and the tool runs in it as this account. Every process between runs as
+        // root, so cancellation still finds the tool as the first process below sudo that does not.
+        string[] sudoArguments = ipcNamespace
+            ? ["-n", "--", "unshare", "--ipc", "--", "sudo", "-n", "-u", Name ?? Environment.UserName, "--", .. command]
+            : ["-u", Name!, "--", .. command];
+        return ProcessRunner.RunAsync("sudo", sudoArguments,
             new Dictionary<string, string?>(), cancellationToken, captureOutput, workingDirectory: "/", terminateProcessTree: false,
             started: started, end: sudo => EndSudoCommandAsync(sudo, terminateProcessTree));
     }
@@ -349,7 +359,7 @@ internal sealed class PostgresServerAccount
         return [.. result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal)];
     }
 
-    private static NotSupportedException CreateLinkError(string link)
+    internal static NotSupportedException CreateLinkError(string link)
         => new($"'{link}' is a link, such as a tablespace's, which a copy of the data directory would share with the original.");
 
     /// <summary>
@@ -549,7 +559,7 @@ internal sealed class PostgresServerAccount
         {
             sudo.Kill(entireProcessTree: false);
             throw new InvalidOperationException(
-                $"sudo -u {Name} did not exit within {s_commandLimit.TotalSeconds} seconds of its command being ended.");
+                $"sudo did not exit within {s_commandLimit.TotalSeconds} seconds of its command being ended.");
         }
     }
 

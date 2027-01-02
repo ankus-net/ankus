@@ -48,6 +48,11 @@ internal sealed class ConfigurationGate : IAsyncDisposable
     }
 
     /// <summary>
+    /// Gets the gate's path, which a process holds on by reading it to its end.
+    /// </summary>
+    internal string FilePath => _path;
+
+    /// <summary>
     /// Gets the configuration line that includes the gate.
     /// </summary>
     internal string Setting => "include '" + _path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal) + "'";

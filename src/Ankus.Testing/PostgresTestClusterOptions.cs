@@ -165,6 +165,43 @@ public sealed class PostgresTestClusterOptions
     }
 
     /// <summary>
+    /// Gets whether the cluster's server runs in an IPC namespace of its own, so that
+    /// <see cref="PostgresTestCluster.CheckpointAsync(CancellationToken)"/> can checkpoint it with CRIU. Only Linux has IPC
+    /// namespaces and CRIU.
+    /// </summary>
+    /// <remarks>
+    /// Root creates the namespace through passwordless <c>sudo</c> for each start, and the server then runs as its own
+    /// account. CRIU checkpoints System V shared memory only in a namespace of its own, and the server's dynamic shared
+    /// memory uses System V segments, with <c>dynamic_shared_memory_type = sysv</c>, so that a checkpoint holds it too.
+    /// The namespace's segments go away with its last process, so a server that is killed leaves none behind.
+    /// </remarks>
+    public bool Checkpointable
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets a FIFO that a checkpoint reads to its end while CRIU holds the server frozen, before the data directory is
+    /// copied, or null. Tests hold a checkpoint there.
+    /// </summary>
+    internal string? CheckpointGate
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets a FIFO that a revert reads to its end once CRIU has restored the server's processes and before it lets them
+    /// run, or null. Tests hold a revert there.
+    /// </summary>
+    internal string? RevertGate
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
     /// Gets or sets the architecture-independent PostgreSQL data directory supplied
     /// to <c>initdb -L</c>.
     /// </summary>
@@ -296,7 +333,8 @@ public sealed class PostgresTestClusterOptions
     /// <param name="dataDirectoryBase">The parent of the new cluster's data directory.</param>
     /// <param name="sharedDirectory">The directory that the new cluster's <c>initdb -L</c> reads, or null for the installation's.</param>
     /// <returns>
-    /// The new cluster's settings, with the same users, rules, TLS, logs, write-ahead log base, timeouts and environment.
+    /// The new cluster's settings, with the same users, rules, TLS, logs, write-ahead log base, checkpoints, timeouts and
+    /// environment.
     /// </returns>
     internal PostgresTestClusterOptions ForInstallation(PostgresInstallation installation, IReadOnlyList<string> configuration,
         string dataDirectoryBase, string? sharedDirectory = null) => new()
@@ -304,6 +342,7 @@ public sealed class PostgresTestClusterOptions
         Installation = installation,
         SharedDirectory = sharedDirectory,
         WalDirectoryBase = WalDirectoryBase,
+        Checkpointable = Checkpointable,
         ChosenInstallation = true,
         HostBasedAuthentication = HostBasedAuthentication,
         CertificateAuthority = CertificateAuthority,
