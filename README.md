@@ -556,6 +556,11 @@ parameter privileges, and whether row-level security applies. The checks are
 PostgreSQL's own and start no subtransaction. See
 [roles and privileges](https://ankus.net/roles-and-privileges/).
 
+`PgFileSystem` reads the size and free space of the disk that holds a path, such
+as the `pg_wal` directory that `GetWalDirectory` resolves, following symbolic
+links, junctions and mount points to the disk itself. See
+[watching disk space](https://ankus.net/background-workers/#watching-disk-space).
+
 `PgBuiltInOid` supplies typed native constants, and `PgOid` classifies values
 against an explicit or active PostgreSQL major version while preserving invalid,
 custom and built-in identity. `PgOid.ToDatum` maps the invalid tag to SQL NULL;

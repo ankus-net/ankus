@@ -229,6 +229,10 @@ replication extensions, can be written in ordinary C#:
 - [Running programs](/background-workers/#running-programs) starts a program
   such as `pg_dump` and waits for it with cancellation, where a pgrx extension
   forks or spawns it through `libc` itself.
+- [Disk space](/background-workers/#watching-disk-space) reads the free space
+  of the disk that holds a path such as `pg_wal`, following links, junctions and
+  mount points, where a pgrx extension calls `statvfs` or the Windows volume
+  functions itself.
 - [Output plugin aliases](/logical-decoding/#load-the-plugin-under-another-name)
   publish a small library that loads the extension's output plugin under a
   second name, as pglogical's `pglogical_output` does. A pgrx extension builds
