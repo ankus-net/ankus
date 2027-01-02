@@ -403,6 +403,8 @@ public sealed partial class PostgresTestCluster
             ];
             using var ending = new CancellationTokenSource();
             Task<ProcessResult> running = RootCommand.RunAsync(run, ending.Token);
+            // Task<TResult>.ConfigureAwait rejects SuppressThrowing, so the ending awaits CRIU through its Task.
+            Task ended = running;
             try
             {
                 return await running.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -417,14 +419,14 @@ public sealed partial class PostgresTestCluster
                     if (finished != running)
                     {
                         await ending.CancelAsync().ConfigureAwait(false);
-                        await ((Task)running).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        await ended.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                         throw new InvalidOperationException(
                             $"criu did not finish within ShutdownTimeout ({_options.ShutdownTimeout}) of the {operation} being canceled, and was killed.");
                     }
                 }
 
                 // The operation's cancellation is reported in place of CRIU's own result.
-                await ((Task)running).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await ended.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 throw;
             }
         }
