@@ -536,6 +536,10 @@ internal enum NativeMemoryOperation
     /// Sets another process's latch or waits on this process's latch.
     /// </summary>
     Latch = 52,
+    /// <summary>
+    /// Reads a file system's space, resolves a path or reads the data directory.
+    /// </summary>
+    FileSystem = 53,
 }
 
 /// <summary>

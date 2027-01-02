@@ -11,7 +11,7 @@ public sealed partial class NativeMemoryOperationTests
 {
     /// <summary>
     /// Every native operation has one number, which the runtime's operation of the same name also uses, and message
-    /// channels and latches keep the numbers after the one roles use.
+    /// channels, latches and file systems keep the numbers after the one roles use.
     /// </summary>
     [TestMethod]
     public void NativeAndManagedOperationsAgree()
@@ -31,6 +31,7 @@ public sealed partial class NativeMemoryOperationTests
             managed.OrderBy(static pair => pair.Key).Select(static pair => pair.Value));
         Assert.AreEqual(51, native["ANKUS_MEMORY_MESSAGE_QUEUE"]);
         Assert.AreEqual(52, native["ANKUS_MEMORY_LATCH"]);
+        Assert.AreEqual(53, native["ANKUS_MEMORY_FILE_SYSTEM"]);
     }
 
     /// <summary>

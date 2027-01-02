@@ -168,6 +168,7 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 | Error context and exit cleanup | `PgErrorContext` adds lines to errors and messages raised while it is active, including managed exceptions. `PgProcess.OnExit` runs managed callbacks at process exit through one `before_shmem_exit` callback per process. `PG_ENSURE_ERROR_CLEANUP`'s FATAL case is covered by ordinary `try`/`finally`, because Ankus unwinds managed code before reporting a FATAL raised in a backend call. | Done; context and exit-callback tests pass on PostgreSQL 13, 18 and 19 |
 | Child processes | `PgChildProcess.Run` starts a program such as `pg_dump` with `posix_spawn` (Unix) or `CreateProcessW` (Windows), without .NET `Process` and its `SIGCHLD` handling, and waits on the latch so cancellation and termination stop it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
 | Role and privilege checks | `PgRole` checks what a given role may do, such as the session user that called a `SECURITY DEFINER` function or the remote role an apply worker writes for: membership, inherited privileges, `SET ROLE`, table and column privileges and row-level security, through `is_member_of_role`, `has_privs_of_role`, `member_can_set_role`, `pg_class_aclcheck`, `pg_attribute_aclcheck` and `check_enable_rls` with no subtransaction ([#308](https://github.com/ankus-net/ankus/issues/308)). | Done; backend tests pass on PostgreSQL 13–19 (Linux x64) |
+| Disk space | `PgFileSystem.GetSpace` reads the total, free and available bytes of the file system that holds a path, following symbolic links, junctions and mount points, with `statvfs` on Linux, `statfs` on macOS and `GetDiskFreeSpaceExW` on the volume that `GetFinalPathNameByHandleW` resolves on Windows; `GetWalDirectory` resolves the data directory's `pg_wal`. Failures are .NET exceptions ([#315](https://github.com/ankus-net/ankus/issues/315)). | Done; backend tests pass on PostgreSQL 13–19 (Linux x64) and 13, 17, 18 and 19 (Windows x64) |
 | Output plugin aliases | `AnkusOutputPluginAlias` items publish a generated C library per name, such as `pglogical_output`, that loads the extension library and forwards `_PG_output_plugin_init` to its managed plugin; install and package copy it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
 | Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. A receive returns `Woken` when the latch is set and no whole message is ready. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend or worker. `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | Done; channel tests pass on PostgreSQL 13 through 19 (Linux x64), and full suites on 18 (Linux x64, macOS ARM64) and 17 (Windows x64) |
 
@@ -280,6 +281,77 @@ Earlier timings, outcomes, failed checks and superseded acceptance details remai
 in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-table-before-spi-flow-acceptance-2026-10-05).
 
 ## Active validation and work
+
+- `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
+  system that holds a path, and `GetWalDirectory` resolves the data directory's
+  `pg_wal` ([#315](https://github.com/ankus-net/ankus/issues/315)), for worf's
+  pull mode, where a hub watches the disk that holds its WAL while a spoke is
+  offline for days. Both follow symbolic links, junctions and mount points to
+  the directory itself. Linux reads `statvfs` in `f_frsize` units, as df does.
+  macOS reads `statfs`, because its `statvfs` casts 64-bit block counts to a
+  32-bit `fsblkcnt_t`, which a volume over 16 TiB of 4 KiB blocks exceeds.
+  Windows opens the path, takes the volume from
+  `GetFinalPathNameByHandleW(VOLUME_NAME_GUID)` and reads it with
+  `GetDiskFreeSpaceExW`, or reads a network share's directory; `DriveInfo`
+  would report the drive letter's disk for a junction or folder mount.
+  PostgreSQL 13 to 19 all open WAL as `pg_wal` under the absolute `DataDir`,
+  which `initdb -X` makes a symbolic link, or a junction on Windows, so
+  `GetWalDirectory` resolves `DataDir/pg_wal` with `realpath` or the final path,
+  which names a volume mounted only at a folder by that folder. The work runs in
+  the memory bridge as operation 53 with `malloc` only and no PostgreSQL call
+  that can raise. A failure returns a status and errno or `GetLastError`, and
+  managed code raises `DirectoryNotFoundException`,
+  `UnauthorizedAccessException`, `PathTooLongException` or `IOException`, as
+  .NET maps the same errors, with the path and the system's message.
+  `PgFileSystemTests` check the request encoding, block scaling, sizes past
+  `long.MaxValue`, buffer growth, invalid UTF-8 and every status against a
+  scripted bridge. `FileSystemSpaceTests` compare a backend's numbers with
+  `df -P -B1` on Linux, df and `DriveInfo` on macOS, where df's used column
+  counts only an APFS volume's own blocks, and `fsutil volume diskfree` on
+  Windows, read just before and after, within 1/64 of the file system and at
+  most 1 GiB, since other jobs write to the same disks. They cover the data
+  directory, a file and a relative path; a symbolic link to `/dev/shm` on Linux
+  and `/dev` on macOS, and a junction and a symbolic link to another volume on
+  Windows; a folder mount, which is `/dev/shm` on Linux, a disk image attached
+  at a folder on macOS and another volume's GUID path mounted in a folder on
+  Windows, as `mountvol` writes it without the mount manager's record, which
+  needs an administrator; missing paths, a link loop and an unsearchable
+  directory; and an uncaught failure, after which the session carries on.
+  Clusters with `pg_wal` moved and linked as `initdb -X` does, to `/dev/shm`, a
+  disk image, another Windows volume and a directory under a Windows folder
+  mount, report that directory and its disk, and PostgreSQL's next segment
+  appears there. In an elevated Windows process, a virtual disk mounted only at
+  a folder is read and holds a cluster's WAL as well. The worker connection
+  test checks that a worker reads its WAL disk before it connects, resolves the
+  same directory as its backend and raises `DirectoryNotFoundException` for a
+  missing path. PostgreSQL reads a junction into `MAX_PATH` wide characters,
+  and `mklink /J` stores the target a second time as its display name, so a
+  server whose `pg_wal` was an `mklink` junction to a target of about 130
+  characters stopped with "could not get junction"; `initdb` stores no display
+  name, as PowerShell's junctions do, and the tests make `pg_wal` that way.
+  Windows CI runs as a service account that may not create symbolic links or
+  attach virtual disks, and mounting a Linux tmpfs needs root, which neither CI
+  nor the LXC validation host has, so CI checks junctions, GUID folder mounts,
+  disk images and `/dev/shm`. By hand, a cluster that `initdb -X` put on a 64 MB
+  tmpfs mounted at a folder (Linux x64, PostgreSQL 18.7) and one it put on a
+  256 MB virtual disk mounted only at a folder (Windows x64, PostgreSQL 19.0)
+  reported their WAL directories, and numbers equal to df's and fsutil's.
+  HFS+ stores names decomposed, so `realpath` returns a disk image's `é` as `e`
+  and a combining accent, and the macOS check compares composed forms. The
+  CI account NETWORK SERVICE has an elevated token without being an
+  administrator, so the virtual disk test checks membership of Administrators,
+  and its temporary directory is on the checkout's volume, so the tests find
+  another volume in the account's local application data.
+  On Linux x64 with PostgreSQL 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and
+  19.0, `FileSystemSpaceTests` passed all 6 that run on Linux, and the worker
+  connection test passed on 18.7; on an LXC host whose root is a ZFS dataset,
+  with PostgreSQL 18.6, both passed as well. On Windows x64 in an elevated
+  process with PostgreSQL 13.23, 17.12, 18.7 and 19.0, all 8 passed, and
+  `PgFileSystemTests` passed 17 of 17 on Linux and Windows. #316's CI
+  (53104915227) ran all 15,647 tests on Linux x64 and macOS ARM64 with
+  PostgreSQL 18 and Windows x64 with 17, with none failed; on Windows only the
+  virtual disk test was skipped. CodeQL on the branch, with the generated C
+  (53092622613), reported no findings.
 
 - In-backend connections send data, bind parameters and bound every wait
   ([#306](https://github.com/ankus-net/ankus/issues/306)). `walrcv_*` calls wait
