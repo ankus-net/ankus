@@ -529,6 +529,14 @@ internal enum NativeMemoryOperation
     /// </summary>
     Role = 50,
     /// <summary>
+    /// Creates, attaches, sends on, receives from or detaches a message queue in dynamic shared memory.
+    /// </summary>
+    MessageQueue = 51,
+    /// <summary>
+    /// Sets another process's latch or waits on this process's latch.
+    /// </summary>
+    Latch = 52,
+    /// <summary>
     /// Reads a file system's space, resolves a path or reads the data directory.
     /// </summary>
     FileSystem = 53,

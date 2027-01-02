@@ -179,7 +179,9 @@ The handle belongs to the current backend callback and thread. Disposing it,
 or returning from the callback, releases observation storage; the worker keeps
 running. Call `Terminate()` to request shutdown, then `WaitForShutdown()` to
 observe it before disposing the handle. Keep the handle within its originating
-callback; it cannot be retained for a later SQL invocation.
+callback; it cannot be retained for a later SQL invocation. A
+[message channel](/message-queues/) paired with the worker keeps watching it
+after the call ends.
 
 ## Database work and errors
 
@@ -361,7 +363,14 @@ The extra payload preserves UTF-8, including non-ASCII characters. Static
 registration retains its original UTF-8 metadata.
 
 `Argument` preserves one native-sized unsigned value. Pass an identifier or
-other by-value data. Do not pass a process-local address. Managed static fields
-are independent in each worker. For values shared with other processes, register
-`PgAtomic<T>`, `PgShared<T>` or `PgLwLock<T>` descriptors during preload; see
-[shared memory, locks and atomics](/shared-memory/).
+other by-value data, such as a message channel's handle. Do not pass a
+process-local address. Managed static fields are independent in each worker. For
+values shared with other processes, register `PgAtomic<T>`, `PgShared<T>` or
+`PgLwLock<T>` descriptors during preload; see
+[shared memory, locks and atomics](/shared-memory/). To exchange messages with
+the backend that started a worker, see [message queues and latches](/message-queues/).
+
+`ExtraData` carries up to 128 bytes of binary data in PostgreSQL's `bgw_extra`
+field in place of the `Extra` text, which must then stay empty. The worker reads
+the whole field from `PgBackgroundWorker.ExtraData`; zero bytes follow shorter
+data.

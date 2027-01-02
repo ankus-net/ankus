@@ -9,18 +9,23 @@ Namespace: [Ankus](/api/ankus/)
 
 Assembly: `Ankus.Runtime.dll`
 
-Connects this backend to a PostgreSQL server for logical replication and SQL, through PostgreSQL's own
-<code>libpqwalreceiver</code>, as the built-in logical replication subscriber connects.
+Connects this backend to a PostgreSQL server for logical replication and SQL, through the libpq that PostgreSQL's
+own <code>libpqwalreceiver</code> loads, as the built-in logical replication subscriber connects.
 
 ```csharp
 public sealed class PgReplicationConnection : IDisposable
 ```
 
 The connection is a logical replication connection to the database the connection string names, which also runs
-ordinary SQL. It belongs to the backend that opened it, outlives transactions, and closes when disposed or when the
-backend exits. Waits wake when this backend's latch is set and honor query cancellation. Connection and protocol
-failures raise PostgreSQL errors in this backend; a failed command on the server throws
-[PgRemoteException](/api/ankus.pgremoteexception/) and leaves this backend's transaction untouched.
+ordinary SQL, or an ordinary connection. It belongs to the backend that opened it, outlives transactions, and closes
+when disposed or when the backend exits. Every wait watches the socket and this backend's latch, so a canceled
+statement, <code>statement_timeout</code> or a terminated backend ends it with the usual PostgreSQL error, and a background
+worker asked to stop gets [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception). Looking up a host name while connecting blocks
+and can't be interrupted, as in libpq; a <code>hostaddr</code> in the connection string avoids the lookup. A failed
+command on the server throws [PgRemoteException](/api/ankus.pgremoteexception/), leaves this backend's transaction untouched and keeps
+the connection usable. A timeout, a stop, a lost connection or an error raised in this backend while the connection
+is in use closes it; later calls other than [Dispose()](/api/ankus.pgreplicationconnection/#member-0f9c54c17f816124) then throw [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception).
+A [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) that times out leaves the connection open.
 
 Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -56,6 +61,7 @@ The open connection.
 Exceptions:
 
 - [PgException](/api/ankus.pgexception/): The server cannot be reached or rejects the connection.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop.
 
 <a id="member-cc4afddb49b55bca"></a>
 
@@ -71,7 +77,10 @@ Parameters:
 
 `connectionString` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-A libpq connection string naming the server and database.
+A libpq connection string naming the server and database. Its hosts are tried as
+libpq tries them: a failed or timed-out connect goes on to the next address, a server that is starting up or
+doesn't match <code>target_session_attrs</code> to the next host, and a rejected login ends the connect. Its
+<code>connect_timeout</code> limits each address, as libpq's own connect does.
 
 `applicationName` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -90,13 +99,14 @@ The open connection.
 Exceptions:
 
 - [PgException](/api/ankus.pgexception/): The server cannot be reached or rejects the connection.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop.
 
 <a id="member-7f50abf8c9547d9a"></a>
 
 ### CopyInto(uint, IReadOnlyList&lt;string&gt;?)
 
-Reads the rows of a <code>COPY ... TO STDOUT</code> started with [StartCopy(string)](/api/ankus.pgreplicationconnection/#member-c48fb8e22933dd30) into a local table, as the
-built-in subscriber's table synchronization does.
+Reads the rows of a <code>COPY ... TO STDOUT</code> started with [StartCopy(string)](/api/ankus.pgreplicationconnection/#member-c48fb8e22933dd30) into a local table, as
+the built-in subscriber's table synchronization does.
 
 ```csharp
 public long CopyInto(uint relationOid, IReadOnlyList<string>? columns = null)
@@ -119,12 +129,13 @@ The number of rows copied.
 Exceptions:
 
 - [PgException](/api/ankus.pgexception/): A row is rejected, the user lacks the privilege, or the connection failed.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No <code>COPY ... TO STDOUT</code> is in progress.
 
 The copy must use COPY's text format. The rows go through PostgreSQL's own <code>COPY FROM</code>, which checks
 constraints, fills indexes, routes rows to partitions and fires triggers as <code>session_replication_role</code>
 selects. It needs <code>INSERT</code> on the table and, like the built-in subscriber, refuses a table whose row-level
-security applies to the user. The connection runs commands again afterward. If the copy fails, the server's copy
-is left unfinished, so dispose the connection.
+security applies to the user. The connection runs commands again afterward. A failed copy raises its error in
+this backend and closes the connection.
 
 <a id="member-0f9c54c17f816124"></a>
 
@@ -135,6 +146,57 @@ Closes the connection.
 ```csharp
 public void Dispose()
 ```
+
+<a id="member-3298c83d22305810"></a>
+
+### EndCopy()
+
+Ends a <code>COPY ... FROM STDIN</code> started with [StartCopy(string)](/api/ankus.pgreplicationconnection/#member-c48fb8e22933dd30) and returns the server's command
+tag, such as <code>COPY 3</code>.
+
+```csharp
+public string EndCopy()
+```
+
+Returns: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The command tag.
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The copy failed on the server, such as for a row it rejected.
+- [PgException](/api/ankus.pgexception/): The connection failed.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No <code>COPY ... FROM STDIN</code> is in progress.
+
+<a id="member-bc04cc61189c3370"></a>
+
+### EndCopy(TimeSpan)
+
+Ends a <code>COPY ... FROM STDIN</code>, waiting up to <code class="paramref">timeout</code> for the server to finish it, and
+returns the server's command tag, such as <code>COPY 3</code>.
+
+```csharp
+public string EndCopy(TimeSpan timeout)
+```
+
+Parameters:
+
+`timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan).
+
+Returns: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The command tag.
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The copy failed on the server, such as for a row it rejected.
+- [PgException](/api/ankus.pgexception/): The connection failed.
+- [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The copy did not finish in time; the connection is closed.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
+closed.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No <code>COPY ... FROM STDIN</code> is in progress.
 
 <a id="member-a61d7281f82099cc"></a>
 
@@ -148,7 +210,35 @@ public void EndStreaming()
 
 Exceptions:
 
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the stream; the connection stays open.
 - [PgException](/api/ankus.pgexception/): The connection failed.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No streaming copy is in progress.
+
+<a id="member-e310977c7c57e584"></a>
+
+### EndStreaming(TimeSpan)
+
+Ends a streaming copy, waiting up to <code class="paramref">timeout</code> for the server to finish it.
+
+```csharp
+public void EndStreaming(TimeSpan timeout)
+```
+
+Parameters:
+
+`timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan).
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the stream, which a [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) that
+timed out or woke had not reported yet; the connection stays open.
+- [PgException](/api/ankus.pgexception/): The connection failed.
+- [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The stream did not end in time; the connection is closed.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
+closed.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No streaming copy is in progress.
 
 <a id="member-e4cee29e3b74ef32"></a>
 
@@ -170,6 +260,39 @@ Exceptions:
 
 - [PgRemoteException](/api/ankus.pgremoteexception/): The command failed on the server.
 - [PgException](/api/ankus.pgexception/): The command returned rows or started a copy, or the connection failed.
+
+<a id="member-1cdb319309566b06"></a>
+
+### Execute(string, TimeSpan, params ReadOnlySpan&lt;PgReplicationParameter&gt;)
+
+Runs a command that returns no rows, with bind parameters, waiting up to <code class="paramref">timeout</code> for it.
+
+```csharp
+public void Execute(string command, TimeSpan timeout, params ReadOnlySpan<PgReplicationParameter> parameters)
+```
+
+Parameters:
+
+`command` — [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The command text, which refers to parameters as <code>$1</code>, <code>$2</code> and so on.
+
+`timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan).
+
+`parameters` — [ReadOnlySpan&lt;PgReplicationParameter&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The bind parameters. With any, the command is one statement sent with the extended
+query protocol, which only an ordinary connection accepts.
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The command failed on the server.
+- [PgException](/api/ankus.pgexception/): The command returned rows or started a copy, or the connection failed.
+- [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The command did not finish in time; the connection is closed.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
+closed.
 
 <a id="member-e300e26e21b471e2"></a>
 
@@ -201,9 +324,90 @@ Exceptions:
 - [PgRemoteException](/api/ankus.pgremoteexception/): The query failed on the server.
 - [PgException](/api/ankus.pgexception/): The query returned another number of columns, or the connection failed.
 
-Rows need a transaction, because PostgreSQL looks up their column types in the catalog; a background worker runs
-such queries inside [RunTransaction(Action)](/api/ankus.pgbackgroundworker/#member-cc4c154898bd56ae). Commands without rows, streaming and
-copies work outside transactions.
+<a id="member-ad25d8986b99edbd"></a>
+
+### Query(string, int, TimeSpan, params ReadOnlySpan&lt;PgReplicationParameter&gt;)
+
+Runs a query with bind parameters and returns its rows as text, waiting up to <code class="paramref">timeout</code>.
+
+```csharp
+public IReadOnlyList<string?[]> Query(string query, int columns, TimeSpan timeout, params ReadOnlySpan<PgReplicationParameter> parameters)
+```
+
+Parameters:
+
+`query` — [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The query text, which refers to parameters as <code>$1</code>, <code>$2</code> and so on.
+
+`columns` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+The number of columns the query returns; a different number is an error.
+
+`timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan).
+
+`parameters` — [ReadOnlySpan&lt;PgReplicationParameter&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The bind parameters. With any, the query is one statement sent with the extended
+query protocol, which only an ordinary connection accepts.
+
+Returns: [IReadOnlyList&lt;string[]&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+Each row's values, with null for SQL NULL.
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The query failed on the server.
+- [PgException](/api/ankus.pgexception/): The query returned another number of columns, or the connection failed.
+- [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The query did not finish in time; the connection is closed.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
+closed.
+
+<a id="member-9a19a1d8aa5379a0"></a>
+
+### QueryBinary(string, int, TimeSpan, params ReadOnlySpan&lt;PgReplicationParameter&gt;)
+
+Runs a query with bind parameters and returns its rows in binary format, waiting up to
+<code class="paramref">timeout</code>.
+
+```csharp
+public IReadOnlyList<byte[]?[]> QueryBinary(string query, int columns, TimeSpan timeout, params ReadOnlySpan<PgReplicationParameter> parameters)
+```
+
+Parameters:
+
+`query` — [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The query text, which refers to parameters as <code>$1</code>, <code>$2</code> and so on.
+
+`columns` — [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+The number of columns the query returns; a different number is an error.
+
+`timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan).
+
+`parameters` — [ReadOnlySpan&lt;PgReplicationParameter&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The bind parameters.
+
+Returns: [IReadOnlyList&lt;byte[][]&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+Each row's values in their types' binary format, such as a <code>bytea</code> value's bytes, with null for
+SQL NULL.
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The query failed on the server.
+- [PgException](/api/ankus.pgexception/): The query returned another number of columns, or the connection failed.
+- [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The query did not finish in time; the connection is closed.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
+closed.
+
+The query is one statement sent with the extended query protocol, which only an ordinary connection accepts.
 
 <a id="member-f4e73f05eee48ea1"></a>
 
@@ -228,17 +432,22 @@ The message, valid until the connection's next call.
 
 Returns: [PgReplicationReceiveStatus](/api/ankus.pgreplicationreceivestatus/)
 
-Whether a message arrived, the wait timed out, the latch woke it, or the copy ended.
+Whether a message arrived, the wait timed out, the latch woke it, or the copy ended. A wait that times
+out leaves the connection open, also after the copy's data has ended while the server's result for the command
+is still due; the next call picks it up.
 
 Exceptions:
 
+- [PgRemoteException](/api/ankus.pgremoteexception/): The copy failed on the server.
 - [PgException](/api/ankus.pgexception/): The connection failed, or the query was canceled.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No copy that sends data is in progress.
 
 <a id="member-18051597e3919d58"></a>
 
 ### Send(ReadOnlySpan&lt;byte&gt;)
 
-Sends a message during a streaming copy, such as a standby status update.
+Sends a message during a copy, such as rows of a <code>COPY ... FROM STDIN</code> or a standby status update, and
+waits until it is sent.
 
 ```csharp
 public void Send(ReadOnlySpan<byte> message)
@@ -252,14 +461,49 @@ The message bytes.
 
 Exceptions:
 
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the copy; the connection stays open.
 - [PgException](/api/ankus.pgexception/): The connection failed.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No copy that accepts data is in progress.
+
+<a id="member-162bfb7a0736af11"></a>
+
+### Send(ReadOnlySpan&lt;byte&gt;, TimeSpan)
+
+Sends a message during a copy and waits up to <code class="paramref">timeout</code> until it is sent.
+
+```csharp
+public void Send(ReadOnlySpan<byte> message, TimeSpan timeout)
+```
+
+Parameters:
+
+`message` — [ReadOnlySpan&lt;byte&gt;](https://learn.microsoft.com/dotnet/api/system.readonlyspan-1)
+
+The message bytes. Rows of a text <code>COPY</code> each end with a newline, and one message
+may hold many rows.
+
+`timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan).
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The server's error ended the copy, which a [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) that
+timed out or woke had not reported yet; the connection stays open.
+- [PgException](/api/ankus.pgexception/): The connection failed.
+- [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The server did not read the message in time; the connection is
+closed.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
+closed.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): No copy that accepts data is in progress.
 
 <a id="member-c48fb8e22933dd30"></a>
 
 ### StartCopy(string)
 
-Starts a copy: <code>COPY ... TO STDOUT</code>, whose rows [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) then returns, or
-<code>START_REPLICATION</code>, which streams changes and accepts [Send(ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-18051597e3919d58).
+Starts a copy: <code>COPY ... TO STDOUT</code>, whose rows [Receive(TimeSpan, out ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-f4e73f05eee48ea1) then returns,
+<code>COPY ... FROM STDIN</code>, whose rows [Send(ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-18051597e3919d58) sends until [EndCopy()](/api/ankus.pgreplicationconnection/#member-3298c83d22305810),
+or <code>START_REPLICATION</code>, which streams changes and accepts [Send(ReadOnlySpan&lt;byte&gt;)](/api/ankus.pgreplicationconnection/#member-18051597e3919d58).
 
 ```csharp
 public void StartCopy(string command)
@@ -275,6 +519,34 @@ Exceptions:
 
 - [PgRemoteException](/api/ankus.pgremoteexception/): The command failed on the server.
 - [PgException](/api/ankus.pgexception/): The command did not start a copy, or the connection failed.
+
+<a id="member-7f4d75569525ee07"></a>
+
+### StartCopy(string, TimeSpan)
+
+Starts a copy, waiting up to <code class="paramref">timeout</code> for the server to begin it.
+
+```csharp
+public void StartCopy(string command, TimeSpan timeout)
+```
+
+Parameters:
+
+`command` — [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The command text.
+
+`timeout` — [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait, or [InfiniteTimeSpan](https://learn.microsoft.com/dotnet/api/system.threading.timeout.infinitetimespan).
+
+Exceptions:
+
+- [PgRemoteException](/api/ankus.pgremoteexception/): The command failed on the server.
+- [PgException](/api/ankus.pgexception/): The command did not start a copy, or the connection failed.
+- [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception): The copy did not start in time; the connection is closed.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): The background worker was asked to stop; the connection is
+closed.
 
 
 ## Properties

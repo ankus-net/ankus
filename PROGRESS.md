@@ -160,7 +160,7 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 
 | Capability | Design | Status |
 | --- | --- | --- |
-| Replication connection | `PgReplicationConnection`, a managed client over PostgreSQL's own `libpqwalreceiver` (`walrcv_*`), as core's subscriber uses: connect, run SQL with rows, replication commands, `COPY` out and logical streaming with feedback, waiting on the socket and latch with cancellation. `CopyInto` reads a remote `COPY` into a local table through in-process `BeginCopyFrom`, as table synchronization does. No extra native dependency on any platform. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
+| Replication connection | `PgReplicationConnection`, a managed client over the libpq that PostgreSQL's own `libpqwalreceiver` loads, with the connection keys, checks and settings core's subscriber uses: connect with `connect_timeout` for each address, run SQL with rows, bind parameters and binary results, replication commands, `COPY` in and out and logical streaming with feedback, with a timeout on every call and waits on the socket and latch that cancellation, statement timeouts and worker stops end. `CopyInto` reads a remote `COPY` into a local table through in-process `BeginCopyFrom`, as table synchronization does. No extra native dependency on any platform. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64); the deadlines, parameters and `COPY` in of [#306](https://github.com/ankus-net/ankus/issues/306) are in the active work below |
 | Relation writes and lookups | `PgRelationWriter` over `execReplication.c` (`ExecSimpleRelationInsert/Update/Delete`, `RelationFindReplTupleByIndex/Seq`) with executor state, indexes, constraints, triggers, privileges and row-level security handled as the apply worker does; locked lookups with a row's commit origin and timestamp for conflict handling. `PgReplicatedRow` carries values in replication's text or binary form through type input and receive functions, with defaults and unchanged values. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
 | Replication origins | `PgReplicationOrigin` and `PgLsn`: create, find, drop, session setup and reset, per-transaction remote commit, progress and advance over `replorigin_*`, with the checks of the `pg_replication_origin_*` SQL functions and PostgreSQL 19's renamed origin state. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
 | Long-lived worker transactions | `PgBackgroundWorker.RunTransaction` already keeps one transaction open across any number of receives, latch waits and changes inside its callback, with Ankus's rollback and recovery rules. A port applies each remote transaction in one callback, from its begin message to its commit. | Done; the subscriber sample applies every remote transaction this way, and its backend test passes in CI on Linux x64, macOS ARM64 and Windows x64 |
@@ -170,6 +170,7 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 | Role and privilege checks | `PgRole` checks what a given role may do, such as the session user that called a `SECURITY DEFINER` function or the remote role an apply worker writes for: membership, inherited privileges, `SET ROLE`, table and column privileges and row-level security, through `is_member_of_role`, `has_privs_of_role`, `member_can_set_role`, `pg_class_aclcheck`, `pg_attribute_aclcheck` and `check_enable_rls` with no subtransaction ([#308](https://github.com/ankus-net/ankus/issues/308)). | Done; backend tests pass on PostgreSQL 13–19 (Linux x64) |
 | Disk space | `PgFileSystem.GetSpace` reads the total, free and available bytes of the file system that holds a path, following symbolic links, junctions and mount points, with `statvfs` on Linux, `statfs` on macOS and `GetDiskFreeSpaceExW` on the volume that `GetFinalPathNameByHandleW` resolves on Windows; `GetWalDirectory` resolves the data directory's `pg_wal`. Failures are .NET exceptions ([#315](https://github.com/ankus-net/ankus/issues/315)). | Done; backend tests pass on PostgreSQL 13–19 (Linux x64) and 13, 17, 18 and 19 (Windows x64) |
 | Output plugin aliases | `AnkusOutputPluginAlias` items publish a generated C library per name, such as `pglogical_output`, that loads the extension library and forwards `_PG_output_plugin_init` to its managed plugin; install and package copy it. | Done; backend tests pass on PostgreSQL 13, 18 and 19 (Linux x64) |
+| Message queues and latches | `PgMessageChannel` passes messages of any size both ways between a backend and the dynamic worker it starts, over a pair of `shm_mq` queues in a dynamic shared memory segment whose mapping is pinned for the session. Sends and receives use no-wait `shm_mq` calls between latch waits, so cancellation, `statement_timeout` and termination end them; a worker gets `Terminated` instead. `SetWorker` keeps the worker's handle so a worker that stops before attaching ends the backend's waits. A receive returns `Woken` when the latch is set and no whole message is ready. `PgLatch` sets another process's latch by PID, including workers outside the process array, and waits on its own in a backend or worker. `ExtraData` passes up to 128 bytes in `bgw_extra` ([#307](https://github.com/ankus-net/ankus/issues/307)). | Done; channel tests pass on PostgreSQL 13 through 19 (Linux x64), and full suites on 18 (Linux x64, macOS ARM64) and 17 (Windows x64) |
 
 Order: the replication connection first, tested against the test cluster
 itself, then relation writes, origins and long-lived worker transactions. The
@@ -351,6 +352,94 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   PostgreSQL 18 and Windows x64 with 17, with none failed; on Windows only the
   virtual disk test was skipped. CodeQL on the branch, with the generated C
   (53092622613), reported no findings.
+
+- In-backend connections send data, bind parameters and bound every wait
+  ([#306](https://github.com/ankus-net/ankus/issues/306)). `walrcv_*` calls wait
+  without a deadline, and a stopping worker stayed in them, so
+  `PgReplicationConnection` now drives the libpq that `libpqwalreceiver` loads
+  in nonblocking mode, with each version's `libpqrcv_connect` keys, connection
+  string checks (the 16+ syntax check and the proxy option safelist of patched
+  minors), settings, secure search path and notice handling. `Connect` splits
+  the host list as libpq does, looks up each host name when its turn comes,
+  after a check for interrupts and a stop, and gives each address its own
+  `connect_timeout`. It follows `PQconnectPoll`: a failed or timed-out connect
+  goes on to the next address, SQLSTATE `57P03` (from libpq 14) or a
+  `target_session_attrs` mismatch to the next host, and a rejected login ends
+  the connect. Each attempt names one address and a sentinel host with port 0,
+  which libpq reaches, and rejects without a connection, only when it would go
+  on. A host name lookup blocks, as in libpq, and `hostaddr` avoids it.
+  `Execute`, `Query`, `QueryBinary`, `StartCopy`, `Send`, `EndCopy` and
+  `EndStreaming` take a timeout, and every wait watches the socket and latch, so
+  a cancel or `statement_timeout` raises its error and a worker asked to stop
+  gets `OperationCanceledException`; a timeout throws `TimeoutException`, and
+  both close the connection. `Receive` returns `TimedOut` with the connection
+  open, also after a copy's data has ended while the command's result is still
+  due, which the next `Receive` picks up, and `TimeSpan.Zero` never waits. When
+  a server's error ended a stream that way, `EndStreaming` or `Send` waits for
+  the rest of the result and throws the first error as `PgRemoteException` with
+  the connection open. A command's result waits in the connection while the next
+  one arrives, so an error raised in that wait leaves it for the close to free.
+  `PgReplicationParameter` carries text or binary bind parameters with type
+  OIDs, `QueryBinary` returns binary values as bytes, `StartCopy` accepts
+  `COPY ... FROM STDIN`, and `EndCopy` returns the command tag.
+  `PgRemoteException` carries the server's detail, hint and context, and its
+  SQLSTATE now on PostgreSQL 13 too. A worker between transactions recovers from
+  a cancel during a call and can connect again. Backend tests round-trip text,
+  binary, bytea and NULL parameters and binary results, refuse parameters on a
+  replication connection, check every remote error field, copy rows in with a
+  rejected row's error and context, time out commands, queries and a send to a
+  server that stopped reading, end command, query and send waits with a cancel
+  or a statement timeout, connect to a loopback listener that drops connection
+  requests (a full listen queue on Linux and macOS, conditional accept on
+  Windows) alone and first in a host list, refuse an invalid timeout and an
+  option outside the safelist, and terminate a background worker during its
+  connect, command, query, send and end of copy, checking that it exits cleanly
+  without a restart; a canceled worker reconnects and records its query. A fake
+  server on loopback rejects a login first in a host list, which ends the
+  connect there; fails `target_session_attrs=read-write` before an unresolvable
+  host and a rejecting one, whose messages then arrive in host order; answers
+  `57P03` on every address of `localhost`, with one connection made; and holds
+  back a copy's CommandComplete and ReadyForQuery, where `Receive` with no
+  timeout and with one second returns `TimedOut` and the next call gets `Ended`;
+  and fails a stream with an error while it holds back ReadyForQuery, where
+  `EndStreaming` and `Send` after a `Receive` that timed out or woke throw the
+  server's error, also when a second error follows, and the connection runs
+  commands again. Commands and queries canceled, timed out or ended by
+  `statement_timeout` after their first result leave the session and a new
+  connection working, and on Linux 16 of them grow glibc's allocated bytes by
+  less than four results. Unit tests cover the parameter block and timeout
+  conversion. Before these fixes the full suite passed in CI at 7308f86 on Linux
+  x64 and macOS ARM64 with PostgreSQL 18.7 and on Windows x64 with 17.12, 15,623
+  tests across the six test projects in each job with none failed. At b272b35
+  each job ran 15,635 tests; macOS passed, and on Linux and Windows `Receive`
+  with one second returned `Woken` after 155 and 632 ms. Another test had
+  dropped a database on the shared cluster, and from PostgreSQL 15
+  `DROP DATABASE` waits on a process signal barrier that sets every backend's
+  latch: on a Debian Linux x64 host it woke a waiting `Receive` with 18.7, where
+  `CREATE DATABASE` and `SELECT 1` did not, and it did not with 13.23. The test
+  now receives again after a wake. The full suite passes on that host with 18.7
+  (15,640 tests, none failed, 60 skipped), where every server loads libpq 19,
+  and there the connection tests before the second-error test, the subscriber
+  sample, the replication benchmark and the worker cancellation tests pass with
+  13.23, 14.25, 15.20, 16.16, 17.12 and 19.0. The 48 connection tests pass
+  locally on Linux x64 with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0,
+  each with its own release's libpq, and on Windows x64 with 13.23, 17.12 and
+  19.0, where the memory test is Linux only. On the Debian host the bridge from
+  7308f86 fails six of the new tests: the rejected login connects through the
+  next host, the lookup's message comes before the first host's, both addresses
+  of `localhost` get a connection, `Receive` with one second throws
+  `TimeoutException`, `Receive` with no timeout waits 30 seconds for the held
+  result and returns `Ended`, and 16 ended commands grow glibc's allocated bytes
+  by 16.8 MB. The bridge from b272b35 fails the four stream error tests with one
+  error, where `EndStreaming` and `Send` report "no COPY in progress" and close
+  the connection, and without its first-error rule the current bridge reports
+  the second error as "unexpected result after CommandComplete" and closes the
+  connection. The generated C compiles with Clang and MSVC against the 13.23,
+  14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 headers, with MSVC against 17.11 and
+  18.6, and with GCC in the allocator fault fixture, which rejected the first
+  per-host lookup for a variable `longjmp` could clobber; CodeQL reported no C
+  or C# findings at 7308f86 and no C# findings at b272b35.
+
 - `PgRole` finds roles and checks what a given role may do
   ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,
   where a hub's `SECURITY DEFINER` functions identify a spoke by its session
@@ -397,6 +486,74 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   CodeQL on the branch (52953436172), including the generated C, reported no
   findings. Full suites on Linux x64 with PostgreSQL 13.23 and 19.0 ran all
   15,622 tests with none failed and exit code 0.
+
+- Message channels and latch wakeups
+  ([#307](https://github.com/ankus-net/ankus/issues/307)), for worf's pull mode
+  ([ankus-net/worf#46](https://github.com/ankus-net/worf/issues/46)).
+  `PgMessageChannel.Create` makes a dynamic shared memory segment with two
+  `shm_mq` queues, one each way, attaches the creator and pins the mapping, so
+  the channel outlives the SQL call. A worker given `Handle` as its argument
+  attaches as the only peer, claimed with an atomic flag in the segment.
+  `SetWorker` passes the worker's `BackgroundWorkerHandle` to both queues and
+  keeps its memory after the call's lease ends, so a worker that fails to start
+  or stops before attaching ends the backend's waits with `Detached`. `Send` and
+  `Receive` call `shm_mq_send` (with `force_flush` from PostgreSQL 15) and
+  `shm_mq_receive` without waiting, then wait on the latch as
+  `MessageQueueSend` or `MessageQueueReceive`, so messages larger than the
+  queue pass in pieces and cancellation, `statement_timeout`, termination and
+  timeouts end every wait. A receive that finds the latch set and no whole
+  message ready returns `Woken`, as `PgReplicationConnection.Receive` does, so
+  a process can wait for a message and a `PgLatch.Set` wakeup together. A
+  receive clears the latch each time its wait finds it set, so a wakeup that
+  comes with a message is returned as `Success` and gone, and callers check
+  their condition after every receive, as after a send, which keeps waiting and
+  clears a wakeup. The queue also sets the latch as the other side writes and
+  reads. Queue and latch waits reset the latch only when `WaitLatch` reports
+  `WL_LATCH_SET`, as the logical apply worker does after its timed wait, because
+  a reset after a timeout loses a wakeup that comes between the two. `shm_mq`'s
+  own waits on 13 through 19 reset unconditionally, but they have no timeout. A
+  send that ends early must be repeated with the same bytes. In a
+  worker a termination request returns `Terminated`, and a cancellation outside
+  a transaction is recovered as for `PgBackgroundWorker.Wait`. `PgLatch.Set`
+  looks a PID up with `BackendPidGetProc` and then every `PGPROC`, which finds
+  workers without database access, and `PgLatch.Wait` waits on the caller's
+  latch in a backend or a worker. `PgBackgroundWorkerOptions.ExtraData` and
+  `PgBackgroundWorker.ExtraData` carry the 128-byte `bgw_extra` field. The
+  native operations are numbers 51 and 52, after the role operation's 50
+  ([#311](https://github.com/ankus-net/ankus/pull/311)), and a generator test
+  checks that each native operation number matches the runtime's. pgrx has no
+  counterpart. The `ankus_message_channel` test extension's 23 integration
+  tests cover messages of 0 bytes to 3 MB through 1,024-byte queues both ways, a
+  worker that exits partway through a message, a backend session that ends
+  partway through one, cancellation and termination of each side while it
+  waits to send and to receive, `statement_timeout`, timeouts with the resend
+  rule, a worker that stops before attaching, a refused second peer, segment
+  removal at session end and after `Dispose`, a backend woken in `Receive` by
+  `PgLatch.Set` from another session and a send that keeps waiting through one,
+  latch wakeups of a backend and of a worker outside the process array, a
+  wakeup that comes with the worker's echo, and wakeups that come as a timed
+  receive, send and latch wait time out. For the last two the test pauses the
+  backend's process in its wait (`SIGSTOP` on Linux and macOS,
+  `NtSuspendProcess` on Windows) while another session sets its latch, so the
+  echo and the timeout come before the backend runs again. The receive then
+  returns the echo with the latch clear, and the backend sees the signal only
+  because it checks before every receive. Linux ends a paused wait with
+  `EINTR`, and PostgreSQL then reports the timeout that passed, so on Linux each
+  timed wait must return `TimedOut` or false with the latch still set. A wait
+  that one of PostgreSQL's own wakeups ends before the pause is tried again, up
+  to three times. With the unconditional reset and a loop that checked only
+  after `Woken`, all four failed on PostgreSQL 18.7: each timed wait returned
+  with the latch clear, and the signal was seen only after an unrelated wakeup
+  almost 10 seconds later. With the change, on Linux x64 (Debian 13, SDK
+  10.0.405) the 23 tests passed on each of PostgreSQL 13.23, 14.25, 15.20,
+  16.16, 17.12 and 19.0 with exit code 0, and on Windows x64 with PostgreSQL
+  17.7 they passed 23 of 23 with exit code 0. After merging #311, the complete
+  PostgreSQL 18.7 suite ran 15,654 tests with none failed and exit code 0. At
+  the previous commit, #312's CI (53045635691) ran all 15,630 tests on Linux
+  x64 and macOS ARM64 with PostgreSQL 18 and Windows x64 with PostgreSQL 17
+  with none failed, and CodeQL (53045635688, and 53045721093 for the C
+  analysis) reported no findings.
+
 - C#'s updated memory safety rules reject `unsafe` on a type and make only an
   `unsafe` block an unsafe context, so 51 of the 56 sample and test extensions
   failed to build with them on, 857 of 1,076 errors in generated code
