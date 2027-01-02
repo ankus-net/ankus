@@ -15,6 +15,11 @@ namespace Ankus.Testing;
 /// </summary>
 internal sealed class PostgresServerAccount
 {
+    /// <summary>
+    /// How long a brief command, such as one that reads a file or sends a signal, may take.
+    /// </summary>
+    private static readonly TimeSpan s_commandLimit = TimeSpan.FromMinutes(2);
+
     private PostgresServerAccount(string? name) => Name = name;
 
     /// <summary>
@@ -244,13 +249,10 @@ internal sealed class PostgresServerAccount
 
         string[] arguments = ["sh", "-c", "if test -e \"$1\"; then exec cat -- \"$1\"; fi", "sh", path];
         using Process process = StartSudo(arguments, redirectInput: false);
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        string text = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
+        (string text, string error) = CompleteBriefly(process, arguments);
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException(
-                $"sudo -u {Name} could not read '{path}' (exit {process.ExitCode}): {error.GetAwaiter().GetResult()}");
+            throw new InvalidOperationException($"sudo -u {Name} could not read '{path}' (exit {process.ExitCode}): {error}");
         }
 
         return text;
@@ -362,13 +364,10 @@ internal sealed class PostgresServerAccount
 
         string[] arguments = ["sh", "-c", "if test -e \"$1\"; then echo yes; fi", "sh", path];
         using Process process = StartSudo(arguments, redirectInput: false);
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        string text = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
+        (string text, string error) = CompleteBriefly(process, arguments);
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException(
-                $"sudo -u {Name} could not check '{path}' (exit {process.ExitCode}): {error.GetAwaiter().GetResult()}");
+            throw new InvalidOperationException($"sudo -u {Name} could not check '{path}' (exit {process.ExitCode}): {error}");
         }
 
         return text.Trim() == "yes";
@@ -384,13 +383,22 @@ internal sealed class PostgresServerAccount
     /// <param name="signal">The signal's name without its <c>SIG</c> prefix, such as <c>STOP</c>.</param>
     /// <param name="processes">The process IDs.</param>
     /// <returns>A task completing once the signals are sent.</returns>
-    internal Task SignalAsync(string signal, IReadOnlyCollection<int> processes)
+    /// <exception cref="InvalidOperationException"><c>kill</c> had not finished within two minutes.</exception>
+    internal async Task SignalAsync(string signal, IReadOnlyCollection<int> processes)
     {
         string[] arguments =
         [
             "-c", "kill -s \"$0\" \"$@\"", signal, .. processes.Select(static process => process.ToString(CultureInfo.InvariantCulture)),
         ];
-        return RunAsync("/bin/sh", arguments, new Dictionary<string, string?>(), CancellationToken.None);
+        using var limit = new CancellationTokenSource(s_commandLimit);
+        try
+        {
+            await RunAsync("/bin/sh", arguments, new Dictionary<string, string?>(), limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"kill -s {signal} did not finish within {s_commandLimit.TotalSeconds} seconds.");
+        }
     }
 
     /// <summary>
@@ -407,12 +415,10 @@ internal sealed class PostgresServerAccount
 
         string[] arguments = ["rm", "-rf", "--", path];
         using Process process = StartSudo(arguments, redirectInput: false);
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
+        (_, string error) = CompleteBriefly(process, arguments);
         if (process.ExitCode != 0)
         {
-            throw new IOException($"sudo -u {Name} could not delete '{path}' (exit {process.ExitCode}): {error.GetAwaiter().GetResult()}");
+            throw new IOException($"sudo -u {Name} could not delete '{path}' (exit {process.ExitCode}): {error}");
         }
     }
 
@@ -425,6 +431,27 @@ internal sealed class PostgresServerAccount
     private Task<ProcessResult> RunSudoAsync(string[] arguments, CancellationToken cancellationToken)
         => ProcessRunner.RunAsync("sudo", ["-u", Name!, "--", .. arguments], new Dictionary<string, string?>(), cancellationToken,
             workingDirectory: "/", terminateProcessTree: false);
+
+    /// <summary>
+    /// Waits for a brief <c>sudo</c> command and reads its output, ending <c>sudo</c> once two minutes pass.
+    /// </summary>
+    /// <param name="process">The running <c>sudo</c> process, whose output is redirected.</param>
+    /// <param name="arguments">The command that <c>sudo</c> runs, for the error message.</param>
+    /// <returns>The command's standard output and standard error.</returns>
+    /// <exception cref="InvalidOperationException">The command had not finished when the limit passed.</exception>
+    private (string Output, string Error) CompleteBriefly(Process process, string[] arguments)
+    {
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(s_commandLimit) || !Task.WaitAll([output, error], s_commandLimit))
+        {
+            process.Kill(entireProcessTree: false);
+            throw new InvalidOperationException(
+                $"sudo -u {Name} {string.Join(' ', arguments)} did not finish within {s_commandLimit.TotalSeconds} seconds.");
+        }
+
+        return (output.Result, error.Result);
+    }
 
     private Process StartSudo(string[] arguments, bool redirectInput)
     {

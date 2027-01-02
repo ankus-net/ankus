@@ -9,20 +9,54 @@ using System.Threading.Tasks;
 namespace Ankus.Testing;
 
 /// <summary>
-/// Reads the process table on Linux and macOS to find the processes of a <c>pg_ctl start</c> or of <c>pg_upgrade</c>
-/// and to tell when they have stopped.
+/// Reads the process table on Linux and macOS to find the server that a <c>pg_ctl start</c> runs or the processes of
+/// <c>pg_upgrade</c>, and to tell when they have stopped.
 /// </summary>
 internal static class ServerProcessTree
 {
     /// <summary>
-    /// Lists a process and its descendants, leaving out those running as root. PostgreSQL refuses to run as root, so
-    /// those are <c>sudo</c>'s own.
+    /// Lists the processes that <c>pg_ctl</c>, or the shell that runs <c>pg_upgrade</c>, has started, waiting until it
+    /// has started one or has exited. That process and <c>sudo</c>, which this process started, are left out.
     /// </summary>
-    /// <param name="root">The <c>pg_ctl</c> or <c>pg_upgrade</c> process, or the <c>sudo</c> process that runs it.</param>
-    /// <param name="cancellationToken">Cancels reading the process table.</param>
-    /// <returns>The process IDs, parents before their children.</returns>
-    internal static async Task<int[]> FindAsync(int root, CancellationToken cancellationToken)
-        => [.. Walk(await ReadAsync(cancellationToken).ConfigureAwait(false), root)];
+    /// <remarks>
+    /// On macOS, <c>waitid</c> reports a stopped child as waitable even when asked only for children that have exited,
+    /// and .NET 10 then checks that child again and again without reaping any other. A stopped child of the test host
+    /// therefore stalls every process it runs, so only processes below <c>pg_ctl</c> or the shell are ever stopped.
+    /// </remarks>
+    /// <param name="root">The <c>pg_ctl</c> process or the shell, or the <c>sudo</c> process that runs it.</param>
+    /// <param name="limit">How long it may take to start a process.</param>
+    /// <returns>The process IDs, parents before their children, or none once it has exited.</returns>
+    /// <exception cref="InvalidOperationException">It had not started a process when the limit passed.</exception>
+    internal static async Task<int[]> FindServerAsync(int root, TimeSpan limit)
+    {
+        using var timeout = new CancellationTokenSource(limit);
+        try
+        {
+            while (true)
+            {
+                Dictionary<int, Entry> table = await ReadAsync(timeout.Token).ConfigureAwait(false);
+                // PostgreSQL refuses to run as root, so the first process below sudo's own that runs as another user is
+                // pg_ctl or the shell, and the processes below it are the server's or pg_upgrade's.
+                List<int> tree = Walk(table, root);
+                if (tree.Count == 0 || HasExited(table[tree[0]]))
+                {
+                    return [];
+                }
+
+                int[] server = [.. tree.Skip(1).Where(process => !HasExited(table[process]))];
+                if (server.Length > 0)
+                {
+                    return server;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"pg_ctl process {root} did not start the postmaster within {limit.TotalSeconds} seconds.");
+        }
+    }
 
     /// <summary>
     /// Lists a process's descendants that have not exited, leaving out those running as root.
@@ -33,7 +67,7 @@ internal static class ServerProcessTree
     internal static async Task<int[]> FindDescendantsAsync(int process, CancellationToken cancellationToken)
     {
         Dictionary<int, Entry> table = await ReadAsync(cancellationToken).ConfigureAwait(false);
-        return [.. Walk(table, process).Where(found => found != process && table[found].State is not ('Z' or 'X'))];
+        return [.. Walk(table, process).Where(found => found != process && !HasExited(table[found]))];
     }
 
     /// <summary>
@@ -67,6 +101,11 @@ internal static class ServerProcessTree
     }
 
     /// <summary>
+    /// Tells whether a process has exited and waits for its parent to reap it, which leaves it in state Z or X.
+    /// </summary>
+    private static bool HasExited(Entry entry) => entry.State is 'Z' or 'X';
+
+    /// <summary>
     /// Waits until each process has stopped or exited, so none of them runs again before it is continued. A process
     /// stopped by a signal is in state T, and one stopped under a debugger in t.
     /// </summary>
@@ -93,23 +132,26 @@ internal static class ServerProcessTree
     /// </summary>
     private static async Task WaitForStatesAsync(IReadOnlyCollection<int> processes, string states, string verb, TimeSpan limit)
     {
-        long deadline = Environment.TickCount64 + (long)limit.TotalMilliseconds;
-        while (true)
+        using var timeout = new CancellationTokenSource(limit);
+        int[] remaining = [.. processes];
+        try
         {
-            Dictionary<int, Entry> table = await ReadAsync(CancellationToken.None).ConfigureAwait(false);
-            int[] remaining = [.. processes.Where(process => table.TryGetValue(process, out Entry entry) && !states.Contains(entry.State))];
-            if (remaining.Length == 0)
+            while (true)
             {
-                return;
-            }
+                Dictionary<int, Entry> table = await ReadAsync(timeout.Token).ConfigureAwait(false);
+                remaining = [.. processes.Where(process => table.TryGetValue(process, out Entry entry) && !states.Contains(entry.State))];
+                if (remaining.Length == 0)
+                {
+                    return;
+                }
 
-            if (Environment.TickCount64 >= deadline)
-            {
-                throw new InvalidOperationException(
-                    $"Processes {string.Join(", ", remaining)} did not {verb} within {limit.TotalSeconds} seconds.");
+                await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token).ConfigureAwait(false);
             }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(10)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(
+                $"Processes {string.Join(", ", remaining)} did not {verb} within {limit.TotalSeconds} seconds.");
         }
     }
 

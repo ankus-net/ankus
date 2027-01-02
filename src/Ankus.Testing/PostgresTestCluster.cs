@@ -532,8 +532,8 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
     /// A start that times out or is canceled returns once the new server has written <c>postmaster.pid</c> or has
     /// exited, and <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> or disposal then stops a server
     /// that is still starting. A server that has not written the file within
-    /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended with <c>pg_ctl</c>, which leaves no shared
-    /// memory behind because PostgreSQL creates it only after writing the file.
+    /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended, which leaves no shared memory behind because
+    /// PostgreSQL creates it only after writing the file.
     /// </remarks>
     /// <param name="cancellationToken">
     /// Cancels waiting and ends <c>pg_ctl</c> once the new server has written <c>postmaster.pid</c> or has exited; the
@@ -1159,7 +1159,7 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
             {
                 // A stop or disposal finds the server through postmaster.pid, so pg_ctl ends only once the new
                 // postmaster has written it or pg_ctl has seen the postmaster exit. A server that has not written it
-                // within ShutdownTimeout is ended with pg_ctl.
+                // within ShutdownTimeout is ended.
                 using (var waiting = new CancellationTokenSource(_options.ShutdownTimeout, _options.TimeProvider))
                 {
                     if (!await WaitForPostmasterAsync(starting, previous, startedAt, waiting.Token).ConfigureAwait(false))
@@ -1169,8 +1169,11 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
                 }
 
                 await ending.CancelAsync().ConfigureAwait(false);
-                Task ended = starting;
-                await ended.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (await Task.WhenAny(starting, Task.Delay(s_statusTimeout, CancellationToken.None)).ConfigureAwait(false) != starting)
+                {
+                    throw new InvalidOperationException($"pg_ctl did not exit within {s_statusTimeout.TotalSeconds} seconds of being ended.");
+                }
+
                 throw;
             }
 
@@ -1217,15 +1220,15 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
     }
 
     /// <summary>
-    /// Ends a starting server that has not written <c>postmaster.pid</c>, together with <c>pg_ctl</c>, which is still
-    /// its parent, unless the server writes the file before it can be stopped.
+    /// Ends a starting server that has not written <c>postmaster.pid</c>, unless the server writes the file before it can
+    /// be stopped.
     /// </summary>
     /// <remarks>
     /// PostgreSQL writes <c>postmaster.pid</c> before it creates shared memory, so a server ended without the file
-    /// leaves no segment behind. On Linux and macOS the processes are first stopped, and the file is checked once more
-    /// while none of them can run. A server that wrote it in between is continued, and a stop or disposal shuts it down.
-    /// Windows frees a server's shared memory with its last process, so there <c>pg_ctl</c>'s process tree is ended at
-    /// once.
+    /// leaves no segment behind. On Linux and macOS the server's processes are first stopped, and the file is checked
+    /// once more while none of them can run. A server that wrote it in between is continued, and a stop or disposal
+    /// shuts it down. <c>pg_ctl</c> goes on running and exits once it sees an ended server exit. Windows frees a
+    /// server's shared memory with its last process, so there <c>pg_ctl</c>'s process tree is ended at once.
     /// </remarks>
     /// <param name="pgCtlId">
     /// The ID of the process that runs <c>pg_ctl start</c>, which is <c>sudo</c> for another account.
@@ -1245,8 +1248,8 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
             return;
         }
 
-        using var listing = new CancellationTokenSource(s_statusTimeout);
-        int[] processes = await ServerProcessTree.FindAsync(pgCtlId, listing.Token).ConfigureAwait(false);
+        // An empty list means that pg_ctl exited on its own, once its server had.
+        int[] processes = await ServerProcessTree.FindServerAsync(pgCtlId, s_statusTimeout).ConfigureAwait(false);
         await EndUnlessWrittenAsync(processes, () => HasNewPostmasterFile(previous, startedAt)).ConfigureAwait(false);
     }
 
@@ -1291,7 +1294,9 @@ public sealed partial class PostgresTestCluster : IAsyncDisposable
     /// Stops a starting server's processes on Linux or macOS and checks whether the server has written
     /// <c>postmaster.pid</c> while none of them can run, then continues them if it has and kills them if it has not.
     /// </summary>
-    /// <param name="processes">The server's processes and the <c>pg_ctl</c> that is still its parent.</param>
+    /// <param name="processes">
+    /// The server's processes, which this process did not start, or none when no server remains.
+    /// </param>
     /// <param name="written">Tells whether the server has written the file.</param>
     /// <returns>A task completing once the processes have been continued or have exited.</returns>
     private async Task EndUnlessWrittenAsync(int[] processes, Func<bool> written)

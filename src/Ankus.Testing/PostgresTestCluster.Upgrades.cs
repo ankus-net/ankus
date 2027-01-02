@@ -362,11 +362,10 @@ public sealed partial class PostgresTestCluster
             }
             else
             {
-                using var listing = new CancellationTokenSource(s_statusTimeout);
                 // The first process that is not sudo's own is the shell that waits for pg_upgrade's descendants, and
                 // pg_upgrade is its child. Stopping pg_upgrade leaves every process that this one or sudo started
                 // running, which on macOS keeps this process able to reap its other children.
-                tool = [.. (await ServerProcessTree.FindAsync(toolId, listing.Token).ConfigureAwait(false)).Skip(1).Take(1)];
+                tool = [.. (await ServerProcessTree.FindServerAsync(toolId, s_statusTimeout).ConfigureAwait(false)).Take(1)];
                 if (tool.Length > 0)
                 {
                     await _account.SignalAsync("STOP", tool).ConfigureAwait(false);

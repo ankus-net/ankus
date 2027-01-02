@@ -19,6 +19,12 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
     private static readonly TimeSpan s_heldStartupTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>
+    /// How long a start or stop that the test has released, canceled or let run out of time may take to finish. One that
+    /// takes longer fails the test with a <see cref="TimeoutException"/>.
+    /// </summary>
+    private static readonly TimeSpan s_endLimit = TimeSpan.FromMinutes(2);
+
+    /// <summary>
     /// An immediate shutdown ends the server without a checkpoint. The next start recovers from the write-ahead log on
     /// the same data directory and port, keeping committed rows and losing the open transaction's.
     /// </summary>
@@ -113,7 +119,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             Task stopping = cluster.StopAsync(cancellationToken: token);
             InvalidOperationException overlapping = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => cluster.StartAsync(token));
             Assert.AreEqual("Another stop or start of this cluster has not finished.", overlapping.Message);
-            await stopping;
+            await stopping.WaitAsync(s_endLimit, token);
             InvalidOperationException stopped = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
                 () => cluster.StopAsync(cancellationToken: token));
             Assert.AreEqual("The cluster's server is not running.", stopped.Message);
@@ -220,7 +226,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             using ServerFootprint footprint = ServerFootprint.Read(attempt.DataDirectory);
             Assert.AreEqual(1, clock.Expire());
             await File.WriteAllTextAsync(Path.Join(gate.FullName, "release"), string.Empty, token);
-            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting);
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting.WaitAsync(s_endLimit, token));
             AssertStartupTimeout(error, options, attempt.LogFilePath);
             Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
             await footprint.AssertGoneAsync(attempt, token);
@@ -255,7 +261,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
                 using ServerFootprint footprint = ServerFootprint.Read(cluster.DataDirectory);
                 Assert.AreEqual(1, clock.Expire());
                 await File.WriteAllTextAsync(Path.Join(gate.FullName, "release"), string.Empty, token);
-                InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting);
+                InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting.WaitAsync(s_endLimit, token));
                 AssertStartupTimeout(error, options, cluster.LogFilePath);
                 Assert.IsFalse(token.IsCancellationRequested);
                 await cluster.DisposeAsync();
@@ -296,7 +302,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
         await canceling.CancelAsync();
         await AssertStartWaitsAsync(starting, TimeSpan.FromSeconds(1), token);
         gate.Release();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => starting);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => starting.WaitAsync(s_endLimit, token));
         Assert.IsNotNull(attempt);
         Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
         using ServerFootprint footprint = ServerFootprint.FromLog(attempt);
@@ -324,7 +330,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             await canceling.CancelAsync();
             await AssertStartWaitsAsync(restarting, TimeSpan.FromSeconds(1), token);
             gate.Release();
-            await Assert.ThrowsAsync<OperationCanceledException>(() => restarting);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => restarting.WaitAsync(s_endLimit, token));
             using ServerFootprint footprint = ServerFootprint.Read(cluster.DataDirectory);
             await cluster.StopAsync(cancellationToken: token);
             await footprint.AssertGoneAsync(cluster, token);
@@ -354,7 +360,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
         Assert.AreEqual(1, clock.Expire());
         await AssertStartWaitsAsync(starting, options.StartupTimeout + TimeSpan.FromSeconds(2), token);
         gate.Release();
-        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting);
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting.WaitAsync(s_endLimit, token));
         AssertHeldStartupTimeout(error, options, attempt.LogFilePath);
         Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
         await footprint.AssertGoneAsync(attempt, token);
@@ -384,7 +390,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             Assert.AreEqual(1, clock.Expire());
             await AssertStartWaitsAsync(restarting, options.StartupTimeout + TimeSpan.FromSeconds(2), token);
             gate.Release();
-            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting);
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting.WaitAsync(s_endLimit, token));
             AssertHeldStartupTimeout(error, options, cluster.LogFilePath);
             Assert.IsFalse(token.IsCancellationRequested);
             await cluster.StopAsync(cancellationToken: token);
@@ -422,7 +428,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
             using ServerFootprint footprint = await ServerFootprint.FindStartingAsync(attempt.DataDirectory, token);
             Assert.AreEqual(1, clock.Expire());
             await ExpireWaitAsync(clock, starting, token);
-            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting);
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => starting.WaitAsync(s_endLimit, token));
             AssertHeldStartupTimeout(error, options, attempt.LogFilePath);
             Assert.IsFalse(Directory.Exists(attempt.DataDirectory));
             await footprint.AssertGoneAsync(token);
@@ -467,7 +473,7 @@ public sealed class PostgresTestClusterRestartTests(TestContext context)
                 using ServerFootprint footprint = await ServerFootprint.FindStartingAsync(cluster.DataDirectory, token);
                 Assert.AreEqual(1, clock.Expire());
                 await ExpireWaitAsync(clock, restarting, token);
-                InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting);
+                InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => restarting.WaitAsync(s_endLimit, token));
                 AssertHeldStartupTimeout(error, options, cluster.LogFilePath);
                 await footprint.AssertGoneAsync(token);
                 InvalidOperationException stopped = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
