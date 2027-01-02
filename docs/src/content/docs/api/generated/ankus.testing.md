@@ -19,10 +19,12 @@ Assembly: `Ankus.Testing.dll`
 - [PostgresTestClusterOptions](/api/ankus.testing.postgrestestclusteroptions/)
 - [PostgresTestException](/api/ankus.testing.postgrestestexception/)
 - [PostgresTestInstallation](/api/ankus.testing.postgrestestinstallation/)
+- [PostgresTestProcessCheckpoint](/api/ankus.testing.postgrestestprocesscheckpoint/)
 - [PostgresTestRestoreOptions](/api/ankus.testing.postgrestestrestoreoptions/)
 - [PostgresTestStandbyOptions](/api/ankus.testing.postgresteststandbyoptions/)
 - [PostgresTestUpgradeOptions](/api/ankus.testing.postgrestestupgradeoptions/)
 - [PostgresTestUpgradeReport](/api/ankus.testing.postgrestestupgradereport/)
+- [PostgresTestVolume](/api/ankus.testing.postgrestestvolume/)
 
 ## Enums
 

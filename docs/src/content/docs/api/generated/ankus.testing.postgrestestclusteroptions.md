@@ -69,6 +69,25 @@ server also verifies client certificates against the authority, which <code>cert
 private key there is readable only by the server's account. The PostgreSQL installation must be built with
 OpenSSL, or startup fails and its log reports that SSL is not supported.
 
+<a id="member-9dc6262eb7352a3c"></a>
+
+### Checkpointable
+
+Gets whether the cluster's server runs in an IPC namespace of its own, so that
+[CheckpointAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-91aad934ad55910f) can checkpoint it with CRIU. Only Linux has IPC
+namespaces and CRIU.
+
+```csharp
+public bool Checkpointable { get; init; }
+```
+
+Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+Root creates the namespace through passwordless <code>sudo</code> for each start, and the server then runs as its own
+account. CRIU checkpoints System V shared memory only in a namespace of its own, and the server's dynamic shared
+memory uses System V segments, with <code>dynamic_shared_memory_type = sysv</code>, so that a checkpoint holds it too.
+The namespace's segments go away with its last process, so a server that is killed leaves none behind.
+
 <a id="member-cbe39bd1ba729128"></a>
 
 ### DatabaseName
@@ -322,3 +341,21 @@ Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 This corresponds to pgrx's <code>USE_VALGRIND</code> and <code>ankus test --valgrind</code>. Valgrind must be on <code>PATH</code>, and
 Windows is not supported. Memory errors appear in the server log between <code>VALGRINDERROR-BEGIN</code> and
 <code>VALGRINDERROR-END</code> markers. Startup gets an extra minute beyond [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427).
+
+<a id="member-dbcfd1505ff6f46a"></a>
+
+### WalDirectoryBase
+
+Gets or sets a base directory under which each cluster keeps its write-ahead log apart from its data directory,
+or null to keep the log in the data directory's <code>pg_wal</code>.
+
+```csharp
+public string? WalDirectoryBase { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<code>initdb --waldir</code> creates the cluster's own directory beneath this one, and <code>pg_wal</code> links to it, as a
+symbolic link on Unix and a junction on Windows. Disposal removes the link and the directory. A test can put the
+base on a small file system, such as a [PostgresTestVolume](/api/ankus.testing.postgrestestvolume/), to fill the disk that holds the log
+and leave the data directory's disk alone.

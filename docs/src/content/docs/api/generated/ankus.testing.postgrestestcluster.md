@@ -22,6 +22,48 @@ Implements: [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.ias
 
 ## Methods
 
+<a id="member-91aad934ad55910f"></a>
+
+### CheckpointAsync(CancellationToken)
+
+Checkpoints the running server with CRIU: its processes with their memory, and a copy of the data directory
+and write-ahead log as they were at that moment. The server goes on running, and its connections stay open.
+
+```csharp
+public Task<PostgresTestProcessCheckpoint> CheckpointAsync(CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels the checkpoint.
+
+Returns: [Task&lt;PostgresTestProcessCheckpoint&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+The checkpoint, owned by the caller.
+
+Exceptions:
+
+- [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception): The platform is not Linux.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The cluster is not checkpointable, its server is not running, another stop or start has not finished, or CRIU
+failed or did not finish in time.
+- [NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception): The data directory holds a link, such as a tablespace's.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+<p>
+The cluster must start with [Checkpointable](/api/ankus.testing.postgrestestclusteroptions/#member-9dc6262eb7352a3c), and CRIU runs as root through
+passwordless <code>sudo</code>. CRIU stops the server's processes, saves them, and lets them run again once the data
+directory is copied, which keeps both at the same point. It closes no connection, and a revert restores the
+server's connections as closed.
+</p>
+<p>
+The checkpoint takes up to [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6). Killing CRIU partway would
+leave the server's processes stopped or changed, so once the checkpoint is canceled or runs out of time, CRIU may
+finish within another [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) before it is killed. Either way the
+checkpoint's files are deleted.
+</p>
+
 <a id="member-92d0a4f2234cbbc7"></a>
 
 ### CheckUpgradeAsync(PostgresTestUpgradeOptions, CancellationToken)
@@ -84,10 +126,13 @@ The copy, owned by the caller.
 Exceptions:
 
 - [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is running, or another stop or start has not finished.
-- [NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception): The data directory holds a link, such as a tablespace's.
+- [NotSupportedException](https://learn.microsoft.com/dotnet/api/system.notsupportedexception): The data directory holds a link other than a <code>pg_wal</code> that [WalDirectoryBase](/api/ankus.testing.postgrestestclusteroptions/#member-dbcfd1505ff6f46a)
+made, such as a tablespace's.
 - [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
 
 The copy keeps each file's permissions and is a directory beside the data directory, removed when it is disposed.
+A write-ahead log kept apart through [WalDirectoryBase](/api/ankus.testing.postgrestestclusteroptions/#member-dbcfd1505ff6f46a) is copied into the
+copy's <code>pg_wal</code>, and a cluster started from it keeps its log apart as its own options say.
 A cluster started from it in [Crash](/api/ankus.testing.postgresrecoverymode/#member-7490809c352495b9) mode continues on the same timeline from
 the point the server stopped, and can take this cluster's place with its [Port](/api/ankus.testing.postgrestestcluster/#member-6d4577af6f62c281).
 
@@ -248,6 +293,55 @@ Returns: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 The available log text.
 
+<a id="member-ef09bf5dbe6add1a"></a>
+
+### RevertAsync(PostgresTestProcessCheckpoint, CancellationToken)
+
+Reverts the cluster to a checkpoint: the server's processes with their memory, under the same postmaster start,
+and the data directory and write-ahead log as they were. What the server wrote after the checkpoint is gone, and
+connections made before the revert are closed.
+
+```csharp
+public Task RevertAsync(PostgresTestProcessCheckpoint checkpoint, CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`checkpoint` — [PostgresTestProcessCheckpoint](/api/ankus.testing.postgrestestprocesscheckpoint/)
+
+A checkpoint of this cluster.
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels the revert.
+
+Returns: [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+A task completing once the restored server runs.
+
+Exceptions:
+
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The checkpoint belongs to another cluster.
+- [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception): The platform is not Linux.
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The cluster is not checkpointable, another stop or start has not finished, or CRIU failed or did not finish in
+time. A failed restore leaves the cluster stopped with the checkpoint's files.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster or the checkpoint is disposed.
+
+<p>
+The checkpoint's data directory is copied beside the cluster's first. Then every process of the running server,
+which has its IPC namespace to itself, is killed, the copy takes the data directory's place, and CRIU restores
+the processes with their process IDs and their namespace's shared memory. Their connections come back closed, so
+each server process exits the next time it reads from its client. A stopped cluster can revert as well, and a
+checkpoint can be reverted to again.
+</p>
+<p>
+The revert takes up to [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). Canceled or out of time while
+the copy is made, it deletes the copy and leaves the server as it was. Once the server has been killed, it leaves
+the cluster stopped with the checkpoint's files, which start as after a crash, and a CRIU restore that is running
+may finish within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6), after which the restored server is
+killed again; CRIU itself is killed with what it restored once that time passes.
+</p>
+
 <a id="member-32745c60e10ea12d"></a>
 
 ### RunInTransactionAsync(string, Func&lt;NpgsqlConnection, NpgsqlTransaction, CancellationToken, Task&gt;, CancellationToken)
@@ -349,7 +443,9 @@ while another rewrites the file can read a partial copy and exit with <code>inco
 A startup that ends that way is retried with a new cluster under the same three-attempt limit.
 Failed attempts remove their data and socket directories and retain their server logs. A startup that is
 canceled or times out first shuts down a server that has begun to start, and ends one that has not written
-<code>postmaster.pid</code> within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6).
+<code>postmaster.pid</code> within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6). One canceled while
+<code>initdb</code> runs lets it finish first, since the <code>postgres</code> process it runs removes its shared memory
+only when it exits on its own, and ends an <code>initdb</code> that has not finished within the shutdown timeout.
 
 <a id="member-2979d1cc4cdd7f6d"></a>
 
@@ -646,3 +742,18 @@ Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 Clusters started from this cluster's backups, copies and standbys read it with <code>restore_command</code>. It is
 removed once this cluster and every backup and cluster that reads it are disposed.
+
+<a id="member-982a3189cfa9434e"></a>
+
+### WalDirectory
+
+Gets the directory that holds the write-ahead log, which <code>pg_wal</code> links to, or null when the log stays in the
+data directory. Disposal removes it.
+
+```csharp
+public string? WalDirectory { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+It is a unique directory beneath [WalDirectoryBase](/api/ankus.testing.postgrestestclusteroptions/#member-dbcfd1505ff6f46a).
