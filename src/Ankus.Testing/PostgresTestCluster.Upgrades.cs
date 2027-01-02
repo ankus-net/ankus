@@ -180,11 +180,12 @@ public sealed partial class PostgresTestCluster
         string[] checksums = await source.GetUpgradeChecksumArgumentsAsync(Installation.Version.Major, cancellationToken).ConfigureAwait(false);
         await InitializeDataDirectoryAsync(checksums, source, cancellationToken).ConfigureAwait(false);
         string work = DataDirectory + ".upgrade";
-        await _account.CreateDirectoryAsync(work, cancellationToken).ConfigureAwait(false);
         string rulesPath = Path.Join(source.DataDirectory, "pg_hba.conf");
         string? rules = null;
         try
         {
+            // A creation canceled once the directory exists still deletes it below.
+            await _account.CreateDirectoryAsync(work, cancellationToken).ConfigureAwait(false);
             if (!OperatingSystem.IsWindows() && _options.HostBasedAuthentication is not null)
             {
                 // pg_upgrade reaches both servers through its socket directory, which the harness's lines do not cover.

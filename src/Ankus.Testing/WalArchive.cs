@@ -71,7 +71,17 @@ internal sealed class WalArchive(PostgresServerAccount account, string directory
             throw new NotSupportedException($"A WAL archive path on Windows cannot contain '%', which cmd expands: {directory}");
         }
 
-        await account.CreateDirectoryAsync(directory, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await account.CreateDirectoryAsync(directory, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Another account's mkdir can create the directory and still be canceled before it returns.
+            account.DeleteDirectory(directory);
+            throw;
+        }
+
         return new WalArchive(account, directory);
     }
 
