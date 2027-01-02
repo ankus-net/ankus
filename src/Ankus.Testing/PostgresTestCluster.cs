@@ -110,6 +110,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         string? session = TestCommandContext.SessionDirectory;
         DataDirectory = Path.GetFullPath(Path.Join(TestCommandContext.DataDirectory ?? options.DataDirectoryBase, invocation));
         PasswordFilePath = Password is null ? null : Path.Join(DataDirectory, PasswordFileName);
+        WalDirectory = options.WalDirectoryBase is null ? null : Path.GetFullPath(Path.Join(options.WalDirectoryBase, invocation));
         LogFilePath = Path.GetFullPath(Path.Join(options.LogDirectory, $"{invocation}.log"));
         // Another account writes its server log beside the data directory it owns; reads copy it to the retained log.
         _log = _account.Name is null ? new(LogFilePath) : new(LogFilePath, _account, DataDirectory + ".log");
@@ -183,6 +184,15 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     public string DataDirectory { get; }
 
     /// <summary>
+    /// Gets the directory that holds the write-ahead log, which <c>pg_wal</c> links to, or null when the log stays in the
+    /// data directory. Disposal removes it.
+    /// </summary>
+    /// <remarks>
+    /// It is a unique directory beneath <see cref="PostgresTestClusterOptions.WalDirectoryBase"/>.
+    /// </remarks>
+    public string? WalDirectory { get; }
+
+    /// <summary>
     /// Gets the Unix socket directory, or null when Windows uses loopback TCP only.
     /// </summary>
     public string? SocketDirectory { get; }
@@ -219,7 +229,9 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// A startup that ends that way is retried with a new cluster under the same three-attempt limit.
     /// Failed attempts remove their data and socket directories and retain their server logs. A startup that is
     /// canceled or times out first shuts down a server that has begun to start, and ends one that has not written
-    /// <c>postmaster.pid</c> within <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>.
+    /// <c>postmaster.pid</c> within <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>. One canceled while
+    /// <c>initdb</c> runs lets it finish first, since the <c>postgres</c> process it runs removes its shared memory
+    /// only when it exits on its own, and ends an <c>initdb</c> that has not finished within the shutdown timeout.
     /// </remarks>
     /// <param name="options">The installation and invocation settings.</param>
     /// <param name="cancellationToken">Cancels startup.</param>
@@ -805,6 +817,13 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             "-D", DataDirectory, "--encoding=UTF8", "--no-sync", "--username", _options.UserName,
             "-L", _options.SharedDirectory ?? Installation.SharedDirectory,
         };
+        if (WalDirectory is not null)
+        {
+            // initdb creates the directory and links pg_wal to it.
+            await _account.CreateDirectoryAsync(Path.GetDirectoryName(WalDirectory)!, cancellationToken).ConfigureAwait(false);
+            arguments.AddRange(["--waldir", WalDirectory]);
+        }
+
         arguments.AddRange(await PostgresLocale.GetInitDbArgumentsAsync(_environment, cancellationToken).ConfigureAwait(false));
         string? passwordFile = Password is null ? null : DataDirectory + ".pwfile";
         if (passwordFile is null)
@@ -821,7 +840,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
 
         try
         {
-            await _account.RunCheckedAsync(Installation.InitDbPath, arguments, _environment, cancellationToken).ConfigureAwait(false);
+            await RunInitDbAsync(arguments, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -902,6 +921,103 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             CommandTimeout = GetConnectionTimeoutSeconds(_options.StartupTimeout),
         };
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs <c>initdb</c> on the data directory, and lets it finish when the start is canceled.
+    /// </summary>
+    /// <remarks>
+    /// <c>initdb</c> runs <c>postgres</c> to create the system catalogs, which removes its shared memory only when it
+    /// exits on its own. In bootstrap mode <c>postgres</c> resets its signals to their defaults, so no signal lets it
+    /// clean up first. A canceled start therefore waits up to <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>
+    /// for <c>initdb</c>, which takes well under a second, and ends it only after that.
+    /// </remarks>
+    /// <param name="arguments">The arguments to <c>initdb</c>.</param>
+    /// <param name="cancellationToken">Cancels the start once <c>initdb</c> has finished.</param>
+    /// <returns>A task completing once <c>initdb</c> has succeeded.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <c>initdb</c> failed, or had not finished within the shutdown timeout of the start being canceled.
+    /// </exception>
+    private async Task RunInitDbAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var ending = new CancellationTokenSource();
+        int startedId = 0;
+        Task running = _account.RunCheckedAsync(Installation.InitDbPath, arguments, _environment, ending.Token,
+            started: process => startedId = process.Id);
+        try
+        {
+            await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            using (var waiting = new CancellationTokenSource())
+            {
+                Task limit = Task.Delay(_options.ShutdownTimeout, _options.TimeProvider, waiting.Token);
+                Task finished = await Task.WhenAny(running, limit).ConfigureAwait(false);
+                await waiting.CancelAsync().ConfigureAwait(false);
+                if (finished != running)
+                {
+                    await EndInitDbAsync(startedId, running, ending).ConfigureAwait(false);
+                    throw new InvalidOperationException(
+                        $"initdb did not finish within ShutdownTimeout ({_options.ShutdownTimeout}) of the start being canceled, and was ended.");
+                }
+            }
+
+            // The start's cancellation is reported in place of initdb's own result.
+            await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Ends an <c>initdb</c> that did not finish in time, and removes the shared memory that the <c>postgres</c>
+    /// processes it ran leave behind.
+    /// </summary>
+    /// <remarks>
+    /// On Linux and macOS the processes below <c>initdb</c> are killed until <c>initdb</c>, which reports their failure,
+    /// has exited, so none that it starts in the meantime goes unseen. Their System V segments are then removed. On
+    /// Windows a server's shared memory goes with its last process, so <c>initdb</c>'s process tree is ended there.
+    /// </remarks>
+    /// <param name="startedId">The ID of <c>initdb</c>, or of the <c>sudo</c> process that runs it.</param>
+    /// <param name="running">The run, which completes once <c>initdb</c> has exited.</param>
+    /// <param name="ending">Ends the process that the runner started, with its descendants.</param>
+    /// <returns>A task completing once <c>initdb</c> has exited and the segments are removed.</returns>
+    private async Task EndInitDbAsync(int startedId, Task running, CancellationTokenSource ending)
+    {
+        var creators = new HashSet<int>();
+        if (!OperatingSystem.IsWindows())
+        {
+            using var limit = new CancellationTokenSource(s_statusTimeout);
+            try
+            {
+                while (!running.IsCompleted)
+                {
+                    int[] initDb = _account.Name is null
+                        ? [startedId]
+                        : await ServerProcessTree.FindCommandAsync(startedId, limit.Token).ConfigureAwait(false);
+                    int[] servers = initDb.Length == 0
+                        ? []
+                        : await ServerProcessTree.FindDescendantsAsync(initDb[0], limit.Token).ConfigureAwait(false);
+                    if (servers.Length > 0)
+                    {
+                        creators.UnionWith(servers);
+                        await _account.SignalAsync("KILL", servers).ConfigureAwait(false);
+                    }
+
+                    await Task.WhenAny(running, Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token)).ConfigureAwait(false);
+                    limit.Token.ThrowIfCancellationRequested();
+                }
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested)
+            {
+                // initdb went on running once its servers had exited, so it is ended itself below.
+            }
+        }
+
+        await ending.CancelAsync().ConfigureAwait(false);
+        await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await SharedMemorySegments.RemoveAsync(_account, creators).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1318,7 +1434,13 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             failures.Add(error);
         }
 
+        RemoveWalJunction(failures);
         DeleteOwnedDirectory(DataDirectory, failures);
+        if (WalDirectory is not null)
+        {
+            DeleteOwnedDirectory(WalDirectory, failures);
+        }
+
         if (_account.Name is not null)
         {
             DeleteOwnedDirectory(DataDirectory + ".log", failures);
@@ -1378,6 +1500,34 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                 // Reading and deleting the log report the process that still holds it.
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// Removes the junction that <c>initdb --waldir</c> makes <c>pg_wal</c> on Windows, so that deleting the data directory
+    /// leaves the write-ahead log's directory for its own deletion. A recursive delete unmounts a junction as if it were a
+    /// volume mount point, which fails. On Unix <c>pg_wal</c> is a symbolic link, which deletion removes without following.
+    /// </summary>
+    /// <param name="failures">Receives a failure to remove the junction.</param>
+    private void RemoveWalJunction(List<Exception> failures)
+    {
+        if (WalDirectory is null || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            var junction = new DirectoryInfo(Path.Join(DataDirectory, "pg_wal"));
+            if (junction.Exists && junction.LinkTarget is not null)
+            {
+                junction.Delete();
+            }
+        }
+        // codeql[cs/catch-of-all-exceptions] Every cleanup step still runs, and all of their failures are reported together.
+        catch (Exception error)
+        {
+            failures.Add(error);
         }
     }
 

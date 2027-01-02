@@ -31,6 +31,9 @@ internal static class ProcessRunner
     /// Receives the started process before this returns, for a caller that ends its descendants itself. The process is
     /// disposed once the returned task completes.
     /// </param>
+    /// <param name="end">
+    /// Ends the process when cancellation interrupts the invocation, in place of killing it, or null to kill it.
+    /// </param>
     /// <returns>The captured process result.</returns>
     internal static async Task<ProcessResult> RunAsync(
         string fileName,
@@ -40,7 +43,8 @@ internal static class ProcessRunner
         bool captureOutput = true,
         string? workingDirectory = null,
         bool terminateProcessTree = true,
-        Action<Process>? started = null)
+        Action<Process>? started = null,
+        Func<Process, Task>? end = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var process = new Process();
@@ -86,13 +90,20 @@ internal static class ProcessRunner
         }
         catch
         {
-            try
+            if (end is not null)
             {
-                process.Kill(terminateProcessTree);
+                await end(process).ConfigureAwait(false);
             }
-            catch (InvalidOperationException) when (process.HasExited)
+            else
             {
-                // The process exited between cancellation and termination.
+                try
+                {
+                    process.Kill(terminateProcessTree);
+                }
+                catch (InvalidOperationException) when (process.HasExited)
+                {
+                    // The process exited between cancellation and termination.
+                }
             }
 
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);

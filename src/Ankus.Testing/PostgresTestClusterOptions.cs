@@ -127,6 +127,22 @@ public sealed class PostgresTestClusterOptions
         = Path.Join(Directory.GetCurrentDirectory(), "artifacts", "test-pgdata");
 
     /// <summary>
+    /// Gets or sets a base directory under which each cluster keeps its write-ahead log apart from its data directory,
+    /// or null to keep the log in the data directory's <c>pg_wal</c>.
+    /// </summary>
+    /// <remarks>
+    /// <c>initdb --waldir</c> creates the cluster's own directory beneath this one, and <c>pg_wal</c> links to it, as a
+    /// symbolic link on Unix and a junction on Windows. Disposal removes the link and the directory. A test can put the
+    /// base on a small file system, such as a <see cref="PostgresTestVolume"/>, to fill the disk that holds the log
+    /// and leave the data directory's disk alone.
+    /// </remarks>
+    public string? WalDirectoryBase
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
     /// Gets or sets the architecture-independent PostgreSQL data directory supplied
     /// to <c>initdb -L</c>.
     /// </summary>

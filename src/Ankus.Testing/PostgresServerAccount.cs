@@ -70,8 +70,8 @@ internal sealed class PostgresServerAccount
     /// <param name="cancellationToken">Cancels and terminates the process.</param>
     /// <param name="captureOutput">Whether to redirect output; otherwise the child inherits the host's handles.</param>
     /// <param name="terminateProcessTree">
-    /// Whether cancellation also terminates the tool's descendants. Another account's tools are run by <c>sudo</c>,
-    /// and cancellation terminates only <c>sudo</c>.
+    /// Whether cancellation also terminates the tool's descendants. Another account's tool is run by <c>sudo</c>, and
+    /// cancellation ends the tool through <c>sudo</c> before <c>sudo</c> itself exits.
     /// </param>
     /// <param name="started">Receives the started tool, or the <c>sudo</c> process that runs it, before this returns.</param>
     /// <returns>The captured process result.</returns>
@@ -88,7 +88,7 @@ internal sealed class PostgresServerAccount
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
         return ProcessRunner.RunAsync("sudo", ["-u", Name, "--", "env", .. assignments, fileName, .. arguments],
             new Dictionary<string, string?>(), cancellationToken, captureOutput, workingDirectory: "/", terminateProcessTree: false,
-            started: started);
+            started: started, end: sudo => EndSudoCommandAsync(sudo, terminateProcessTree));
     }
 
     /// <summary>
@@ -144,13 +144,7 @@ internal sealed class PostgresServerAccount
             return;
         }
 
-        using Process process = StartSudo(["tee", "--", path], redirectInput: true);
-        await using (StreamWriter input = process.StandardInput)
-        {
-            await input.WriteAsync(contents.AsMemory(), cancellationToken).ConfigureAwait(false);
-        }
-
-        await CompleteAsync(process, ["tee", "--", path], cancellationToken).ConfigureAwait(false);
+        await WriteThroughSudoAsync(["tee", "--", path], contents, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -171,13 +165,7 @@ internal sealed class PostgresServerAccount
 
         // The file is created with no access for others, so it is never readable by them, even briefly.
         string[] arguments = ["sh", "-c", "umask 077 && set -C && cat > \"$1\"", "sh", path];
-        using Process process = StartSudo(arguments, redirectInput: true);
-        await using (StreamWriter input = process.StandardInput)
-        {
-            await input.WriteAsync(contents.AsMemory(), cancellationToken).ConfigureAwait(false);
-        }
-
-        await CompleteAsync(process, arguments, cancellationToken).ConfigureAwait(false);
+        await WriteThroughSudoAsync(arguments, contents, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -270,7 +258,11 @@ internal sealed class PostgresServerAccount
         using var limit = new CancellationTokenSource(s_commandLimit);
         try
         {
-            await RunAsync("/bin/sh", arguments, new Dictionary<string, string?>(), limit.Token).ConfigureAwait(false);
+            // kill returns at once, so a stalled one is ended with sudo alone, which sends no further signal.
+            await (Name is null
+                ? ProcessRunner.RunAsync("/bin/sh", arguments, new Dictionary<string, string?>(), limit.Token)
+                : ProcessRunner.RunAsync("sudo", ["-u", Name, "--", "/bin/sh", .. arguments], new Dictionary<string, string?>(),
+                    limit.Token, workingDirectory: "/", terminateProcessTree: false)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
@@ -306,7 +298,71 @@ internal sealed class PostgresServerAccount
     }
 
     /// <summary>
-    /// Waits for a brief <c>sudo</c> command and reads its output, ending <c>sudo</c> once two minutes pass.
+    /// Writes text to the standard input of a command that <c>sudo</c> runs as this account, and waits for it.
+    /// </summary>
+    /// <param name="arguments">The command, which reads the text.</param>
+    /// <param name="contents">The text.</param>
+    /// <param name="cancellationToken">Cancels writing and ends the command.</param>
+    /// <returns>A task completing once the command has succeeded.</returns>
+    private async Task WriteThroughSudoAsync(string[] arguments, string contents, CancellationToken cancellationToken)
+    {
+        using Process process = StartSudo(arguments, redirectInput: true);
+        try
+        {
+            await using StreamWriter input = process.StandardInput;
+            await input.WriteAsync(contents.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await EndSudoCommandAsync(process, entireTree: true).ConfigureAwait(false);
+            throw;
+        }
+
+        await CompleteAsync(process, arguments, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Ends a command that <c>sudo</c> runs as this account, and waits for <c>sudo</c> to exit.
+    /// </summary>
+    /// <remarks>
+    /// <c>sudo</c> cannot relay <c>SIGKILL</c>, so killing it would leave its command running as another account, where
+    /// it could write again to a directory that has been deleted. The command is killed through <c>sudo</c> instead, as
+    /// often as it takes until <c>sudo</c> exits, which also ends a command that <c>sudo</c> starts after the first kill.
+    /// </remarks>
+    /// <param name="sudo">The running <c>sudo</c> process.</param>
+    /// <param name="entireTree">Whether to kill the command's descendants too, or only the command.</param>
+    /// <returns>A task completing once <c>sudo</c> has exited.</returns>
+    /// <exception cref="InvalidOperationException"><c>sudo</c> had not exited within two minutes.</exception>
+    private async Task EndSudoCommandAsync(Process sudo, bool entireTree)
+    {
+        using var limit = new CancellationTokenSource(s_commandLimit);
+        try
+        {
+            while (!sudo.HasExited)
+            {
+                int[] command = entireTree
+                    ? await ServerProcessTree.FindDescendantsAsync(sudo.Id, limit.Token).ConfigureAwait(false)
+                    : await ServerProcessTree.FindCommandAsync(sudo.Id, limit.Token).ConfigureAwait(false);
+                if (command.Length > 0)
+                {
+                    await SignalAsync("KILL", command).ConfigureAwait(false);
+                }
+
+                await Task.WhenAny(sudo.WaitForExitAsync(limit.Token), Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token))
+                    .ConfigureAwait(false);
+                limit.Token.ThrowIfCancellationRequested();
+            }
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            sudo.Kill(entireProcessTree: false);
+            throw new InvalidOperationException(
+                $"sudo -u {Name} did not exit within {s_commandLimit.TotalSeconds} seconds of its command being ended.");
+        }
+    }
+
+    /// <summary>
+    /// Waits for a brief <c>sudo</c> command and reads its output, ending the command once two minutes pass.
     /// </summary>
     /// <param name="process">The running <c>sudo</c> process, whose output is redirected.</param>
     /// <param name="arguments">The command that <c>sudo</c> runs, for the error message.</param>
@@ -318,7 +374,7 @@ internal sealed class PostgresServerAccount
         Task<string> error = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(s_commandLimit) || !Task.WaitAll([output, error], s_commandLimit))
         {
-            process.Kill(entireProcessTree: false);
+            EndSudoCommandAsync(process, entireTree: true).GetAwaiter().GetResult();
             throw new InvalidOperationException(
                 $"sudo -u {Name} {string.Join(' ', arguments)} did not finish within {s_commandLimit.TotalSeconds} seconds.");
         }
@@ -359,8 +415,7 @@ internal sealed class PostgresServerAccount
         }
         catch (OperationCanceledException)
         {
-            process.Kill(entireProcessTree: false);
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            await EndSudoCommandAsync(process, entireTree: true).ConfigureAwait(false);
             throw;
         }
 

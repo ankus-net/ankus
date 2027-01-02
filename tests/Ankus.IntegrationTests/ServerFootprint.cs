@@ -97,6 +97,64 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
     }
 
     /// <summary>
+    /// Finds the footprint of the <c>postgres</c> process that an <c>initdb</c> runs from the process list, for an
+    /// <c>initdb</c> that is creating a data directory in a given base directory.
+    /// </summary>
+    /// <remarks>
+    /// <c>initdb</c> names the data directory on its own command line and passes it to <c>postgres</c> through
+    /// <c>PGDATA</c>, so the process is found below it.
+    /// </remarks>
+    /// <param name="dataDirectoryBase">The directory that holds the new data directory, whose name is unique.</param>
+    /// <param name="token">Cancels listing processes.</param>
+    /// <returns>The footprint, which the caller disposes.</returns>
+    internal static async Task<ServerFootprint> FindInitDbServerAsync(string dataDirectoryBase, CancellationToken token)
+    {
+        string fileName;
+        string[] arguments;
+        if (OperatingSystem.IsWindows())
+        {
+            const string Script = "Get-CimInstance Win32_Process | " +
+                "ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.CommandLine }";
+            fileName = "powershell.exe";
+            arguments = ["-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Script))];
+        }
+        else
+        {
+            fileName = "ps";
+            arguments = ["-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "comm=", "-o", "args="];
+        }
+
+        ProcessResult listing = await ListAsync(fileName, arguments, token);
+        (int Process, int Parent, string Name, string Arguments)[] processes =
+        [
+            .. listing.StandardOutput.Split('\n')
+                .Select(static line => line.Trim().Split(' ', 4, StringSplitOptions.RemoveEmptyEntries))
+                .Where(static fields => fields.Length >= 3 && int.TryParse(fields[0], CultureInfo.InvariantCulture, out _) &&
+                    int.TryParse(fields[1], CultureInfo.InvariantCulture, out _))
+                .Select(static fields => (int.Parse(fields[0], CultureInfo.InvariantCulture), int.Parse(fields[1], CultureInfo.InvariantCulture),
+                    Path.GetFileNameWithoutExtension(fields[2]), fields.Length == 4 ? fields[3] : string.Empty)),
+        ];
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(dataDirectoryBase));
+        int initDb = Assert.ContainsSingle(
+            [.. processes.Where(process => process.Name == "initdb" && process.Arguments.Contains(name, StringComparison.Ordinal))
+                .Select(static process => process.Process)],
+            $"No single initdb runs in {dataDirectoryBase}:\n{listing.StandardOutput}");
+        var below = new HashSet<int> { initDb };
+        for (int count = 0; count != below.Count;)
+        {
+            count = below.Count;
+            below.UnionWith(processes.Where(process => below.Contains(process.Parent)).Select(static process => process.Process));
+        }
+
+        int id = Assert.ContainsSingle(
+            [.. processes.Where(process => process.Name == "postgres" && below.Contains(process.Process)).Select(static process => process.Process)],
+            $"No single postgres runs below initdb {initDb}:\n{listing.StandardOutput}");
+        Process server = Process.GetProcessById(id);
+        _ = server.SafeHandle;
+        return new ServerFootprint(id, server);
+    }
+
+    /// <summary>
     /// Asserts that the postmaster has exited, or does within two seconds, and that on Unix no segment it created
     /// remains, for a server that should have ended already and whose log does not record it, such as one ended before
     /// it wrote <c>postmaster.pid</c>.
@@ -158,16 +216,8 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
         Assert.IsFalse(postmaster is { HasExited: false }, $"Postmaster {processId} is still running.");
         if (!OperatingSystem.IsWindows())
         {
-            // Linux and macOS both list a creator column, though at different positions.
-            string[] arguments = ["-m", "-p"];
-            ProcessResult listing = await ListAsync("ipcs", arguments, token);
-            string[][] rows = [.. listing.StandardOutput.Split('\n').Select(row => row.Split(' ', StringSplitOptions.RemoveEmptyEntries))];
-            int header = Array.FindIndex(rows, row => row.Contains("cpid", StringComparer.OrdinalIgnoreCase));
-            Assert.IsGreaterThanOrEqualTo(0, header, $"ipcs listed no creators:\n{listing.StandardOutput}");
-            int column = Array.FindIndex(rows[header], field => field.Equals("cpid", StringComparison.OrdinalIgnoreCase));
-            string creator = processId.ToString(CultureInfo.InvariantCulture);
-            Assert.DoesNotContain(row => row.Length > column && row[column] == creator, rows.Skip(header + 1),
-                $"A shared memory segment that postmaster {creator} created remains:\n{listing.StandardOutput}");
+            (int count, string listing) = await CountSegmentsAsync(token);
+            Assert.AreEqual(0, count, $"A shared memory segment that postmaster {processId} created remains:\n{listing}");
         }
 
         if (cluster is not null)
@@ -176,8 +226,38 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
         }
     }
 
+    /// <summary>
+    /// Asserts on Unix that the process has created a shared memory segment, as a server has once it is past its start.
+    /// </summary>
+    /// <param name="token">Cancels listing segments.</param>
+    /// <returns>A task completing when the check passes.</returns>
+    internal async Task AssertHasSegmentAsync(CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            (int count, string listing) = await CountSegmentsAsync(token);
+            Assert.AreEqual(1, count, $"Process {processId} did not create a single shared memory segment:\n{listing}");
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose() => postmaster?.Dispose();
+
+    /// <summary>
+    /// Counts the System V shared memory segments that the process created.
+    /// </summary>
+    private async Task<(int Count, string Listing)> CountSegmentsAsync(CancellationToken token)
+    {
+        // Linux and macOS both list a creator column, though at different positions.
+        string[] arguments = ["-m", "-p"];
+        ProcessResult listing = await ListAsync("ipcs", arguments, token);
+        string[][] rows = [.. listing.StandardOutput.Split('\n').Select(row => row.Split(' ', StringSplitOptions.RemoveEmptyEntries))];
+        int header = Array.FindIndex(rows, row => row.Contains("cpid", StringComparer.OrdinalIgnoreCase));
+        Assert.IsGreaterThanOrEqualTo(0, header, $"ipcs listed no creators:\n{listing.StandardOutput}");
+        int column = Array.FindIndex(rows[header], field => field.Equals("cpid", StringComparison.OrdinalIgnoreCase));
+        string creator = processId.ToString(CultureInfo.InvariantCulture);
+        return (rows.Skip(header + 1).Count(row => row.Length > column && row[column] == creator), listing.StandardOutput);
+    }
 
     /// <summary>
     /// Runs a command that lists processes or segments, failing once two minutes pass.
