@@ -440,6 +440,25 @@ before and after. Dedicated runners set the variable in their service
 environment. Where neither works, as in an unprivileged container, the cases
 report inconclusive with the reason and CI warns; macOS always creates its own.
 
+The cases in `PostgresTestClusterCheckpointTests` run CRIU and `unshare` as root
+through `sudo -n` on Linux, and report inconclusive where root cannot run
+`criu` or `criu check` fails, as in an unprivileged container. Debian packages
+CRIU as `criu`, and Ubuntu 24.04 gets it from `ppa:criu/ppa`, which CI adds on
+GitHub-hosted runners. The dedicated runners that take CI's Linux test job
+allow the runner's account, shown here as `runner`, exactly the commands the
+cases run as root:
+
+```text
+runner ALL=(root) NOPASSWD: /usr/bin/unshare --ipc -- *, /usr/sbin/criu, /usr/sbin/criu *, /usr/bin/rm -rf -- *, /usr/bin/kill -KILL -- *
+```
+
+These commands give the account root's power, because `criu` runs its action
+scripts as root, so grant them only on a runner that takes trusted jobs. The
+workflow sends only the repository owner's own pushes and pull requests to
+dedicated runners, and everyone else's to GitHub-hosted ones. A runner in an
+unprivileged container cannot run CRIU at all, so CI warns there that the
+checkpoint cases are inconclusive.
+
 The TLS cases in `PostgresTestClusterAuthenticationTests` need a server built
 with OpenSSL and report inconclusive when `SHOW ssl_library` is empty.
 Distribution, Homebrew and EDB packages have OpenSSL, and so does an `ankus init`

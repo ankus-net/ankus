@@ -682,6 +682,55 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   child. It now runs under a shell that stays its parent, so stopping it
   leaves every process that the host or `sudo` started running, and the end
   of a canceled upgrade and the tests' wait for it fail after a limit.
+  A cluster whose log #313's `WalDirectoryBase` keeps apart carries it through
+  each copy. A base backup or copy holds the log in its own `pg_wal`, and a
+  cluster started from one, a standby or an upgraded cluster moves it to its
+  own directory beneath that base and links `pg_wal` there, with a junction on
+  Windows. Disposal deletes the directory. An upgrade canceled or out of time
+  while the new cluster's `initdb` is held lets `initdb` finish first, as a
+  first start does. On Linux, `CheckpointAsync` saves a `Checkpointable`
+  server's processes and memory with CRIU, along with a copy of the data
+  directory and log from the same moment, and `RevertAsync` restores them
+  under the same postmaster start and closes the connections made before it;
+  macOS and Windows throw `PlatformNotSupportedException`. The server runs in
+  an IPC namespace that root creates through `sudo -n unshare --ipc`, with
+  `dynamic_shared_memory_type = sysv`, so the checkpoint holds all of its
+  shared memory. CRIU dumps with `--leave-running --tcp-close`, and a revert
+  kills every process in the namespace, puts the copied files back and
+  restores the processes detached. The tests check the postmaster's start
+  time, that rows and WAL written after the checkpoint are gone, that the
+  server takes new work, and that a checkpoint or revert canceled or out of
+  time while an action script holds CRIU on a FIFO, or never released, leaves
+  no process, segment or file. The kernel reuses IPC namespace numbers and a
+  restore keeps process IDs, so the tests tell processes apart by ID and start
+  time. The dedicated runners that take CI's Linux test job allow their
+  account only the commands these cases run as root. The cases and CI ask
+  `criu check` whether CRIU can run, because root in an unprivileged
+  container runs `criu` but lacks kernel access that `criu check` tests, such
+  as writing `ns_last_pid`, and its dumps failed there. So the versions
+  workflow's container runner reports them inconclusive with a warning. The
+  restore and upgrade WAL cases use a 256 MB volume, since they keep two
+  servers' logs of at least two 16 MB segments each and a 64 MB disk image on
+  macOS has 62.5 MB free. The #313 sweep also left empty `.archive`
+  directories in 2 of 358 iterations with 18.7 on Linux x64, where another
+  account's `mkdir` made the directory and was canceled before it returned. A
+  WAL archive and an upgrade's work directory are now deleted when their
+  creation fails, and `CanceledArchiveCreationsDeleteTheDirectory` failed
+  without the change. The cluster, account, process tree and installation
+  tests, with the checkpoint cases run as root through CRIU 4.1.1, then passed
+  with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 on Linux x64
+  (Debian 13), 129 of 130 each with the platform case skipped. After the
+  macOS, volume and CRIU probe changes they passed 130 of 131 with 18.7 on
+  Linux x64 with leased volumes and the platform case skipped, 113 of 131 with
+  18.7 on macOS 15.8.1 x64, where the 18 checkpoint cases skip, and 87 of 131
+  with 17.12 on Windows 11 x64, where the 44 run-as, Unix process and
+  checkpoint cases skip. In an unprivileged Debian 13 container the checkpoint
+  and WAL cases reported inconclusive. The sweep then canceled and timed out
+  every process the harness starts, with pg_basebackup, pg_upgrade, CRIU and
+  the commands run through sudo among them, and left no process, shared
+  memory segment or directory behind in 300 iterations each with 14.25 and
+  18.7 on Linux x64, checkpoints and reverts included, 18.7 on macOS 15.8.1
+  x64 and 17.12 on Windows 11 x64.
 
 - `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
   system that holds a path, and `GetWalDirectory` resolves the data directory's
