@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +30,21 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         "PGREQUIREPEER", "PGREQUIRESSL", "PGSERVICE", "PGSERVICEFILE", "PGSSLCERT", "PGSSLCRL", "PGSSLCRLDIR", "PGSSLKEY",
         "PGSSLMAXPROTOCOLVERSION", "PGSSLMINPROTOCOLVERSION", "PGSSLMODE", "PGSSLROOTCERT", "PGSSLSNI", "PGTARGETSESSIONATTRS"];
 
+    /// <summary>
+    /// The loopback address the server listens on and every harness connection uses.
+    /// </summary>
+    private const string ServerAddress = "127.0.0.1";
+
+    /// <summary>
+    /// The data directory's subdirectory that holds client certificates copied for the server's own connections.
+    /// </summary>
+    private const string ClientCertificateDirectory = "ankus-client-certificates";
+
+    /// <summary>
+    /// The libpq password file in the data directory that gives the server's own processes the superuser's password.
+    /// </summary>
+    internal const string PasswordFileName = "ankus-pgpass";
+
     private readonly PostgresTestClusterOptions _options;
     private readonly IReadOnlyDictionary<string, string?> _environment;
 
@@ -38,6 +56,22 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     private readonly PostgresServerAccount _account;
     private readonly Lock _shutdownLock = new();
     private Task? _shutdownTask;
+
+    /// <summary>
+    /// The latest <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> or
+    /// <see cref="StartAsync(CancellationToken)"/> call, which disposal waits for.
+    /// </summary>
+    private Task? _transition;
+
+    /// <summary>
+    /// The stopped server's port, bound without listening until the server starts again.
+    /// </summary>
+    private StoppedPortHold? _stoppedPort;
+
+    /// <summary>
+    /// The client certificates copied into the data directory.
+    /// </summary>
+    private int _clientCertificates;
 
     /// <summary>
     /// PostgreSQL's report when a server process reads <c>pg_control</c> while another process rewrites it. On Windows
@@ -62,16 +96,21 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// </summary>
     private bool _requiresShutdown;
 
-    private PostgresTestCluster(PostgresTestClusterOptions options, int port)
+    private PostgresTestCluster(PostgresTestClusterOptions options, PostgresInstallation installation, int port)
     {
         _options = options;
+        Installation = installation;
         _environment = new Dictionary<string, string?>(options.ProcessEnvironment);
         _useValgrind = options.UseValgrind || TestCommandContext.UseValgrind;
         _account = PostgresServerAccount.Create(options.RunAs ?? TestCommandContext.RunAs);
         Port = port;
-        string invocation = $"{options.Installation.Version.Major}-{Environment.ProcessId}-{Guid.NewGuid():N}";
+        // Hexadecimal digits need no quoting in a connection string.
+        Password = options.HostBasedAuthentication is null ? null : Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        string invocation = $"{installation.Version.Major}-{Environment.ProcessId}-{Guid.NewGuid():N}";
         string? session = TestCommandContext.SessionDirectory;
         DataDirectory = Path.GetFullPath(Path.Join(TestCommandContext.DataDirectory ?? options.DataDirectoryBase, invocation));
+        PasswordFilePath = Password is null ? null : Path.Join(DataDirectory, PasswordFileName);
+        WalDirectory = options.WalDirectoryBase is null ? null : Path.GetFullPath(Path.Join(options.WalDirectoryBase, invocation));
         LogFilePath = Path.GetFullPath(Path.Join(options.LogDirectory, $"{invocation}.log"));
         // Another account writes its server log beside the data directory it owns; reads copy it to the retained log.
         _log = _account.Name is null ? new(LogFilePath) : new(LogFilePath, _account, DataDirectory + ".log");
@@ -107,12 +146,51 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <summary>
     /// Gets the installation whose tools and backend serve this cluster.
     /// </summary>
-    public PostgresInstallation Installation => _options.Installation;
+    public PostgresInstallation Installation { get; }
+
+    /// <summary>
+    /// Gets the bootstrap superuser that the harness connects as.
+    /// </summary>
+    public string UserName => _options.UserName;
+
+    /// <summary>
+    /// Gets the superuser's random password, or null when the cluster keeps <c>initdb</c>'s <c>trust</c> rules because
+    /// <see cref="PostgresTestClusterOptions.HostBasedAuthentication"/> is null.
+    /// </summary>
+    /// <remarks>
+    /// The server's own processes find it through <c>PGPASSFILE</c>, a libpq password file in the data directory that
+    /// only the server's account can read. Its one line names this server's address, port and superuser, so a backend's
+    /// connection to its own server needs only a database name, and a connection to any other server gets no password
+    /// from it. Another cluster's backends cannot log in as this superuser.
+    /// </remarks>
+    public string? Password { get; }
+
+    /// <summary>
+    /// Gets the password file that <c>PGPASSFILE</c> names for the server's processes, or null when
+    /// <see cref="Password"/> is null.
+    /// </summary>
+    internal string? PasswordFilePath { get; }
+
+    /// <summary>
+    /// Gets the copy of <see cref="PostgresTestClusterOptions.CertificateAuthority"/>'s certificate in the data
+    /// directory, or null when TLS is off. The server's own processes can read it, so a connection a backend opens with
+    /// <c>sslmode=verify-full</c> can name it as <c>sslrootcert</c>.
+    /// </summary>
+    public string? RootCertificatePath => _options.CertificateAuthority is null ? null : Path.Join(DataDirectory, "root.crt");
 
     /// <summary>
     /// Gets the unique PGDATA directory, removed after a successful shutdown.
     /// </summary>
     public string DataDirectory { get; }
+
+    /// <summary>
+    /// Gets the directory that holds the write-ahead log, which <c>pg_wal</c> links to, or null when the log stays in the
+    /// data directory. Disposal removes it.
+    /// </summary>
+    /// <remarks>
+    /// It is a unique directory beneath <see cref="PostgresTestClusterOptions.WalDirectoryBase"/>.
+    /// </remarks>
+    public string? WalDirectory { get; }
 
     /// <summary>
     /// Gets the Unix socket directory, or null when Windows uses loopback TCP only.
@@ -149,11 +227,20 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// On Windows, PostgreSQL starts each server process by reading <c>pg_control</c> again, and a process that starts
     /// while another rewrites the file can read a partial copy and exit with <c>incorrect checksum in control file</c>.
     /// A startup that ends that way is retried with a new cluster under the same three-attempt limit.
-    /// Failed attempts remove their data and socket directories and retain their server logs.
+    /// Failed attempts remove their data and socket directories and retain their server logs. A startup that is
+    /// canceled or times out first shuts down a server that has begun to start, and ends one that has not written
+    /// <c>postmaster.pid</c> within <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>. One canceled while
+    /// <c>initdb</c> runs lets it finish first, since the <c>postgres</c> process it runs removes its shared memory
+    /// only when it exits on its own, and ends an <c>initdb</c> that has not finished within the shutdown timeout.
     /// </remarks>
     /// <param name="options">The installation and invocation settings.</param>
     /// <param name="cancellationToken">Cancels startup.</param>
     /// <returns>The ready cluster, owned by the caller.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// PostgreSQL failed to start or did not finish within <see cref="PostgresTestClusterOptions.StartupTimeout"/>. The
+    /// message includes the server log's path and text.
+    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     public static Task<PostgresTestCluster> StartAsync(
         PostgresTestClusterOptions options,
         CancellationToken cancellationToken = default)
@@ -172,8 +259,6 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Installation);
-        TestCommandContext.ValidateInstallation(options.Installation);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.DatabaseName);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.UserName);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.StartupTimeout, TimeSpan.Zero);
@@ -182,6 +267,28 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
+        }
+
+        ValidateHostBasedAuthentication(options.HostBasedAuthentication);
+        PostgresInstallation installation;
+        if (options.Installation is PostgresInstallation given)
+        {
+            PostgresTestSelection.RejectSecondChoice(options.PostgresMajor, options.PgConfigPath);
+            if (!options.ChosenInstallation)
+            {
+                TestCommandContext.ValidateInstallation(given);
+            }
+
+            installation = given;
+        }
+        else if (options.PostgresMajor is not null || options.PgConfigPath is not null)
+        {
+            installation = await PostgresTestSelection.ChooseAsync(options.PostgresMajor, options.PgConfigPath, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            throw new ArgumentException("Select the cluster's PostgreSQL with Installation, PostgresMajor or PgConfigPath.", nameof(options));
         }
 
         bool useValgrind = options.UseValgrind || TestCommandContext.UseValgrind;
@@ -204,17 +311,17 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             }
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(useValgrind ? options.StartupTimeout + TimeSpan.FromMinutes(1) : options.StartupTimeout);
+        TimeSpan limit = useValgrind ? options.StartupTimeout + TimeSpan.FromMinutes(1) : options.StartupTimeout;
+        using var budget = new CancellationTokenSource(limit, options.TimeProvider);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         const int MaximumAttempts = 3;
         for (int attempt = 1; ; attempt++)
         {
-            timeout.Token.ThrowIfCancellationRequested();
             // A configured port is used as given; otherwise a free one stays reserved until the server binds it.
             int? configuredPort = options.Port;
             using PortReservation? reservation = configuredPort is null ? PortReservation.Create() : null;
             int selectedPort = configuredPort ?? reservation!.Port;
-            var cluster = new PostgresTestCluster(options, selectedPort);
+            var cluster = new PostgresTestCluster(options, installation, selectedPort);
             AppDomain.CurrentDomain.ProcessExit += cluster.OnProcessExit;
             try
             {
@@ -251,9 +358,15 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                     throw new AggregateException($"Startup and diagnostic collection failed. Log: {cluster.LogFilePath}", error, diagnosticFailure);
                 }
 
-                if (error is OperationCanceledException)
+                if (error is OperationCanceledException && cancellationToken.IsCancellationRequested)
                 {
                     throw;
+                }
+
+                // pg_ctl's own -t outlasts the budget, which ends startup as a failure with its log.
+                if (budget.IsCancellationRequested)
+                {
+                    throw CreateStartupTimeout(limit, cluster.LogFilePath, log, error);
                 }
 
                 // A server process that read a partial pg_control can be an auxiliary one, whose exit restarts the server,
@@ -261,7 +374,6 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                 if (attempt < MaximumAttempts &&
                     ((options.Port is null && cluster.HasPortCollision(log)) || log.Contains(TornControlFileRead, StringComparison.Ordinal)))
                 {
-                    timeout.Token.ThrowIfCancellationRequested();
                     continue;
                 }
 
@@ -283,6 +395,249 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <returns>An open connection.</returns>
     public Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken = default)
         => OpenConnectionAsync(_options.DatabaseName, "ankus-setup", cancellationToken);
+
+    /// <summary>
+    /// Creates the settings of an unpooled connection to the test database as the superuser, with TLS off, which a test
+    /// can change before it connects, for example to require TLS or to log in as another role.
+    /// </summary>
+    /// <returns>New settings owned by the caller.</returns>
+    public NpgsqlConnectionStringBuilder CreateConnectionStringBuilder() => new()
+    {
+        Host = ServerAddress,
+        Port = Port,
+        Database = _options.DatabaseName,
+        Username = _options.UserName,
+        Password = Password,
+        Pooling = false,
+        IncludeErrorDetail = true,
+        Enlist = false,
+        Timeout = GetConnectionTimeoutSeconds(_options.StartupTimeout),
+        CommandTimeout = 30,
+        SslMode = SslMode.Disable,
+    };
+
+    /// <summary>
+    /// Stops the server in the chosen mode and keeps its data directory, so <see cref="StartAsync(CancellationToken)"/>
+    /// can start it again.
+    /// </summary>
+    /// <remarks>
+    /// This runs <c>pg_ctl stop -m</c> and waits up to <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>. A smart
+    /// shutdown that times out while clients stay connected leaves the server refusing new connections, and a fast or
+    /// immediate stop can still end it. While the server is stopped, the cluster keeps its port bound without listening,
+    /// so connections are refused and the operating system assigns the port to no other cluster or outgoing connection
+    /// before <see cref="StartAsync(CancellationToken)"/>. On macOS a socket bound to the port connects to a private
+    /// loopback peer, because macOS makes connections to a bound socket that does not listen wait for a timeout; there
+    /// a listener from the same account that allows address reuse can still bind the port, as beside any connection. If
+    /// another socket has the port when the server stops, such as another account's closed connections on macOS, the
+    /// cluster keeps trying to bind it.
+    /// </remarks>
+    /// <param name="mode">How the server stops. The default is <see cref="PostgresShutdownMode.Fast"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting and ends <c>pg_ctl</c>; the server may still stop.</param>
+    /// <returns>A task completing after the server has stopped.</returns>
+    /// <exception cref="InvalidOperationException">The server is not running, or another stop or start has not finished.</exception>
+    /// <exception cref="ObjectDisposedException">The cluster is disposed.</exception>
+    public async Task StopAsync(PostgresShutdownMode mode = PostgresShutdownMode.Fast, CancellationToken cancellationToken = default)
+    {
+        string name = mode switch
+        {
+            PostgresShutdownMode.Smart => "smart",
+            PostgresShutdownMode.Fast => "fast",
+            PostgresShutdownMode.Immediate => "immediate",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Select a defined shutdown mode."),
+        };
+        TaskCompletionSource transition = BeginTransition();
+        try
+        {
+            if (!await IsRunningAsync(cancellationToken).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException("The cluster's server is not running.");
+            }
+
+            string[] arguments = ["stop", "-D", DataDirectory, "-m", name, "-w", "-t", GetTimeoutSeconds(_options.ShutdownTimeout)];
+            await _account.RunCheckedAsync(Installation.PgCtlPath, arguments, _environment, cancellationToken).ConfigureAwait(false);
+            await WaitForServerLogReleaseAsync().ConfigureAwait(false);
+            _stoppedPort = StoppedPortHold.Create(Port);
+        }
+        finally
+        {
+            transition.SetResult();
+        }
+    }
+
+    /// <summary>
+    /// Starts a server that <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> stopped, on the same data
+    /// directory, port and settings, and waits until it accepts connections. After an immediate shutdown, the server
+    /// first replays its write-ahead log, as after a crash.
+    /// </summary>
+    /// <remarks>
+    /// This waits up to <see cref="PostgresTestClusterOptions.StartupTimeout"/>. On Linux PostgreSQL binds beside the
+    /// socket that held the port while the server was stopped, so the cluster keeps it until <c>pg_ctl start</c>
+    /// returns. Windows never lets the server bind beside it, and macOS refuses a server run as another account, so there
+    /// the cluster releases it just before <c>pg_ctl start</c>, and only the moment until PostgreSQL binds the port
+    /// remains for another socket to take it.
+    /// A start that times out or is canceled returns once the new server has written <c>postmaster.pid</c> or has
+    /// exited, and <see cref="StopAsync(PostgresShutdownMode, CancellationToken)"/> or disposal then stops a server
+    /// that is still starting. A server that has not written the file within
+    /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended, which leaves no shared memory behind because
+    /// PostgreSQL creates it only after writing the file.
+    /// </remarks>
+    /// <param name="cancellationToken">
+    /// Cancels waiting and ends <c>pg_ctl</c> once the new server has written <c>postmaster.pid</c> or has exited; the
+    /// server may still start. A server that has not written the file within
+    /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended.
+    /// </param>
+    /// <returns>A task completing when the server is ready.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The server is already running, another stop or start has not finished, or PostgreSQL failed to start or did not
+    /// finish within <see cref="PostgresTestClusterOptions.StartupTimeout"/>. A failure to start includes the server log's
+    /// path and text.
+    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="ObjectDisposedException">The cluster is disposed.</exception>
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        TaskCompletionSource transition = BeginTransition();
+        try
+        {
+            if (await IsRunningAsync(cancellationToken).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException("The cluster's server is already running.");
+            }
+
+            TimeSpan limit = _useValgrind ? _options.StartupTimeout + TimeSpan.FromMinutes(1) : _options.StartupTimeout;
+            using var budget = new CancellationTokenSource(limit, _options.TimeProvider);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+            try
+            {
+                for (int attempt = 1; ; attempt++)
+                {
+                    InvalidOperationException failure;
+                    try
+                    {
+                        await StartServerAsync(timeout.Token).ConfigureAwait(false);
+                        return;
+                    }
+                    catch (InvalidOperationException error)
+                    {
+                        failure = error;
+                    }
+
+                    // On Windows a server process can read a partial pg_control while the startup process rewrites it,
+                    // and the server it ends can be started again.
+                    if (attempt < MaximumConnectionAttempts && FindNewTornControlFileRead() &&
+                        !await IsRunningAsync(timeout.Token).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
+                    throw new InvalidOperationException(
+                        $"PostgreSQL startup failed: {failure.Message}\nLog: {LogFilePath}\n{ReadServerLog()}", failure);
+                }
+            }
+            // pg_ctl's own -t outlasts the budget, which ends startup as a failure with its log. The caller's token
+            // still cancels.
+            catch (OperationCanceledException error) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw CreateStartupTimeout(limit, LogFilePath, ReadServerLog(), error);
+            }
+        }
+        finally
+        {
+            transition.SetResult();
+        }
+    }
+
+    /// <summary>
+    /// Copies a client certificate into the data directory for the server's own connections, such as a subscription or
+    /// a foreign server that logs in with it. The copied key is readable only by the server's account, which libpq
+    /// requires on Unix when <see cref="PostgresTestClusterOptions.RunAs"/> runs the server as another account.
+    /// </summary>
+    /// <param name="certificate">Files from <see cref="PostgresTestCertificateAuthority.CreateClientCertificate(string)"/>.</param>
+    /// <param name="cancellationToken">Cancels copying.</param>
+    /// <returns>The copied files, removed with the data directory.</returns>
+    /// <exception cref="ObjectDisposedException">The cluster is disposed.</exception>
+    public async Task<PostgresTestClientCertificate> InstallClientCertificateAsync(PostgresTestClientCertificate certificate,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        lock (_shutdownLock)
+        {
+            ObjectDisposedException.ThrowIf(_shutdownTask is not null, this);
+        }
+
+        string certificateText = await File.ReadAllTextAsync(certificate.CertificatePath, cancellationToken).ConfigureAwait(false);
+        string keyText = await File.ReadAllTextAsync(certificate.KeyPath, cancellationToken).ConfigureAwait(false);
+        string rootText = await File.ReadAllTextAsync(certificate.RootCertificatePath, cancellationToken).ConfigureAwait(false);
+        string directory = Path.Join(DataDirectory, ClientCertificateDirectory);
+        await _account.CreateDirectoryAsync(directory, cancellationToken).ConfigureAwait(false);
+        string name = Interlocked.Increment(ref _clientCertificates).ToString(CultureInfo.InvariantCulture);
+        string certificatePath = Path.Join(directory, name + ".crt");
+        string keyPath = Path.Join(directory, name + ".key");
+        string rootPath = Path.Join(directory, name + "-root.crt");
+        await _account.WriteFileAsync(certificatePath, certificateText, cancellationToken).ConfigureAwait(false);
+        await _account.WritePrivateFileAsync(keyPath, keyText, cancellationToken).ConfigureAwait(false);
+        await _account.WriteFileAsync(rootPath, rootText, cancellationToken).ConfigureAwait(false);
+        return new PostgresTestClientCertificate(certificate.UserName, certificatePath, keyPath, rootPath);
+    }
+
+    /// <summary>
+    /// Creates the failure for a startup that did not finish within its budget.
+    /// </summary>
+    /// <param name="limit">The startup budget, including Valgrind's extra minute.</param>
+    /// <param name="logPath">The server log's path.</param>
+    /// <param name="log">The server log's text.</param>
+    /// <param name="cause">The cancellation the budget caused.</param>
+    /// <returns>The failure to throw.</returns>
+    private static InvalidOperationException CreateStartupTimeout(TimeSpan limit, string logPath, string log, Exception cause)
+        => new($"PostgreSQL startup exceeded StartupTimeout ({limit}).\nLog: {logPath}\n{log}", cause);
+
+    /// <summary>
+    /// Releases the stopped server's port so PostgreSQL can bind it again.
+    /// </summary>
+    private void ReleaseStoppedPort()
+    {
+        _stoppedPort?.Dispose();
+        _stoppedPort = null;
+    }
+
+    /// <summary>
+    /// Marks the start of a stop or start, which must not overlap another or disposal.
+    /// </summary>
+    /// <returns>The source to complete when the operation ends.</returns>
+    private TaskCompletionSource BeginTransition()
+    {
+        var transition = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_shutdownLock)
+        {
+            ObjectDisposedException.ThrowIf(_shutdownTask is not null, this);
+            if (_transition is { IsCompleted: false })
+            {
+                throw new InvalidOperationException("Another stop or start of this cluster has not finished.");
+            }
+
+            _transition = transition.Task;
+        }
+
+        return transition;
+    }
+
+    /// <summary>
+    /// Reports whether <c>pg_ctl status</c> finds the server running.
+    /// </summary>
+    private async Task<bool> IsRunningAsync(CancellationToken cancellationToken)
+    {
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        probe.CancelAfter(s_statusTimeout);
+        string[] arguments = ["status", "-D", DataDirectory];
+        ProcessResult status = await _account.RunAsync(Installation.PgCtlPath, arguments, _environment, probe.Token).ConfigureAwait(false);
+        if (status.ExitCode == 3)
+        {
+            return false;
+        }
+
+        status.EnsureSuccess(Installation.PgCtlPath, arguments);
+        return true;
+    }
 
     /// <summary>
     /// Executes a SQL test function inside PostgreSQL and rolls its transaction back afterward.
@@ -406,7 +761,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         {
             if (_shutdownTask is null || _shutdownTask.IsFaulted || _shutdownTask.IsCanceled)
             {
-                _shutdownTask = StopAsync();
+                _shutdownTask = ShutdownAsync(_transition);
             }
 
             return new ValueTask(_shutdownTask);
@@ -416,19 +771,28 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     /// <summary>
     /// Creates the server's environment. As in pg_regress's temporary instance, <c>PGHOST</c>, <c>PGPORT</c> and
     /// <c>PGUSER</c> name this server and its superuser, and the other libpq variables are cleared, so a connection a
-    /// backend opens with only a database name, such as a test's second session, reaches this server. Variables in
+    /// backend opens with only a database name, such as a test's second session, reaches this server. When the
+    /// superuser has a password, <c>PGPASSFILE</c> names the password file that holds it for this server alone, and
+    /// <c>PGPASSWORD</c> stays cleared, so a connection to another server is never offered it and child processes
+    /// such as <c>pg_dump</c> do not inherit it. Variables in
     /// <see cref="PostgresTestClusterOptions.ProcessEnvironment"/> take precedence.
     /// </summary>
     /// <returns>The environment for <c>pg_ctl start</c>.</returns>
     private Dictionary<string, string?> CreateServerEnvironment()
     {
         Dictionary<string, string?> environment = new(_environment, StringComparer.Ordinal);
+        if (PasswordFilePath is not null)
+        {
+            // This comes before the cleared variables, which include PGPASSFILE.
+            environment.TryAdd("PGPASSFILE", PasswordFilePath);
+        }
+
         foreach (string name in s_clearedClientVariables)
         {
             environment.TryAdd(name, null);
         }
 
-        environment.TryAdd("PGHOST", "127.0.0.1");
+        environment.TryAdd("PGHOST", ServerAddress);
         environment.TryAdd("PGPORT", Port.ToString(CultureInfo.InvariantCulture));
         environment.TryAdd("PGUSER", _options.UserName);
         return environment;
@@ -450,11 +814,67 @@ public sealed class PostgresTestCluster : IAsyncDisposable
 
         var arguments = new List<string>
         {
-            "-D", DataDirectory, "--auth=trust", "--encoding=UTF8", "--no-sync", "--username", _options.UserName,
+            "-D", DataDirectory, "--encoding=UTF8", "--no-sync", "--username", _options.UserName,
             "-L", _options.SharedDirectory ?? Installation.SharedDirectory,
         };
+        if (WalDirectory is not null)
+        {
+            // initdb creates the directory and links pg_wal to it.
+            await _account.CreateDirectoryAsync(Path.GetDirectoryName(WalDirectory)!, cancellationToken).ConfigureAwait(false);
+            arguments.AddRange(["--waldir", WalDirectory]);
+        }
+
         arguments.AddRange(await PostgresLocale.GetInitDbArgumentsAsync(_environment, cancellationToken).ConfigureAwait(false));
-        await _account.RunCheckedAsync(Installation.InitDbPath, arguments, _environment, cancellationToken).ConfigureAwait(false);
+        string? passwordFile = Password is null ? null : DataDirectory + ".pwfile";
+        if (passwordFile is null)
+        {
+            arguments.Add("--auth=trust");
+        }
+        else
+        {
+            // initdb reads the superuser's password from a file. With scram-sha-256 host authentication it stores a SCRAM
+            // secret and sets password_encryption to match, which PostgreSQL 13 would otherwise leave at md5.
+            arguments.AddRange(["--auth-local=trust", "--auth-host=scram-sha-256", "--pwfile=" + passwordFile]);
+        }
+
+        try
+        {
+            // A write canceled once the file exists still deletes it below.
+            if (passwordFile is not null)
+            {
+                await _account.WritePrivateFileAsync(passwordFile, Password + "\n", cancellationToken).ConfigureAwait(false);
+            }
+
+            await RunInitDbAsync(arguments, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (passwordFile is not null)
+            {
+                await _account.DeleteFileAsync(passwordFile, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
+        if (_options.HostBasedAuthentication is IReadOnlyList<string> rules)
+        {
+            await _account.WriteFileAsync(Path.Join(DataDirectory, "pg_hba.conf"), CreateHostBasedAuthentication(rules), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (Password is not null && PasswordFilePath is not null)
+        {
+            // libpq ignores a password file that its group or other accounts can read.
+            await _account.WritePrivateFileAsync(PasswordFilePath, CreatePasswordFile(Port, _options.UserName, Password), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (_options.CertificateAuthority is PostgresTestCertificateAuthority authority)
+        {
+            (string certificate, string key) = authority.CreateServerCertificate(IPAddress.Parse(ServerAddress));
+            await _account.WriteFileAsync(Path.Join(DataDirectory, "server.crt"), certificate, cancellationToken).ConfigureAwait(false);
+            await _account.WritePrivateFileAsync(Path.Join(DataDirectory, "server.key"), key, cancellationToken).ConfigureAwait(false);
+            await _account.WriteFileAsync(Path.Join(DataDirectory, "root.crt"), authority.ExportCertificatePem(), cancellationToken).ConfigureAwait(false);
+        }
 
         var configuration = new StringBuilder();
         // Like PostgreSQL's own TAP clusters, a disposable test cluster skips fsync: crash recovery still replays the
@@ -473,12 +893,21 @@ public sealed class PostgresTestCluster : IAsyncDisposable
 
         // Routing and diagnostic identity belong to the harness, independent of extension settings.
         configuration.AppendLine(CultureInfo.InvariantCulture, $"port = {Port}");
-        configuration.AppendLine("listen_addresses = '127.0.0.1'");
+        configuration.AppendLine(CultureInfo.InvariantCulture, $"listen_addresses = '{ServerAddress}'");
         configuration.AppendLine(CultureInfo.InvariantCulture,
             $"unix_socket_directories = {QuoteSetting(SocketDirectory ?? string.Empty)}");
         configuration.AppendLine("log_destination = 'stderr'");
         configuration.AppendLine("logging_collector = off");
         configuration.AppendLine("log_line_prefix = '[%m] [%p] [%c] [%a]: '");
+        if (_options.CertificateAuthority is not null)
+        {
+            // Relative paths name files in the data directory. The authority also verifies client certificates.
+            configuration.AppendLine("ssl = on");
+            configuration.AppendLine("ssl_cert_file = 'server.crt'");
+            configuration.AppendLine("ssl_key_file = 'server.key'");
+            configuration.AppendLine("ssl_ca_file = 'root.crt'");
+        }
+
         await _account.WriteFileAsync(
             Path.Join(DataDirectory, "postgresql.auto.conf"), configuration.ToString(), cancellationToken).ConfigureAwait(false);
 
@@ -486,10 +915,128 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         reservation?.Dispose();
         cancellationToken.ThrowIfCancellationRequested();
         _requiresShutdown = true;
-        string[] startupArguments =
-        [
-            "start", "-D", DataDirectory, "-l", _log.NativeFilePath, "-w", "-t", GetTimeoutSeconds(_options.StartupTimeout),
-        ];
+        await StartServerAsync(cancellationToken).ConfigureAwait(false);
+
+        await using NpgsqlConnection connection = await OpenConnectionAsync("postgres", "ankus-setup", cancellationToken)
+            .ConfigureAwait(false);
+        // PostgreSQL 13 and 14 copy the template database through a checkpoint, which can exceed an ordinary
+        // command timeout on a busy disk. Bootstrap shares the configured startup budget.
+        await using var command = new NpgsqlCommand($"CREATE DATABASE {QuoteIdentifier(_options.DatabaseName)}", connection)
+        {
+            CommandTimeout = GetConnectionTimeoutSeconds(_options.StartupTimeout),
+        };
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs <c>initdb</c> on the data directory, and lets it finish when the start is canceled.
+    /// </summary>
+    /// <remarks>
+    /// <c>initdb</c> runs <c>postgres</c> to create the system catalogs, which removes its shared memory only when it
+    /// exits on its own. In bootstrap mode <c>postgres</c> resets its signals to their defaults, so no signal lets it
+    /// clean up first. A canceled start therefore waits up to <see cref="PostgresTestClusterOptions.ShutdownTimeout"/>
+    /// for <c>initdb</c>, which takes well under a second, and ends it only after that.
+    /// </remarks>
+    /// <param name="arguments">The arguments to <c>initdb</c>.</param>
+    /// <param name="cancellationToken">Cancels the start once <c>initdb</c> has finished.</param>
+    /// <returns>A task completing once <c>initdb</c> has succeeded.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <c>initdb</c> failed, or had not finished within the shutdown timeout of the start being canceled.
+    /// </exception>
+    private async Task RunInitDbAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var ending = new CancellationTokenSource();
+        int startedId = 0;
+        Task running = _account.RunCheckedAsync(Installation.InitDbPath, arguments, _environment, ending.Token,
+            started: process => startedId = process.Id);
+        try
+        {
+            await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            using (var waiting = new CancellationTokenSource())
+            {
+                Task limit = Task.Delay(_options.ShutdownTimeout, _options.TimeProvider, waiting.Token);
+                Task finished = await Task.WhenAny(running, limit).ConfigureAwait(false);
+                await waiting.CancelAsync().ConfigureAwait(false);
+                if (finished != running)
+                {
+                    await EndInitDbAsync(startedId, running, ending).ConfigureAwait(false);
+                    throw new InvalidOperationException(
+                        $"initdb did not finish within ShutdownTimeout ({_options.ShutdownTimeout}) of the start being canceled, and was ended.");
+                }
+            }
+
+            // The start's cancellation is reported in place of initdb's own result.
+            await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Ends an <c>initdb</c> that did not finish in time, and removes the shared memory that the <c>postgres</c>
+    /// processes it ran leave behind.
+    /// </summary>
+    /// <remarks>
+    /// On Linux and macOS the processes below <c>initdb</c> are killed until <c>initdb</c>, which reports their failure,
+    /// has exited, so none that it starts in the meantime goes unseen. Their System V segments are then removed. On
+    /// Windows a server's shared memory goes with its last process, so <c>initdb</c>'s process tree is ended there.
+    /// </remarks>
+    /// <param name="startedId">The ID of <c>initdb</c>, or of the <c>sudo</c> process that runs it.</param>
+    /// <param name="running">The run, which completes once <c>initdb</c> has exited.</param>
+    /// <param name="ending">Ends the process that the runner started, with its descendants.</param>
+    /// <returns>A task completing once <c>initdb</c> has exited and the segments are removed.</returns>
+    private async Task EndInitDbAsync(int startedId, Task running, CancellationTokenSource ending)
+    {
+        var creators = new HashSet<int>();
+        if (!OperatingSystem.IsWindows())
+        {
+            using var limit = new CancellationTokenSource(s_statusTimeout);
+            try
+            {
+                while (!running.IsCompleted)
+                {
+                    int[] initDb = _account.Name is null
+                        ? [startedId]
+                        : await ServerProcessTree.FindCommandAsync(startedId, limit.Token).ConfigureAwait(false);
+                    int[] servers = initDb.Length == 0
+                        ? []
+                        : await ServerProcessTree.FindDescendantsAsync(initDb[0], limit.Token).ConfigureAwait(false);
+                    if (servers.Length > 0)
+                    {
+                        creators.UnionWith(servers);
+                        await _account.SignalAsync("KILL", servers).ConfigureAwait(false);
+                    }
+
+                    await Task.WhenAny(running, Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token)).ConfigureAwait(false);
+                    limit.Token.ThrowIfCancellationRequested();
+                }
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested)
+            {
+                // initdb went on running once its servers had exited, so it is ended itself below.
+            }
+        }
+
+        await ending.CancelAsync().ConfigureAwait(false);
+        await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await SharedMemorySegments.RemoveAsync(_account, creators).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs <c>pg_ctl start</c> on the data directory and waits until the server accepts connections.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels waiting and ends <c>pg_ctl</c>.</param>
+    /// <returns>A task completing when the server is ready.</returns>
+    private async Task StartServerAsync(CancellationToken cancellationToken)
+    {
+        // pg_ctl's own wait outlasts the start's budget and the wait for postmaster.pid that follows it, so pg_ctl stays
+        // the postmaster's parent until a stop can find the server or the start has ended it.
+        TimeSpan limit = _useValgrind ? _options.StartupTimeout + TimeSpan.FromMinutes(1) : _options.StartupTimeout;
+        string wait = GetTimeoutSeconds(limit + _options.ShutdownTimeout + s_statusTimeout);
+        string[] startupArguments = ["start", "-D", DataDirectory, "-l", _log.NativeFilePath, "-w", "-t", wait];
         IReadOnlyDictionary<string, string?> startupEnvironment = CreateServerEnvironment();
         if (OperatingSystem.IsWindows())
         {
@@ -505,7 +1052,7 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             string executable = ShellQuote(Path.Join(Installation.BinDirectory, "postgres"));
             startupArguments =
             [
-                "start", "-l", _log.NativeFilePath, "-w", "-t", GetTimeoutSeconds(_options.StartupTimeout + TimeSpan.FromMinutes(1)),
+                "start", "-l", _log.NativeFilePath, "-w", "-t", wait,
                 "-p", "valgrind", "-o",
                 "--tool=memcheck --leak-check=no --gen-suppressions=all --time-stamp=yes " +
                 "--error-markers=VALGRINDERROR-BEGIN,VALGRINDERROR-END --trace-children=yes " +
@@ -521,22 +1068,214 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             startupEnvironment = environment;
         }
 
-        await _account.RunCheckedAsync(
-            Installation.PgCtlPath,
-            startupArguments,
-            startupEnvironment,
-            cancellationToken,
-            captureOutput: !OperatingSystem.IsWindows()).ConfigureAwait(false);
-
-        await using NpgsqlConnection connection = await OpenConnectionAsync("postgres", "ankus-setup", cancellationToken)
-            .ConfigureAwait(false);
-        // PostgreSQL 13 and 14 copy the template database through a checkpoint, which can exceed an ordinary
-        // command timeout on a busy disk. Bootstrap shares the configured startup budget.
-        await using var command = new NpgsqlCommand($"CREATE DATABASE {QuoteIdentifier(_options.DatabaseName)}", connection)
+        cancellationToken.ThrowIfCancellationRequested();
+        (long Process, long StartTime)? previous = ReadPostmasterIdentity();
+        long startedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        StoppedPortHold? stoppedPort = _stoppedPort;
+        _stoppedPort = null;
+        using (stoppedPort)
         {
-            CommandTimeout = GetConnectionTimeoutSeconds(_options.StartupTimeout),
-        };
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            stoppedPort?.ShareWithServer();
+            // The postmaster is pg_ctl's child and outlives it, so cancellation ends pg_ctl alone and a stop or disposal
+            // shuts the server down. Killing a server that has created its System V shared memory segment would leave
+            // the segment behind, and macOS allows only 32 of them by default.
+            using var ending = new CancellationTokenSource();
+            int pgCtlId = 0;
+            DateTime pgCtlStart = default;
+            Task<ProcessResult> starting = _account.RunCheckedAsync(
+                Installation.PgCtlPath,
+                startupArguments,
+                startupEnvironment,
+                ending.Token,
+                captureOutput: !OperatingSystem.IsWindows(),
+                terminateProcessTree: false,
+                started: process => (pgCtlId, pgCtlStart) = (process.Id, OperatingSystem.IsWindows() ? process.StartTime : default));
+            try
+            {
+                await starting.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // A stop or disposal finds the server through postmaster.pid, so pg_ctl ends only once the new
+                // postmaster has written it or pg_ctl has seen the postmaster exit. A server that has not written it
+                // within ShutdownTimeout is ended.
+                using (var waiting = new CancellationTokenSource(_options.ShutdownTimeout, _options.TimeProvider))
+                {
+                    if (!await WaitForPostmasterAsync(starting, previous, startedAt, waiting.Token).ConfigureAwait(false))
+                    {
+                        await EndStartingServerAsync(pgCtlId, pgCtlStart, previous, startedAt).ConfigureAwait(false);
+                    }
+                }
+
+                await ending.CancelAsync().ConfigureAwait(false);
+                if (await Task.WhenAny(starting, Task.Delay(s_statusTimeout, CancellationToken.None)).ConfigureAwait(false) != starting)
+                {
+                    throw new InvalidOperationException($"pg_ctl did not exit within {s_statusTimeout.TotalSeconds} seconds of being ended.");
+                }
+
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits until <c>postmaster.pid</c> names a postmaster that started after a start began, until <c>pg_ctl</c> has
+    /// exited, which it does once that postmaster is ready or has exited, or until a limit passes.
+    /// </summary>
+    /// <remarks>
+    /// As in <c>pg_ctl</c>, a file counts as the new postmaster's when it records a start time no earlier than two
+    /// seconds before the start began. A file that a killed server left also differs from the one read before the
+    /// start, because the new postmaster records its own process ID and start time.
+    /// </remarks>
+    /// <param name="starting">The running <c>pg_ctl start</c>.</param>
+    /// <param name="previous">The process ID and start time that the file recorded before the start, if any.</param>
+    /// <param name="startedAt">The start's Unix time in seconds.</param>
+    /// <param name="limit">Ends the wait.</param>
+    /// <returns>True once the server can be found or has exited, or false when the limit passed first.</returns>
+    private async Task<bool> WaitForPostmasterAsync(
+        Task starting, (long Process, long StartTime)? previous, long startedAt, CancellationToken limit)
+    {
+        while (!starting.IsCompleted)
+        {
+            if (ReadPostmasterIdentity() is { } identity && IsNewPostmaster(identity, previous, startedAt))
+            {
+                return true;
+            }
+
+            if (limit.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            await Task.WhenAny(starting, Task.Delay(TimeSpan.FromMilliseconds(20), limit)).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Ends a starting server that has not written <c>postmaster.pid</c>, unless the server writes the file before it can
+    /// be stopped.
+    /// </summary>
+    /// <remarks>
+    /// PostgreSQL writes <c>postmaster.pid</c> before it creates shared memory, so a server ended without the file
+    /// leaves no segment behind. On Linux and macOS the server's processes are first stopped, and the file is checked
+    /// once more while none of them can run. A server that wrote it in between is continued, and a stop or disposal
+    /// shuts it down. <c>pg_ctl</c> goes on running and exits once it sees an ended server exit. Windows frees a
+    /// server's shared memory with its last process, so there <c>pg_ctl</c>'s process tree is ended at once.
+    /// </remarks>
+    /// <param name="pgCtlId">
+    /// The ID of the process that runs <c>pg_ctl start</c>, which is <c>sudo</c> for another account.
+    /// </param>
+    /// <param name="pgCtlStart">
+    /// When that process started on Windows, which tells it from a later process given the same ID.
+    /// </param>
+    /// <param name="previous">The process ID and start time that the file recorded before the start, if any.</param>
+    /// <param name="startedAt">The start's Unix time in seconds.</param>
+    /// <returns>A task completing once the server has been ended or continued.</returns>
+    private async Task EndStartingServerAsync(int pgCtlId, DateTime pgCtlStart, (long Process, long StartTime)? previous, long startedAt)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // The runner disposes its process object as soon as pg_ctl exits, which is partway through ending the
+            // tree, so the tree is ended through a process object of its own. Its handle keeps Windows from giving
+            // the ID to another process.
+            Process pgCtl;
+            try
+            {
+                pgCtl = Process.GetProcessById(pgCtlId);
+            }
+            catch (ArgumentException)
+            {
+                // pg_ctl exited on its own, once its server had.
+                return;
+            }
+
+            using (pgCtl)
+            {
+                try
+                {
+                    _ = pgCtl.SafeHandle;
+                    if (pgCtl.StartTime != pgCtlStart)
+                    {
+                        return;
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // pg_ctl exited on its own, once its server had.
+                    return;
+                }
+
+                pgCtl.Kill(entireProcessTree: true);
+            }
+
+            return;
+        }
+
+        int[] processes = await ServerProcessTree.FindServerAsync(pgCtlId, s_statusTimeout).ConfigureAwait(false);
+        if (processes.Length == 0)
+        {
+            // pg_ctl exited on its own, once its server had.
+            return;
+        }
+
+        await _account.SignalAsync("STOP", processes).ConfigureAwait(false);
+        bool written = true;
+        try
+        {
+            await ServerProcessTree.WaitUntilStoppedAsync(processes, s_statusTimeout).ConfigureAwait(false);
+            // PostgreSQL writes a new file's lines in one write, so a file without them is one the new postmaster has
+            // just created.
+            written = ReadPostmasterIdentity() is { } identity
+                ? IsNewPostmaster(identity, previous, startedAt)
+                : _account.Exists(Path.Join(DataDirectory, "postmaster.pid"));
+        }
+        finally
+        {
+            await _account.SignalAsync(written ? "CONT" : "KILL", processes).ConfigureAwait(false);
+        }
+
+        if (!written)
+        {
+            await ServerProcessTree.WaitUntilExitedAsync(processes, s_statusTimeout).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Tells whether <c>postmaster.pid</c> names a postmaster that a start began.
+    /// </summary>
+    private static bool IsNewPostmaster((long Process, long StartTime) identity, (long Process, long StartTime)? previous, long startedAt)
+        => identity != previous && identity.StartTime >= startedAt - 2;
+
+    /// <summary>
+    /// Reads the postmaster process ID and start time from the first and third lines of <c>postmaster.pid</c>.
+    /// </summary>
+    /// <returns>The recorded identity, or null while the file is missing or incomplete.</returns>
+    private (long Process, long StartTime)? ReadPostmasterIdentity()
+    {
+        string text;
+        try
+        {
+            text = _account.ReadFile(Path.Join(DataDirectory, "postmaster.pid"));
+        }
+        catch (IOException)
+        {
+            // The postmaster removes the file as it exits.
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Windows refuses to open a file that is being deleted, as a postmaster deletes one a killed server left.
+            return null;
+        }
+
+        string[] lines = text.Split('\n');
+        return lines.Length >= 3 &&
+            long.TryParse(lines[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long process) &&
+            long.TryParse(lines[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long startTime)
+                ? (process, startTime)
+                : null;
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(string database, string sessionName, CancellationToken cancellationToken)
@@ -546,20 +1285,9 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_shutdownTask is not null, this);
         }
 
-        var builder = new NpgsqlConnectionStringBuilder
-        {
-            Host = "127.0.0.1",
-            Port = Port,
-            Database = database,
-            Username = _options.UserName,
-            Pooling = false,
-            IncludeErrorDetail = true,
-            Enlist = false,
-            ApplicationName = sessionName,
-            Timeout = GetConnectionTimeoutSeconds(_options.StartupTimeout),
-            CommandTimeout = 30,
-            SslMode = SslMode.Disable,
-        };
+        NpgsqlConnectionStringBuilder builder = CreateConnectionStringBuilder();
+        builder.Database = database;
+        builder.ApplicationName = sessionName;
         for (int attempt = 1; ; attempt++)
         {
             var connection = new NpgsqlConnection(builder.ConnectionString);
@@ -628,9 +1356,17 @@ public sealed class PostgresTestCluster : IAsyncDisposable
         }
     }
 
-    private async Task StopAsync()
+    private async Task ShutdownAsync(Task? transition)
     {
         AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+        if (transition is not null)
+        {
+            // A stop or start that is still running finishes first, so the server it leaves is stopped below.
+            await transition.ConfigureAwait(false);
+        }
+
+        ReleaseStoppedPort();
+
         if (_requiresShutdown)
         {
             using var timeout = new CancellationTokenSource(_options.ShutdownTimeout);
@@ -703,7 +1439,13 @@ public sealed class PostgresTestCluster : IAsyncDisposable
             failures.Add(error);
         }
 
+        RemoveWalJunction(failures);
         DeleteOwnedDirectory(DataDirectory, failures);
+        if (WalDirectory is not null)
+        {
+            DeleteOwnedDirectory(WalDirectory, failures);
+        }
+
         if (_account.Name is not null)
         {
             DeleteOwnedDirectory(DataDirectory + ".log", failures);
@@ -763,6 +1505,34 @@ public sealed class PostgresTestCluster : IAsyncDisposable
                 // Reading and deleting the log report the process that still holds it.
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// Removes the junction that <c>initdb --waldir</c> makes <c>pg_wal</c> on Windows, so that deleting the data directory
+    /// leaves the write-ahead log's directory for its own deletion. A recursive delete unmounts a junction as if it were a
+    /// volume mount point, which fails. On Unix <c>pg_wal</c> is a symbolic link, which deletion removes without following.
+    /// </summary>
+    /// <param name="failures">Receives a failure to remove the junction.</param>
+    private void RemoveWalJunction(List<Exception> failures)
+    {
+        if (WalDirectory is null || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            var junction = new DirectoryInfo(Path.Join(DataDirectory, "pg_wal"));
+            if (junction.Exists && junction.LinkTarget is not null)
+            {
+                junction.Delete();
+            }
+        }
+        // codeql[cs/catch-of-all-exceptions] Every cleanup step still runs, and all of their failures are reported together.
+        catch (Exception error)
+        {
+            failures.Add(error);
         }
     }
 
@@ -843,6 +1613,71 @@ public sealed class PostgresTestCluster : IAsyncDisposable
     }
 
     private static string QuoteIdentifier(string value) => $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+
+    /// <summary>
+    /// Rejects a missing rule or one that would continue onto another line of <c>pg_hba.conf</c>: one with a line break,
+    /// or, from PostgreSQL 14, one that ends with a backslash.
+    /// </summary>
+    /// <param name="rules">The configured rules, or null.</param>
+    internal static void ValidateHostBasedAuthentication(IReadOnlyList<string>? rules)
+    {
+        if (rules is null)
+        {
+            return;
+        }
+
+        for (int index = 0; index < rules.Count; index++)
+        {
+            string? rule = rules[index];
+            if (rule is null || rule.Contains('\r', StringComparison.Ordinal) || rule.Contains('\n', StringComparison.Ordinal) ||
+                rule.EndsWith('\\'))
+            {
+                throw new ArgumentException(
+                    $"HostBasedAuthentication line {index + 1} must be one line of pg_hba.conf, without a line break or a trailing backslash.",
+                    nameof(rules));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes <c>pg_hba.conf</c> with the harness's line first: the superuser from the server's address with its SCRAM
+    /// password, for every database and physical replication.
+    /// </summary>
+    /// <param name="rules">The lines that follow.</param>
+    /// <returns>The file's text.</returns>
+    private string CreateHostBasedAuthentication(IReadOnlyList<string> rules)
+    {
+        var text = new StringBuilder();
+        text.AppendLine("# Written by Ankus.Testing. The first line keeps the harness's superuser connections working.");
+        string user = "\"" + _options.UserName.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        text.AppendLine(CultureInfo.InvariantCulture, $"host all,replication {user} {ServerAddress}/32 scram-sha-256");
+        foreach (string rule in rules)
+        {
+            text.AppendLine(rule);
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// Creates the libpq password file line that matches only this server's address and port and its superuser, for
+    /// every database.
+    /// </summary>
+    /// <param name="port">The server's port.</param>
+    /// <param name="userName">The superuser's name.</param>
+    /// <param name="password">The superuser's password.</param>
+    /// <returns>The file's text.</returns>
+    private static string CreatePasswordFile(int port, string userName, string password)
+        => string.Join(':', ServerAddress, port.ToString(CultureInfo.InvariantCulture), "*", EscapePasswordFileField(userName),
+            EscapePasswordFileField(password)) + "\n";
+
+    /// <summary>
+    /// Escapes a password file field, where a backslash makes the next character literal, including a colon.
+    /// </summary>
+    /// <param name="value">The field's value.</param>
+    /// <returns>The escaped field.</returns>
+    private static string EscapePasswordFileField(string value)
+        => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal);
 
     private bool HasPortCollision(string log)
         => log.Contains("could not bind IPv4 address \"127.0.0.1\":", StringComparison.Ordinal) &&

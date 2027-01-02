@@ -44,6 +44,19 @@ public IReadOnlyDictionary<string, string> BuildProperties { get; init; }
 
 Value: [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="member-8116b3b72da81fa2"></a>
+
+### CertificateAuthority
+
+Gets the certificate authority whose server certificate the cluster serves TLS with, or null to leave TLS off.
+See [CertificateAuthority](/api/ankus.testing.postgrestestclusteroptions/#member-666a0baf18d92849).
+
+```csharp
+public PostgresTestCertificateAuthority? CertificateAuthority { get; init; }
+```
+
+Value: [PostgresTestCertificateAuthority](/api/ankus.testing.postgrestestcertificateauthority/)
+
 <a id="member-960adfd6a12cd120"></a>
 
 ### Configuration
@@ -70,6 +83,19 @@ public string? DataDirectoryBase { get; init; }
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="member-7583e143ae7ff066"></a>
+
+### HostBasedAuthentication
+
+Gets the cluster's <code>pg_hba.conf</code> lines after the harness's own, or null to keep the <code>trust</code> rules that
+<code>initdb</code> writes. See [HostBasedAuthentication](/api/ankus.testing.postgrestestclusteroptions/#member-155b6be33b88df96).
+
+```csharp
+public IReadOnlyList<string>? HostBasedAuthentication { get; init; }
+```
+
+Value: [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="member-d5f10a507e0fe81f"></a>
 
 ### IncludeTests
@@ -94,6 +120,26 @@ public PostgresInstallation? Installation { get; init; }
 
 Value: [PostgresInstallation](/api/ankus.pgconfig.postgresinstallation/)
 
+It must match the run's selection, as <code>ankus test --pg</code> or [BuildProperties](/api/ankus.testing.postgresextensiontestoptions/#member-0d4462770b908d8b) chose it. Choose
+the fixture's PostgreSQL with [PostgresMajor](/api/ankus.testing.postgresextensiontestoptions/#member-f46304a635a91de4) or [PgConfigPath](/api/ankus.testing.postgresextensiontestoptions/#member-6b565f96210f0cbf) to run another major on
+purpose.
+
+<a id="member-6b565f96210f0cbf"></a>
+
+### PgConfigPath
+
+Gets the <code>pg_config</code> of the installation that this fixture publishes for and runs, or null for the run's
+selection.
+
+```csharp
+public string? PgConfigPath { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+When [PostgresMajor](/api/ankus.testing.postgresextensiontestoptions/#member-f46304a635a91de4) is also set, the installation must report that major. The fixture replaces
+<code>AnkusPostgresMajor</code> and <code>AnkusPgConfigPath</code> in [BuildProperties](/api/ankus.testing.postgresextensiontestoptions/#member-0d4462770b908d8b).
+
 <a id="member-393ec24c279971c6"></a>
 
 ### Port
@@ -105,6 +151,23 @@ public int? Port { get; init; }
 ```
 
 Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="member-f46304a635a91de4"></a>
+
+### PostgresMajor
+
+Gets the PostgreSQL major version, from 13 through 19, that this fixture publishes for and runs, or null for the
+run's selection.
+
+```csharp
+public int? PostgresMajor { get; init; }
+```
+
+Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+The fixture publishes the extension for this major and replaces <code>AnkusPostgresMajor</code> and
+<code>AnkusPgConfigPath</code> in [BuildProperties](/api/ankus.testing.postgresextensiontestoptions/#member-0d4462770b908d8b), so one test run can mix majors. The installation is
+found as [PostgresMajor](/api/ankus.testing.postgrestestclusteroptions/#member-01b3045a725b348a) describes.
 
 <a id="member-51e229a8a33ddbb6"></a>
 
@@ -169,3 +232,16 @@ public bool UseValgrind { get; init; }
 Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <code>ankus test --valgrind</code> enables it for every fixture in the run. See [UseValgrind](/api/ankus.testing.postgrestestclusteroptions/#member-298fce8165470b13).
+
+<a id="member-c6c86a5912801944"></a>
+
+### WalDirectoryBase
+
+Gets a base directory under which the cluster keeps its write-ahead log apart from its data directory, or null to
+keep the log in <code>pg_wal</code>. See [WalDirectoryBase](/api/ankus.testing.postgrestestclusteroptions/#member-dbcfd1505ff6f46a).
+
+```csharp
+public string? WalDirectoryBase { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)

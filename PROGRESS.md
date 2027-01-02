@@ -282,6 +282,265 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
 
 ## Active validation and work
 
+- Test clusters and fixtures take `pg_hba.conf` lines, serve TLS, stop and
+  start again, and choose their PostgreSQL by major or `pg_config`
+  ([#309](https://github.com/ankus-net/ankus/issues/309)), which worf's pull mode
+  needs for a hub and its spokes. `HostBasedAuthentication` writes its lines
+  after the harness's own, which accepts the superuser from `127.0.0.1` with a
+  random password; initdb stores it as a SCRAM secret with
+  `--auth-host=scram-sha-256`, which also sets `password_encryption` on
+  PostgreSQL 13. Server processes find the password through `PGPASSFILE`, an
+  owner-only libpq password file in the data directory whose one line names
+  this server's address, port and superuser, so a backend still reaches its own
+  server with only a database name and a connection to another server, such as
+  a spoke's subscription to a hub, is offered no password. `PGPASSWORD` stays
+  cleared, so child processes inherit none.
+  `PostgresTestCertificateAuthority` makes a CA, a server certificate for
+  `127.0.0.1` and client certificates for named roles with
+  `System.Security.Cryptography`, and writes each private key readable only by
+  its owner. A cluster given one copies the server key into its
+  data directory as the server's account, and `InstallClientCertificateAsync`
+  does the same for a client certificate its backends use. `StopAsync` takes a
+  `PostgresShutdownMode`, and `StartAsync` starts the server again on the same
+  data directory and port. While the server is stopped, the cluster keeps its
+  port bound without listening, so connections are refused and the operating
+  system gives the port to no other cluster or outgoing connection. macOS drops
+  a connection attempt that reaches a bound socket that does not listen, so
+  there the bound socket connects to a private loopback peer, and a hold that
+  cannot bind, as when another account's closed connections linger on the
+  port, keeps trying. On Linux the restarted server binds beside the hold, and
+  on macOS and Windows the cluster releases it just before `pg_ctl start`. A first start or restart that
+  runs out of `StartupTimeout` throws `InvalidOperationException` with the
+  server log's path and text, and only the caller's token produces
+  `OperationCanceledException`. A `HostBasedAuthentication` entry that ends
+  with a backslash is rejected with line breaks, because from PostgreSQL 14
+  such a line continues onto the next. `PostgresMajor` and `PgConfigPath` choose one
+  cluster's or fixture's installation, so a run can mix majors, and a fixture
+  publishes its extension for that major. Integration tests start real servers
+  and check `pg_hba_file_rules` order, that a connection no line matches fails
+  with 28000 and a wrong password with 28P01, that a spoke's backend connecting
+  to a hub with no password in its conninfo gets libpq's "no password supplied"
+  as the superuser and as a role a `password` line accepts, that the password
+  file escapes a colon in the superuser's name as libpq reads it, that a
+  backend's child process inherits the password file and no password, as on
+  Linux does the postmaster, that verify-full accepts `127.0.0.1` and fails for
+  `localhost` in Npgsql and in a backend's libpq, that a certificate logs in as
+  its role while another role's, a missing one and one from another authority
+  fail, that a cluster run as another account serves TLS, connects a
+  subscription with a certificate and reaches itself through its password file,
+  that an immediate stop keeps committed rows through crash recovery and loses
+  an open transaction, that fast and smart stops restart without recovery, that
+  a stopped cluster refuses connections and fails a bind without address reuse
+  on its port after each shutdown mode, keeps a listener off it except on
+  macOS, and serves the same port again, that a hold whose port is taken binds
+  it once it is free, that rejected logins log their FATAL error with its
+  SQLSTATE, that a first start and a
+  restart left waiting in archive recovery on a `restore_command` fail with the
+  timeout and a server log that reaches the shutdown checkpoint when a test
+  clock ends their budget, that entries
+  ending in a backslash are rejected, and that clusters and a fixture on another
+  major report that major's `server_version_num`. On Debian 13 x64 with SDK
+  10.0.405, Clang 23 and a run-as account, the 40 cluster and selection tests
+  passed with PostgreSQL 13.23, 18.7 and 19.0 from PGDG, where the TLS cases
+  run, and the 36 before the review fixes also passed with an 18.7 that `ankus
+  init --configure-flag=--with-ssl=openssl` built from source; the mixed-major
+  cases used 14.25 beside 13.23 and 19.0 beside 18.7. With the review fixes
+  reverted, all four of their tests failed on 18.7: a listener took the stopped
+  port, both timeouts surfaced as `TaskCanceledException`, and a rule split by a
+  trailing backslash joined the next entry and the server started. Bare
+  PostgreSQL servers restarted with the hold between stop and start bound their
+  port in 150 of 150 restarts on 18.7 with the hold released first, and in 150
+  on 18.7 and 50 on 13.23 binding beside it. One run of the cluster tests on a
+  host running three other suites had a restart fail to bind its port after the
+  hold was released, which led to keeping the hold through `pg_ctl start` on
+  Linux; the socket that took the port was not identified. The full suite with
+  18.7 ran 15,614 tests before the password file and 15,616 with it, none
+  failing (exit 0; 15,556 passed and 60 skipped with it), 15,619 after the
+  review fixes, of which 15,559 passed, 60 skipped and none failed (exit 0),
+  and 15,640 after the macOS fixes and the merge of #311, of which 15,580
+  passed, 60 skipped and none failed (exit 0), as they did again with the
+  rejected-login checks. #313's first CI run (52965343045) passed all 15,614 tests on
+  Linux x64 and macOS ARM64 with 18.7 and failed one on Windows x64 with 17.12,
+  where PostgreSQL reports `data_directory` with forward slashes; the restart
+  test now normalizes the path. The second run (52973162399) passed all three,
+  and the third (53007314535), with the password file, passed all 15,616 tests
+  on each: 15,555 passed and 61 skipped on Linux x64 with 18.7, 15,540 and 76
+  on macOS ARM64 with 18.7, and 15,557 and 59 on Windows x64 with 17.12, with
+  CodeQL reporting no findings. The fourth (53052023533), with the review
+  fixes, passed all 15,619 on Linux x64 and failed 3 on macOS ARM64 and 2 on
+  Windows x64. On macOS a connection to the held port timed out, because xnu
+  drops a connection attempt that reaches a bound socket that does not listen.
+  On both, the log at the timeout ended at the shutdown checkpoint, because
+  PostgreSQL runs `restore_command` to look for a newer timeline before it logs
+  that archive recovery is starting. On macOS 15.8.1 a hold connected to a
+  loopback peer refused connections, failed a bind without address reuse and
+  kept `bind(0)` off its port in 60,000 binds, where the port came back 3 times
+  without a hold; another account's TIME_WAIT on the port failed a bind with
+  address reuse and kept `bind(0)` off it, and another account could not bind
+  beside the connected hold. On Linux the new hold test's last listener failed
+  in 3 of 5 runs of the cluster tests: a process keeps a copy of every socket
+  between fork and exec, so a hold closed while another test starts a process
+  stays bound for that moment. The same sequence failed 145 of 300 times beside
+  threads starting `/bin/true` and never beside port churn alone, and the tests
+  now wait for the release. The fifth (53080852215), after the merge of #311,
+  passed all 15,640 on Linux x64 (15,579 passed, 61 skipped) and macOS ARM64
+  (15,564 and 76) and failed one on Windows x64 with 17.12, where a rejected
+  certificate login reached Npgsql as a connection reset. A backend that
+  rejects a login leaves its socket for process exit to close, and on Windows
+  with 17.7 and 17.12 that close reset every plain connection after its error.
+  A client that waited 300 ms before reading got no bytes in 80 of 80 plain and
+  TLS logins on each, a TLS client that read at once lost the error in 2 of 40
+  on 17.12, and Npgsql lost it in 2 of 200 TLS logins without a client
+  certificate on 17.7, while the server logged every rejection. The tests now read each
+  rejected login's SQLSTATE and message from the server log on every platform
+  and accept the reset only on Windows. With them the cluster and selection
+  tests passed on Windows x64 with 17.12, where 38 passed and 2 skipped, and
+  the authentication and smart shutdown tests passed in 6 more runs there.
+  CI run 53123920671 for #314, which builds on this branch, failed one `initdb`
+  on macOS ARM64 with `could not create shared memory segment: No space left on
+  device`. Each postmaster and `initdb` bootstrap holds one System V segment,
+  macOS allows 32 by default, and the runner held 14 that earlier runs had
+  left. A start that ran out of time ended `pg_ctl` and its process tree, which
+  killed the starting postmaster before it could remove its segment, so each
+  run of the two timeout tests left two behind. A canceled start now ends
+  `pg_ctl` alone, and a stop or disposal shuts the server down. Both timeout
+  tests read the postmaster and its segment from `postmaster.pid` while the
+  server waits in recovery, and after disposal check that the postmaster has
+  exited, that `ipcs -m` no longer lists the segment on Linux and macOS, and
+  that the log ends with `database system is shut down`, which a killed
+  postmaster never writes. Without the change both failed on the remaining
+  segment on Linux x64 and macOS x64 (15.8.1, MacPorts) with 18.7 and on the
+  missing shutdown line on Windows x64 with 17.12. With it the cluster, restart
+  and port handoff tests passed on all three, 37 of 38 with the run-as case
+  skipped, and left no segment. The full suite with 18.7 on Debian 13 x64 then
+  ran 15,640 tests, of which 15,580 passed, 60 skipped and none failed (exit 0),
+  and left no segment. Review then found that a start canceled before the
+  server had written `postmaster.pid` left that server running: the stop or
+  disposal after it found no server through `pg_ctl status`, which reads that
+  file, and deleted the data directory while the server started. A canceled
+  start now ends `pg_ctl` only once `postmaster.pid` names a postmaster that
+  started no more than two seconds before `pg_ctl` did, as `pg_ctl` itself
+  checks, and that differs from the file read before the start, or once
+  `pg_ctl` has exited. Two tests hold a first start and a restart in an
+  `include` of a FIFO, or of a named pipe on Windows, cancel them there, and
+  check that the start waits, then throws `OperationCanceledException`, and
+  that the postmaster exits without leaving a segment and logs its shutdown.
+  Without the change both failed on Linux x64, Windows x64 and macOS x64,
+  where the start returned at once. With 18.7, restarts canceled after 0 to
+  200 ms left a running postmaster and a data directory that disposal could
+  not delete in 8 of 28 on Windows x64, all canceled between 30 and 100 ms.
+  Two more left a suspended `cmd.exe`, which `pg_ctl` creates suspended and
+  had not resumed when it was ended, and which kept the test host's output
+  open. On Linux x64, where the server writes the file
+  within 10 ms, restarts canceled after 1 to 12 ms left the directory in 4 of
+  33, between 2 and 5 ms. On macOS x64, restarts canceled after 56 to 74 ms
+  left it in 1 of 45, at 58 ms. With the change none of 28 restarts on Windows
+  x64, 42 on Linux x64 and 83 on macOS x64 left anything. The restart and port
+  handoff tests, 20 with their data rows, passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64, Windows x64 and macOS x64.
+  The full suite with 18.7 on Debian 13 x64 then ran 15,642 tests, of which
+  15,582 passed, 60 skipped and none failed (exit 0), and left no segment.
+  Review then found that a start whose `StartupTimeout` passed while the server
+  was held still returned before `postmaster.pid` existed. `pg_ctl` had the
+  same timeout and exited a second or two after the start's own, and the held
+  postmaster went on running where no stop could find it. PostgreSQL 13 to 19
+  all write `postmaster.pid` before they create shared memory. `pg_ctl` now
+  waits for `StartupTimeout` plus `ShutdownTimeout` plus 30 seconds, and the
+  start waits up to `ShutdownTimeout` for the file. If it is still missing, on
+  Linux and macOS the start sends `SIGSTOP` to `pg_ctl` and the processes under
+  it, waits until they have stopped and checks for the file again, then kills
+  them if it is still missing, or continues them for a stop or disposal if the
+  server wrote it in between. On Windows, where shared memory goes with its
+  last process, the start ends `pg_ctl`'s process tree. Four tests hold a
+  first start and a restart past a 15 second `StartupTimeout`, releasing the
+  server in two of them and never in the other two, and the first start that
+  is never released also runs as another account. Each checks that the start
+  throws the startup timeout and that no postmaster or segment remains.
+  Without the change all four failed with 18.7 on Linux x64 and Windows x64.
+  The start returned once `pg_ctl`'s own 15 seconds ran out, and the
+  never-released postmasters were still running. With it the restart and port
+  handoff tests and the run-as cluster test passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64 (Debian 13), 26 each with the
+  run-as cases, and the restart and port handoff tests passed with the same
+  versions on Windows x64, 24 of 25 each with the run-as case skipped. The full
+  suite with 18.7 on Debian 13 x64 then ran 15,647 tests, of which 15,587
+  passed, 60 skipped and none failed (exit 0), and left no segment. CI run
+  53210834549 then hung in the macOS ARM64 job until its timeout. On macOS,
+  `waitid` reports a stopped child as waitable even when asked only for
+  children that have exited, and .NET 10 then checks that child again and
+  again and reaps no other. Once the start stopped `pg_ctl`, which the test
+  host had started, every process the host ran after it waited forever. The
+  restart tests reproduced it on macOS x64 (15.8.1) with 18.7 in
+  `FirstStartsWhoseServerNeverWritesThePidFileEndIt`: `pg_ctl` and its
+  postmaster stayed stopped, the host's signal thread spun in that check, and
+  its exited children were never reaped. The start now stops only the
+  processes below `pg_ctl`, once `pg_ctl` has started the postmaster, and
+  `pg_ctl` exits when it sees a killed server exit. The process table reads,
+  signals and `sudo` commands on that path and the wait for `pg_ctl` to exit
+  each fail after a limit, and so do the restart tests' waits for a start to
+  finish. Five tests check the lookup against a shell that stands in for
+  `pg_ctl`. It lists the shell's process and leaves out the shell, directly
+  and under `sudo`, waits until the shell starts a process, lists nothing once
+  the shell exits, and fails once its limit passes. The restart tests and these
+  five passed on Linux x64 with 18.7, 17 of 19 with the run-as cases skipped,
+  and the full suite with 18.7 on Debian 13 x64 ran 15,652 tests, of which
+  15,592 passed, 60 skipped and none failed (exit 0). The TLS
+  cases report inconclusive on servers without OpenSSL, which `ankus init`
+  source builds on Linux and macOS are unless given
+  `--configure-flag=--with-ssl=openssl`.
+  A first start canceled or out of time while `initdb` runs now lets `initdb`
+  finish within `ShutdownTimeout`, because the single-user `postgres` it runs
+  keeps its System V segment unless it exits on its own. Past that the start
+  kills the processes below `initdb` until it exits and removes their
+  segments, and on Windows it ends `initdb`'s process tree; `RunAs` starts do
+  the same through `sudo`. `WalDirectory` passes `--waldir` to `initdb`, and
+  `PostgresTestVolume` gives tests a small file system: a disk image on macOS,
+  a `tmpfs` through `sudo -n mount` on Linux, a virtual disk on Windows, or a
+  leased volume from `ANKUS_TEST_VOLUMES` on runners without root. The initdb
+  tests hold `initdb` on a `COPY` from a FIFO, or a named pipe on Windows, at
+  the end of a copied `system_views.sql`, and the WAL tests fill the volume
+  until the server stops and check that it recovers once space returns. A
+  sweep outside the repository then canceled and timed out each process the
+  harness starts at random moments and checked for processes, segments and
+  directories left behind. A canceled `pg_basebackup` run as another account,
+  for a backup or a new standby, hung in 11 of 505 iterations with 18.7 and
+  13.23 on Linux x64: the WAL streamer that `--wal-method=stream` forks
+  between the process table read and the kill outlived it under init, holding
+  the output open and its walsender busy.
+  Cancellation now stops the tool's descendants with `SIGSTOP`, reads the
+  table again until every process it lists has stopped, and then kills them.
+  A tool whose descendants it ends runs under a shell that stays its parent,
+  because `sudo` stops itself when its child stops and a stopped child of the
+  test host stalls .NET on macOS. `CanceledCommandsEndWhatTheyStartMeanwhile`
+  cancels a shell that starts a process every millisecond, and before the
+  change it timed out after 30 seconds as another account with 18.7 on Linux
+  x64. A password file whose write is canceled once it exists is now deleted.
+  On Windows `initdb` starts a restricted copy of itself, PostgreSQL 13.23's
+  single-user `postgres` waited on its own buffer lock while exiting once its
+  data directory was deleted under it, and `DriveInfo` reports the host
+  drive's space for a folder-mounted VHD, so the tests find the outer
+  `initdb`, let a held start finish before deleting its directory, and read
+  the volume's space from `Win32_Volume`. On macOS `ps -o comm` cuts paths to
+  16 characters, so the tests read `ucomm`. Directories that a server run as
+  another account reads are made beneath `/tmp` on macOS, because the
+  per-user temporary directory there admits only its owner, and the disk image
+  is attached with ownership honored, which an account's own attach otherwise
+  ignores. A mount that failed deleted its mount point twice, and the second
+  delete's exception hid the mount's error. The WAL cases now report
+  inconclusive with that error where the host can neither create a volume nor
+  lease one, as in an unprivileged container, and CI warns there. The cluster, account, process tree
+  and installation tests then passed with 13.23, 14.25, 15.20, 16.16, 17.12,
+  18.7 and 19.0 on Linux x64 (Debian 13), 69 of 69 each with the run-as cases.
+  After the macOS and volume changes they passed 69 of 69 with 18.7 on Linux
+  x64 with leased volumes, 69 of 69 with 18.7 on macOS 15.8.1 x64, the two
+  mixed-major cases beside 19.0 in a second run, and 51 of 69 with 17.12 on
+  Windows 11 x64, where the 18 run-as and Unix process cases skip. In an
+  unprivileged Debian 13 container the five WAL cases reported inconclusive
+  with the mount's error. The sweep, run on #317's branch, which adds
+  restores, upgrades and checkpoints, then left nothing behind in 300
+  iterations each with 14.25 and 18.7 on Linux x64, 18.7 on macOS x64 and
+  17.12 on Windows x64.
+
 - `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
   system that holds a path, and `GetWalDirectory` resolves the data directory's
   `pg_wal` ([#315](https://github.com/ankus-net/ankus/issues/315)), for worf's

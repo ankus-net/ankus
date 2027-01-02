@@ -307,8 +307,9 @@ await extension.Cluster.RunInTransactionAsync("addition", async (connection, tra
 The fixture passes the same PostgreSQL installation to native compilation and
 cluster startup, then executes `CREATE EXTENSION ... CASCADE`, so extensions
 that your control file `requires` are created first when the installation
-provides them. It leaves the selected installation untouched. Supply an explicit `PostgresInstallation` to test a
-particular version.
+provides them. It leaves the selected installation untouched. Set `PostgresMajor` to test a
+particular version, as [Run several PostgreSQL majors](#run-several-postgresql-majors)
+describes.
 
 If your control file declares a custom SQL `directory`, the fixture remaps it
 inside its temporary storage. It stages the declared installation SQL, upgrades
@@ -350,6 +351,192 @@ This starts the fixture on `33018`. You can also pass a literal port from `1`
 through `65535`, or set `PostgresTestClusterOptions.Port` when creating a cluster
 directly. An occupied explicit port fails startup; it never switches to another
 port. Use different ports for concurrent fixtures, or leave port selection automatic.
+
+## Run several PostgreSQL majors
+
+Set `PostgresMajor` or `PgConfigPath` on the fixture or cluster options to choose
+that test's PostgreSQL from the installed ones, so one run can start clusters of
+different majors, such as an extension on PostgreSQL 17 that replicates to 18:
+
+```csharp
+await using PostgresExtensionTest older = await PostgresExtensionTest.StartAsync(
+    new PostgresExtensionTestOptions { ProjectPath = projectPath, PostgresMajor = 17 },
+    context.CancellationToken);
+await using PostgresTestCluster newer = await PostgresTestCluster.StartAsync(
+    new PostgresTestClusterOptions { PgConfigPath = "/usr/lib/postgresql/18/bin/pg_config" },
+    context.CancellationToken);
+```
+
+A major alone uses the run's own installation when it is that major, as
+`ankus test --pg` or `AnkusPgConfigPath` chose it. Another major is found as
+`ankus init` finds installations: in the Ankus home first, then on `PATH` and in
+the platform's usual locations. A fixture publishes the extension for its chosen
+major, replacing `AnkusPostgresMajor` and `AnkusPgConfigPath` in its build
+properties. Under `ankus test`, an explicit `Installation` whose major differs
+from the run's is rejected as a likely mistake, while these two options choose
+one on purpose.
+
+## Restrict connections
+
+Set `HostBasedAuthentication` to the lines of the cluster's `pg_hba.conf`. The
+harness writes its own line first, which lets the superuser connect from
+`127.0.0.1` with a random SCRAM password, so `OpenConnectionAsync` and
+`RunInTransactionAsync` keep working. PostgreSQL uses the first line that matches
+a connection, so your lines apply to every other connection, and one that no
+line matches is rejected. An empty list rejects everything except the harness.
+Each entry must be a single line. From PostgreSQL 14 a line that ends with a
+backslash continues onto the next, so the harness rejects an entry that ends
+with one, as it rejects line breaks:
+
+```csharp
+var options = new PostgresExtensionTestOptions
+{
+    ProjectPath = projectPath,
+    HostBasedAuthentication = ["host all hub_reader 127.0.0.1/32 scram-sha-256"],
+};
+```
+
+On Windows a rejected login can reach the client as a connection reset without
+the server's error. A backend that rejects a login leaves its socket for process
+exit to close, and Windows closes it with a reset that drops the error if the
+client has not read it yet. The server log records the error on every platform,
+so a test can find it with `ReadServerLog()`.
+
+`Cluster.Password` is the superuser's password, and `CreateConnectionStringBuilder()`
+returns the harness's connection settings, which include it, for a test to change.
+The server's own processes find the password through `PGPASSFILE`, a libpq
+password file in the data directory that only the server's account can read. Its
+one line names this server's address, port and superuser, so a backend still
+reaches its own server with only `dbname=`, while a connection it opens to another
+server gets no password unless its conninfo has one. `PGPASSWORD` stays cleared,
+so child processes such as `pg_dump` inherit no password, and another cluster's
+backends log in to this one only through your lines.
+
+Such a cluster stores role passwords as SCRAM secrets on every major, as
+`initdb --auth-host=scram-sha-256` arranges, including PostgreSQL 13, whose
+default is MD5.
+
+## Serve TLS
+
+Create a `PostgresTestCertificateAuthority` and set it as `CertificateAuthority`.
+The cluster serves TLS with a server certificate the authority issues for
+`127.0.0.1`, the address it listens on, so a client that trusts the authority can
+connect with `sslmode=verify-full`, and a connection to another name for the same
+server, such as `localhost`, fails verification. The authority makes its keys
+with `System.Security.Cryptography` and deletes its directory when disposed.
+
+The installation must be built with OpenSSL, as distribution, Homebrew and EDB
+packages are. On Windows, a PostgreSQL that `ankus init` builds from source has
+OpenSSL when meson finds it. On Linux and macOS, `ankus init` builds without
+OpenSSL unless you add `--configure-flag=--with-ssl=openssl`, and Linux then
+needs the OpenSSL development package, such as `libssl-dev`. Homebrew's
+`openssl@3` is keg-only, so on macOS configure also needs its paths:
+
+```console
+ankus init --pg18 download --configure-flag=--with-ssl=openssl \
+  --configure-flag=--with-includes=$(brew --prefix openssl@3)/include \
+  --configure-flag=--with-libraries=$(brew --prefix openssl@3)/lib
+```
+
+```csharp
+using PostgresTestCertificateAuthority authority = PostgresTestCertificateAuthority.Create();
+await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+{
+    PostgresMajor = 18,
+    CertificateAuthority = authority,
+    HostBasedAuthentication = ["hostssl all spoke1 127.0.0.1/32 cert"],
+}, context.CancellationToken);
+
+PostgresTestClientCertificate spoke = authority.CreateClientCertificate("spoke1");
+NpgsqlConnectionStringBuilder builder = cluster.CreateConnectionStringBuilder();
+builder.Username = spoke.UserName;
+builder.Password = null;
+builder.SslMode = SslMode.VerifyFull;
+builder.RootCertificate = spoke.RootCertificatePath;
+builder.SslCertificate = spoke.CertificatePath;
+builder.SslKey = spoke.KeyPath;
+```
+
+A `cert` line logs a client in as the role its certificate's common name names.
+`CreateClientCertificate` writes a key only the current account can read, as
+libpq requires on Unix. For a connection that a server's backend opens, such as a
+subscription, call `InstallClientCertificateAsync` on that cluster: it copies the
+files into its data directory for the server's account and returns their paths.
+`RootCertificatePath` names the authority's certificate there, for a backend that
+logs in with a password over `verify-full`. The harness's own connections do not
+use TLS.
+
+## Stop and start a cluster
+
+`StopAsync` stops the server in a `PostgresShutdownMode` and keeps its data, and
+`StartAsync` starts it again on the same data directory, port and settings:
+
+```csharp
+await cluster.StopAsync(PostgresShutdownMode.Immediate, context.CancellationToken);
+await cluster.StartAsync(context.CancellationToken);
+```
+
+`Smart` waits for connected clients and refuses new ones, `Fast` disconnects them
+and shuts down cleanly, and `Immediate` ends every server process at once, as a
+crash would. A stop that outlasts `ShutdownTimeout` throws, and a smart stop left
+waiting keeps refusing connections until a fast or immediate stop ends it. After an immediate stop, the next start replays the write-ahead log,
+keeping committed transactions and losing open ones. While a server is stopped,
+the cluster keeps its port bound without listening, so connections are refused
+and neither another cluster nor an outgoing connection can be given that port.
+macOS makes a connection to such a socket wait for a timeout, so there the
+cluster's socket connects to a private loopback peer. Connections are still
+refused, but a listener from the same account that allows address reuse can
+bind the port on macOS, as it can beside any connection. If something else has
+the port when the server stops, the cluster keeps trying to bind it. On Linux the
+restarted server binds beside that socket, and on macOS and Windows the cluster
+releases the port just before `pg_ctl start`. A start that outlasts
+`StartupTimeout` throws `InvalidOperationException` with the server log, and a
+canceled one throws `OperationCanceledException`. Both return once the server has
+written `postmaster.pid` or has exited. The server may still be starting then,
+and `StopAsync` or disposal stops it. A server that hasn't written the file
+within `ShutdownTimeout` is ended, which leaves no shared memory behind because
+PostgreSQL creates it only after writing the file. Disposing a stopped cluster
+removes its data as usual.
+
+A first start canceled or timed out while `initdb` runs waits for `initdb` to
+finish, up to `ShutdownTimeout`, because the `postgres` process that `initdb`
+runs removes its shared memory only when it exits on its own. An `initdb` that
+is still running after that is ended, and the shared memory it leaves is
+removed. Commands that run as another account through `sudo` are ended the same
+way, since `sudo` cannot pass on `SIGKILL`.
+
+## Fill the write-ahead log's disk
+
+`WalDirectoryBase` keeps each cluster's write-ahead log in its own directory
+beneath that base, which `initdb --waldir` creates and `pg_wal` links to. The
+link is a symbolic link on Unix and a junction on Windows, and disposal removes
+it, the log and the data directory. `PostgresTestVolume` supplies a small file
+system for the base, so a test can fill the log's disk without touching the
+data directory's:
+
+```csharp
+await using PostgresTestVolume volume = await PostgresTestVolume.CreateAsync(
+    64 * 1024 * 1024, context.CancellationToken);
+await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+{
+    Installation = installation,
+    WalDirectoryBase = volume.Path,
+}, context.CancellationToken);
+```
+
+On macOS the volume is a disk image that `hdiutil` attaches, which needs no
+administrator. On Linux it is a `tmpfs` mounted through `sudo -n`, and on
+Windows a virtual disk, which needs an elevated process. Where the test can't
+create one, set `ANKUS_TEST_VOLUMES` to a directory whose subdirectories are
+each a small mounted file system, with mode 1777 on Linux and Modify access for
+each test account on Windows. A volume is leased to one test at a time through a
+lock file beside it, across processes, and is emptied when the lease begins and
+ends. Use a file system that doesn't compress, such as ext4 or NTFS, because
+PostgreSQL fills new log segments with zeros.
+
+Once the log's disk is full, the next write that needs a new segment fails with
+a `PANIC`, and crash recovery can't finish, so the server exits. A restart fails
+until space returns, and then recovers the committed transactions.
 
 ## Failures and cleanup
 
@@ -403,7 +590,10 @@ defaults, so they win.
 `PostgresTestClusterOptions.StartupTimeout` bounds initialization, server start and
 creation of the test database together. Extension fixtures use the 180-second
 default, which matches PostgreSQL's own TAP test timeout, so a busy shared disk
-does not fail an otherwise healthy startup; Valgrind adds another minute.
+does not fail an otherwise healthy startup; Valgrind adds another minute. A
+startup that runs out of time fails with `InvalidOperationException`, whose
+message gives the server log's path and text. `OperationCanceledException`
+means your own token was canceled.
 
 If another process takes an automatically selected TCP port during startup, the fixture
 retries with a new isolated cluster and port. It allows up to three attempts

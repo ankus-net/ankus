@@ -427,6 +427,31 @@ lets other accounts search the directories above it, including the runner's
 home directory. Grant a dedicated runner's account the same rule for
 `ankus-runas`, and make sure that account can search its workspace's parents.
 
+The cases in `PostgresTestClusterWalTests` keep a cluster's write-ahead log on a
+small file system from `PostgresTestVolume`. macOS attaches a disk image with
+`hdiutil`, which needs no administrator. Linux mounts a `tmpfs` through
+`sudo -n mount`, and Windows attaches a virtual disk, which needs an elevated
+process. A runner without that privilege names pre-mounted volumes in
+`ANKUS_TEST_VOLUMES`, a directory whose subdirectories are each a small file
+system, such as a 256 MB ext4 loop device made with `mkfs.ext4 -m 0` and mounted
+with mode 1777, or on Windows an NTFS VHDX that the test accounts can modify.
+Tests lease one volume at a time through a lock file beside it and empty it
+before and after. Dedicated runners set the variable in their service
+environment. Where neither works, as in an unprivileged container, the cases
+report inconclusive with the reason and CI warns; macOS always creates its own.
+
+The TLS cases in `PostgresTestClusterAuthenticationTests` need a server built
+with OpenSSL and report inconclusive when `SHOW ssl_library` is empty.
+Distribution, Homebrew and EDB packages have OpenSSL, and so does an `ankus init`
+source build on Windows when meson finds it. On Linux and macOS, `ankus init`
+builds without it unless given `--configure-flag=--with-ssl=openssl`, which on
+Linux needs the OpenSSL development package, such as `libssl-dev`. Homebrew's
+`openssl@3` is keg-only, so macOS also needs
+`--configure-flag=--with-includes=$(brew --prefix openssl@3)/include` and
+`--configure-flag=--with-libraries=$(brew --prefix openssl@3)/lib`. The cases in `PostgresTestClusterMajorTests` start a second installed
+major beside the selected one, nearest first, and report inconclusive when
+discovery finds no other major with its server headers.
+
 For a separate PostgreSQL 18 build, set `ANKUS_TEST_PG_CONFIG` to its `pg_config`
 path for the integration test process. The fixture uses that installation for
 both native publishing and cluster startup, preserving the user's registered

@@ -20,73 +20,22 @@ Inheritance: [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 Implements: [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
-## Properties
-
-<a id="member-82f093b05ab7216d"></a>
-
-### DataDirectory
-
-Gets the unique PGDATA directory, removed after a successful shutdown.
-
-```csharp
-public string DataDirectory { get; }
-```
-
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="member-d2173efd0e6b30a1"></a>
-
-### Installation
-
-Gets the installation whose tools and backend serve this cluster.
-
-```csharp
-public PostgresInstallation Installation { get; }
-```
-
-Value: [PostgresInstallation](/api/ankus.pgconfig.postgresinstallation/)
-
-<a id="member-eae01f8bc76cb20e"></a>
-
-### LogFilePath
-
-Gets the retained server log path.
-
-```csharp
-public string LogFilePath { get; }
-```
-
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-On Windows, [ReadServerLog()](/api/ankus.testing.postgrestestcluster/#member-2c0fe97e7f253997) refreshes this file with native file and Event Log messages.
-Disposal also refreshes the file to retain shutdown diagnostics.
-
-<a id="member-6d4577af6f62c281"></a>
-
-### Port
-
-Gets the loopback TCP port selected for this invocation.
-
-```csharp
-public int Port { get; }
-```
-
-Value: [int](https://learn.microsoft.com/dotnet/api/system.int32)
-
-<a id="member-767bf198bb4f5812"></a>
-
-### SocketDirectory
-
-Gets the Unix socket directory, or null when Windows uses loopback TCP only.
-
-```csharp
-public string? SocketDirectory { get; }
-```
-
-Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-
 ## Methods
+
+<a id="member-105dfdc0a2c8279d"></a>
+
+### CreateConnectionStringBuilder()
+
+Creates the settings of an unpooled connection to the test database as the superuser, with TLS off, which a test
+can change before it connects, for example to require TLS or to log in as another role.
+
+```csharp
+public NpgsqlConnectionStringBuilder CreateConnectionStringBuilder()
+```
+
+Returns: <code>NpgsqlConnectionStringBuilder</code>
+
+New settings owned by the caller.
 
 <a id="member-ce184b044293a29f"></a>
 
@@ -104,6 +53,36 @@ public ValueTask DisposeAsync()
 Returns: [ValueTask](https://learn.microsoft.com/dotnet/api/system.threading.tasks.valuetask)
 
 A task that completes after shutdown and cleanup.
+
+<a id="member-2c8cdd21fbdb9fe4"></a>
+
+### InstallClientCertificateAsync(PostgresTestClientCertificate, CancellationToken)
+
+Copies a client certificate into the data directory for the server's own connections, such as a subscription or
+a foreign server that logs in with it. The copied key is readable only by the server's account, which libpq
+requires on Unix when [RunAs](/api/ankus.testing.postgrestestclusteroptions/#member-15ebaf456ee54f80) runs the server as another account.
+
+```csharp
+public Task<PostgresTestClientCertificate> InstallClientCertificateAsync(PostgresTestClientCertificate certificate, CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`certificate` — [PostgresTestClientCertificate](/api/ankus.testing.postgrestestclientcertificate/)
+
+Files from [CreateClientCertificate(string)](/api/ankus.testing.postgrestestcertificateauthority/#member-896d300e5b6d3a01).
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels copying.
+
+Returns: [Task&lt;PostgresTestClientCertificate&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+The copied files, removed with the data directory.
+
+Exceptions:
+
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
 
 <a id="member-bd4ca2f1f0c4b067"></a>
 
@@ -230,10 +209,228 @@ Returns: [Task&lt;PostgresTestCluster&gt;](https://learn.microsoft.com/dotnet/ap
 
 The ready cluster, owned by the caller.
 
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): PostgreSQL failed to start or did not finish within [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). The
+message includes the server log's path and text.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): <code class="paramref">cancellationToken</code> was canceled.
+
 If another process claims an automatically selected port before PostgreSQL binds it, startup retries with a new
 cluster and port, up to three attempts within the same startup timeout. Explicit ports are never replaced;
 collisions and other startup failures are reported immediately.
 On Windows, PostgreSQL starts each server process by reading <code>pg_control</code> again, and a process that starts
 while another rewrites the file can read a partial copy and exit with <code>incorrect checksum in control file</code>.
 A startup that ends that way is retried with a new cluster under the same three-attempt limit.
-Failed attempts remove their data and socket directories and retain their server logs.
+Failed attempts remove their data and socket directories and retain their server logs. A startup that is
+canceled or times out first shuts down a server that has begun to start, and ends one that has not written
+<code>postmaster.pid</code> within [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6). One canceled while
+<code>initdb</code> runs lets it finish first, since the <code>postgres</code> process it runs removes its shared memory
+only when it exits on its own, and ends an <code>initdb</code> that has not finished within the shutdown timeout.
+
+<a id="member-2979d1cc4cdd7f6d"></a>
+
+### StartAsync(CancellationToken)
+
+Starts a server that [StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) stopped, on the same data
+directory, port and settings, and waits until it accepts connections. After an immediate shutdown, the server
+first replays its write-ahead log, as after a crash.
+
+```csharp
+public Task StartAsync(CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels waiting and ends <code>pg_ctl</code> once the new server has written <code>postmaster.pid</code> or has exited; the
+server may still start. A server that has not written the file within
+[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended.
+
+Returns: [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+A task completing when the server is ready.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is already running, another stop or start has not finished, or PostgreSQL failed to start or did not
+finish within [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). A failure to start includes the server log's
+path and text.
+- [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception): <code class="paramref">cancellationToken</code> was canceled.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+This waits up to [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427). On Linux PostgreSQL binds beside the
+socket that held the port while the server was stopped, so the cluster keeps it until <code>pg_ctl start</code>
+returns. Windows never lets the server bind beside it, and macOS refuses a server run as another account, so there
+the cluster releases it just before <code>pg_ctl start</code>, and only the moment until PostgreSQL binds the port
+remains for another socket to take it.
+A start that times out or is canceled returns once the new server has written <code>postmaster.pid</code> or has
+exited, and [StopAsync(PostgresShutdownMode, CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-6a3978788033f9a0) or disposal then stops a server
+that is still starting. A server that has not written the file within
+[ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6) is ended, which leaves no shared memory behind because
+PostgreSQL creates it only after writing the file.
+
+<a id="member-6a3978788033f9a0"></a>
+
+### StopAsync(PostgresShutdownMode, CancellationToken)
+
+Stops the server in the chosen mode and keeps its data directory, so [StartAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2979d1cc4cdd7f6d)
+can start it again.
+
+```csharp
+public Task StopAsync(PostgresShutdownMode mode = PostgresShutdownMode.Fast, CancellationToken cancellationToken = default)
+```
+
+Parameters:
+
+`mode` — [PostgresShutdownMode](/api/ankus.testing.postgresshutdownmode/)
+
+How the server stops. The default is [Fast](/api/ankus.testing.postgresshutdownmode/#member-643b65c5150f5679).
+
+`cancellationToken` — [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+Cancels waiting and ends <code>pg_ctl</code>; the server may still stop.
+
+Returns: [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+A task completing after the server has stopped.
+
+Exceptions:
+
+- [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception): The server is not running, or another stop or start has not finished.
+- [ObjectDisposedException](https://learn.microsoft.com/dotnet/api/system.objectdisposedexception): The cluster is disposed.
+
+This runs <code>pg_ctl stop -m</code> and waits up to [ShutdownTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-6730ddab95fff9c6). A smart
+shutdown that times out while clients stay connected leaves the server refusing new connections, and a fast or
+immediate stop can still end it. While the server is stopped, the cluster keeps its port bound without listening,
+so connections are refused and the operating system assigns the port to no other cluster or outgoing connection
+before [StartAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2979d1cc4cdd7f6d). On macOS a socket bound to the port connects to a private
+loopback peer, because macOS makes connections to a bound socket that does not listen wait for a timeout; there
+a listener from the same account that allows address reuse can still bind the port, as beside any connection. If
+another socket has the port when the server stops, such as another account's closed connections on macOS, the
+cluster keeps trying to bind it.
+
+
+## Properties
+
+<a id="member-82f093b05ab7216d"></a>
+
+### DataDirectory
+
+Gets the unique PGDATA directory, removed after a successful shutdown.
+
+```csharp
+public string DataDirectory { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-d2173efd0e6b30a1"></a>
+
+### Installation
+
+Gets the installation whose tools and backend serve this cluster.
+
+```csharp
+public PostgresInstallation Installation { get; }
+```
+
+Value: [PostgresInstallation](/api/ankus.pgconfig.postgresinstallation/)
+
+<a id="member-eae01f8bc76cb20e"></a>
+
+### LogFilePath
+
+Gets the retained server log path.
+
+```csharp
+public string LogFilePath { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+On Windows, [ReadServerLog()](/api/ankus.testing.postgrestestcluster/#member-2c0fe97e7f253997) refreshes this file with native file and Event Log messages.
+Disposal also refreshes the file to retain shutdown diagnostics.
+
+<a id="member-2035e776318a6fd3"></a>
+
+### Password
+
+Gets the superuser's random password, or null when the cluster keeps <code>initdb</code>'s <code>trust</code> rules because
+[HostBasedAuthentication](/api/ankus.testing.postgrestestclusteroptions/#member-155b6be33b88df96) is null.
+
+```csharp
+public string? Password { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The server's own processes find it through <code>PGPASSFILE</code>, a libpq password file in the data directory that
+only the server's account can read. Its one line names this server's address, port and superuser, so a backend's
+connection to its own server needs only a database name, and a connection to any other server gets no password
+from it. Another cluster's backends cannot log in as this superuser.
+
+<a id="member-6d4577af6f62c281"></a>
+
+### Port
+
+Gets the loopback TCP port selected for this invocation.
+
+```csharp
+public int Port { get; }
+```
+
+Value: [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="member-019ee1e24b0409e1"></a>
+
+### RootCertificatePath
+
+Gets the copy of [CertificateAuthority](/api/ankus.testing.postgrestestclusteroptions/#member-666a0baf18d92849)'s certificate in the data
+directory, or null when TLS is off. The server's own processes can read it, so a connection a backend opens with
+<code>sslmode=verify-full</code> can name it as <code>sslrootcert</code>.
+
+```csharp
+public string? RootCertificatePath { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-767bf198bb4f5812"></a>
+
+### SocketDirectory
+
+Gets the Unix socket directory, or null when Windows uses loopback TCP only.
+
+```csharp
+public string? SocketDirectory { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-0e1bad974c9fb8f1"></a>
+
+### UserName
+
+Gets the bootstrap superuser that the harness connects as.
+
+```csharp
+public string UserName { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-982a3189cfa9434e"></a>
+
+### WalDirectory
+
+Gets the directory that holds the write-ahead log, which <code>pg_wal</code> links to, or null when the log stays in the
+data directory. Disposal removes it.
+
+```csharp
+public string? WalDirectory { get; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+It is a unique directory beneath [WalDirectoryBase](/api/ankus.testing.postgrestestclusteroptions/#member-dbcfd1505ff6f46a).

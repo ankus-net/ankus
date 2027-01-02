@@ -30,6 +30,25 @@ public PostgresTestClusterOptions()
 
 ## Properties
 
+<a id="member-666a0baf18d92849"></a>
+
+### CertificateAuthority
+
+Gets the certificate authority whose server certificate the cluster serves TLS with, or null to leave TLS off.
+
+```csharp
+public PostgresTestCertificateAuthority? CertificateAuthority { get; init; }
+```
+
+Value: [PostgresTestCertificateAuthority](/api/ankus.testing.postgrestestcertificateauthority/)
+
+The server certificate is valid for <code>127.0.0.1</code>, where the cluster listens, so a client that trusts
+[CertificatePath](/api/ankus.testing.postgrestestcertificateauthority/#member-baa29c8db07bead6) can connect with <code>sslmode=verify-full</code>. The
+server also verifies client certificates against the authority, which <code>cert</code> lines in
+[HostBasedAuthentication](/api/ankus.testing.postgrestestclusteroptions/#member-155b6be33b88df96) use. The cluster copies the files it needs into its data directory, and its
+private key there is readable only by the server's account. The PostgreSQL installation must be built with
+OpenSSL, or startup fails and its log reports that SSL is not supported.
+
 <a id="member-cbe39bd1ba729128"></a>
 
 ### DatabaseName
@@ -56,17 +75,46 @@ public string DataDirectoryBase { get; init; }
 
 Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="member-155b6be33b88df96"></a>
+
+### HostBasedAuthentication
+
+Gets the <code>pg_hba.conf</code> lines that follow the harness's own line, or null to keep the <code>trust</code> rules that
+<code>initdb</code> writes.
+
+```csharp
+public IReadOnlyList<string>? HostBasedAuthentication { get; init; }
+```
+
+Value: [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+When set, the cluster's superuser gets a random password, [Password](/api/ankus.testing.postgrestestcluster/#member-2035e776318a6fd3), and the
+first line accepts that superuser from <code>127.0.0.1</code> with <code>scram-sha-256</code>, for physical replication
+too. That line keeps the harness's connections working and lets the server's own backends connect, since a
+password file in the data directory gives them the password for this server alone. PostgreSQL uses the first
+line that matches a connection's type, database, role and address, so these lines never apply to the superuser
+connecting over loopback TCP, and a connection no line matches is rejected. An empty list rejects every
+connection except the superuser's. Lines must not contain line breaks or end with a backslash, which from
+PostgreSQL 14 continues a line onto the next. As
+<code>initdb --auth-host=scram-sha-256</code> does, this sets <code>password_encryption</code> to <code>scram-sha-256</code>,
+which is already the default after PostgreSQL 13.
+
 <a id="member-9a1e31faf9342dff"></a>
 
 ### Installation
 
-Gets or sets the configured PostgreSQL installation used by the cluster.
+Gets or sets the configured PostgreSQL installation used by the cluster, or null to choose one by
+[PostgresMajor](/api/ankus.testing.postgrestestclusteroptions/#member-01b3045a725b348a) or [PgConfigPath](/api/ankus.testing.postgrestestclusteroptions/#member-9af9888a62a732f4).
 
 ```csharp
-public required PostgresInstallation Installation { get; init; }
+public PostgresInstallation? Installation { get; init; }
 ```
 
 Value: [PostgresInstallation](/api/ankus.pgconfig.postgresinstallation/)
+
+Under <code>ankus test</code>, an installation of a major other than the run's selection is rejected as a likely mistake.
+Choose a cluster's PostgreSQL with [PostgresMajor](/api/ankus.testing.postgrestestclusteroptions/#member-01b3045a725b348a) or [PgConfigPath](/api/ankus.testing.postgrestestclusteroptions/#member-9af9888a62a732f4) to run another major
+on purpose.
 
 <a id="member-0b3dc492be2055ef"></a>
 
@@ -83,6 +131,21 @@ Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
 A server log stays for seven days after its last write. The first cluster a process starts in the directory
 removes older server logs and extension build logs that the test fixtures named; other files are left alone.
 
+<a id="member-9af9888a62a732f4"></a>
+
+### PgConfigPath
+
+Gets the <code>pg_config</code> of the installation that serves the cluster when [Installation](/api/ankus.testing.postgrestestclusteroptions/#member-9a1e31faf9342dff) is null.
+
+```csharp
+public string? PgConfigPath { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The installation may be another major than the run's selection, so one test run can start clusters of several
+majors.
+
 <a id="member-ebc10be9428d0370"></a>
 
 ### Port
@@ -95,6 +158,25 @@ public int? Port { get; init; }
 ```
 
 Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="member-01b3045a725b348a"></a>
+
+### PostgresMajor
+
+Gets the PostgreSQL major version, from 13 through 19, that serves the cluster when [Installation](/api/ankus.testing.postgrestestclusteroptions/#member-9a1e31faf9342dff) is
+null, so one test run can start clusters of several majors.
+
+```csharp
+public int? PostgresMajor { get; init; }
+```
+
+Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+When [PgConfigPath](/api/ankus.testing.postgrestestclusteroptions/#member-9af9888a62a732f4) is also set, it must report this major. Otherwise the run's own selection serves the
+cluster when it is this major, as <code>ankus test --pg</code> or <code>AnkusPgConfigPath</code> chose it, and discovery
+finds an installed one when it is another. Discovery looks in <code>ankus init</code>'s managed home first, then on
+<code>PATH</code> and in the platform's usual locations, and reports a missing major as
+[FileNotFoundException](https://learn.microsoft.com/dotnet/api/system.io.filenotfoundexception).
 
 <a id="member-0cbbccc164f0214b"></a>
 
@@ -168,7 +250,8 @@ public TimeSpan ShutdownTimeout { get; init; }
 
 Value: [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
-It bounds the server's stop. Checking whether the server is still running has its own allowance.
+It bounds the server's stop, and how long a start that times out or is canceled waits for its server to write
+<code>postmaster.pid</code> before ending it. Checking whether the server is still running has its own allowance.
 
 <a id="member-483c4d79f0031427"></a>
 
@@ -184,6 +267,8 @@ Value: [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
 The default is 180 seconds, the default timeout of PostgreSQL's own TAP test framework
 (<code>PG_TEST_TIMEOUT_DEFAULT</code>), because these steps share one budget on hosts whose disks may be busy.
+[StartAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-2979d1cc4cdd7f6d) gives a restart the same time. A startup that runs
+out of time fails with [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) and the server log.
 
 <a id="member-b3f57f2ddf9a1372"></a>
 
@@ -214,3 +299,21 @@ Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 This corresponds to pgrx's <code>USE_VALGRIND</code> and <code>ankus test --valgrind</code>. Valgrind must be on <code>PATH</code>, and
 Windows is not supported. Memory errors appear in the server log between <code>VALGRINDERROR-BEGIN</code> and
 <code>VALGRINDERROR-END</code> markers. Startup gets an extra minute beyond [StartupTimeout](/api/ankus.testing.postgrestestclusteroptions/#member-483c4d79f0031427).
+
+<a id="member-dbcfd1505ff6f46a"></a>
+
+### WalDirectoryBase
+
+Gets or sets a base directory under which each cluster keeps its write-ahead log apart from its data directory,
+or null to keep the log in the data directory's <code>pg_wal</code>.
+
+```csharp
+public string? WalDirectoryBase { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<code>initdb --waldir</code> creates the cluster's own directory beneath this one, and <code>pg_wal</code> links to it, as a
+symbolic link on Unix and a junction on Windows. Disposal removes the link and the directory. A test can put the
+base on a small file system, such as a [PostgresTestVolume](/api/ankus.testing.postgrestestvolume/), to fill the disk that holds the log
+and leave the data directory's disk alone.
