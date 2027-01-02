@@ -5,11 +5,12 @@ This ports pgrx's `hooks` example, a safety catch for data-removal commands:
 - `DELETE` must have a `WHERE` clause.
 - Only superusers can run `TRUNCATE`.
 
-The library installs PostgreSQL's executor-run, parse-analysis and utility
-hooks when it loads. Each hook chains to the hook that was installed before it,
-or to PostgreSQL's standard implementation. The extension declares no SQL
-functions, so creating it does not load the library. Load it in a session, or
-preload it to protect every session:
+The library installs PostgreSQL's executor-run, parse-analysis, utility and
+client authentication hooks when it loads. Each hook chains to the hook that was
+installed before it, or to PostgreSQL's standard implementation. The client
+authentication hook only chains, and it runs for each login only when the library
+is preloaded. The extension declares no SQL functions, so creating it does not
+load the library. Load it in a session, or preload it to protect every session:
 
 ```sql
 CREATE EXTENSION ankus_hooks;
@@ -42,6 +43,8 @@ violation in PL/pgSQL still reports its constraint, table and detail through
 | `#[pg_guard] unsafe extern "C-unwind" fn` | A static handler named by a `[PgNativeCallback]` property |
 | `pg_guard_ffi_boundary(\|\| prev_hook(...))` | `s_previous.Invoke(...)`, through the native error guard |
 | `pg_sys::standard_ExecutorRun(...)` | `NativeMethods.standard_ExecutorRun(...)` |
+| `pg_sys::libpq::ClientAuthentication_hook` | `NativeGlobals.ClientAuthentication_hook` |
+| `*mut pg_sys::libpq::be::Port` | `Port*`, laid out from the selected headers |
 | `#[cfg(feature = "pg18")]` signatures | `#if ANKUS_PG13` and similar symbols for the selected headers |
 | `PgBox<pg_sys::Query>` field access | `Query*` field access in an `unsafe` context |
 | `pgrx::is_a(node, T_TruncateStmt)` | `node->type == NodeTag.T_TruncateStmt` |
@@ -69,10 +72,9 @@ remains connected; other sessions are unaffected.
 
 ## Deliberate differences
 
-- pgrx also installs a `ClientAuthentication_hook` whose body calls `todo!()`,
-  so a preloaded pgrx library would reject every connection. Ankus's native
-  bindings do not yet include pgrx's hand-written `libpq` module
-  (`ClientAuthentication_hook`, `Port`), so this sample omits that hook.
+- pgrx's `ClientAuthentication_hook` calls a `knock_knock` placeholder whose
+  `todo!()` would end every login when the library is preloaded. The sample's
+  hook leaves the placeholder out and only chains to the previous hook.
 - Hook errors use `PgLog.Error`, keeping pgrx's panic SQLSTATE `XX000`. Some
   clients treat internal errors as fatal to the connection; Npgsql, for
   example, closes it. Pass a `PgDiagnostic` with an explicit `SqlState`, such

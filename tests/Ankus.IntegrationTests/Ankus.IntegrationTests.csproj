@@ -23,6 +23,7 @@
     <ProjectReference Include="../Ankus.GucAssignExtension/Ankus.GucAssignExtension.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Ankus.GucShowExtension/Ankus.GucShowExtension.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Ankus.MessageChannelExtension/Ankus.MessageChannelExtension.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Ankus.AuthenticationExtension/Ankus.AuthenticationExtension.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.Enums/Ankus.Examples.Enums.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.Arrays/Ankus.Examples.Arrays.csproj" />
     <ProjectReference Include="../../samples/Ankus.Examples.Bytea/Ankus.Examples.Bytea.csproj" ReferenceOutputAssembly="false" />

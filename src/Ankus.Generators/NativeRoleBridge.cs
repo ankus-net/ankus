@@ -12,11 +12,13 @@ internal static class NativeRoleBridge
     /// Operations: 1 reads the session user, 2 the current user, 3 finds a role by the UTF-8 name in <c>pointer</c>, 4
     /// finds one by OID, 5 reads a name, 6 reads whether the role is a superuser, 7 checks membership, 8 having another
     /// role's privileges and 9 being able to set another role, 10 checks a table privilege, 11 a column privilege by
-    /// attribute number in <c>data</c>, 12 a column privilege by the UTF-8 name in <c>pointer</c>, and 13 whether row-level
-    /// security applies. <c>context</c> holds the role, <c>other</c> the second role or the relation, and <c>value</c> the
-    /// <c>PgTablePrivilege</c>. The answer returns in <c>value</c> and a name in <c>data</c> and <c>length</c>. A missing
-    /// role, relation or column, a missing transaction or user, and a privilege this version lacks return a status in
-    /// <c>context</c> without raising an error, so managed code reports them as errors the caller can catch.
+    /// attribute number in <c>data</c>, 12 a column privilege by the UTF-8 name in <c>pointer</c>, 13 whether row-level
+    /// security applies, and 14 a privilege on the parameter named in <c>pointer</c>. <c>context</c> holds the role,
+    /// <c>other</c> the second role or the relation, and <c>value</c> the <c>PgTablePrivilege</c> or
+    /// <c>PgParameterPrivilege</c>. The answer returns in <c>value</c> and a name in <c>data</c> and <c>length</c>. A
+    /// missing role, relation or column, a missing transaction, user or database, and a privilege this version lacks
+    /// return a status in <c>context</c> without raising an error, so managed code reports them as errors the caller can
+    /// catch.
     /// </remarks>
     internal const string Source = """
 
@@ -38,6 +40,8 @@ internal static class NativeRoleBridge
         #define ANKUS_ROLE_RELATION_MISSING 5
         #define ANKUS_ROLE_COLUMN_MISSING 6
         #define ANKUS_ROLE_UNSUPPORTED 7
+        #define ANKUS_ROLE_PARAMETER_UNSUPPORTED 8
+        #define ANKUS_ROLE_NO_DATABASE 9
 
         static MemoryContext ankus_role_context = NULL;
 
@@ -230,8 +234,38 @@ internal static class NativeRoleBridge
                 return;
             }
 
+            if (request->flags == 14)
+            {
+        #if PG_VERSION_NUM >= 150000
+                const char *utf8 = (const char *) request->pointer;
+                if (utf8 == NULL || (request->value != 0 && request->value != 1))
+                    ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid parameter privilege check")));
+                /* A superuser passes without reading a catalog. Other roles' grants are in pg_parameter_acl, which is not
+                 * among the shared catalogs a process can open before it selects a database, as it has not while it
+                 * authenticates a client, and opening it then ends the process. */
+                if (!OidIsValid(MyDatabaseId) && !superuser_arg(role))
+                {
+                    result->context = ANKUS_ROLE_NO_DATABASE;
+                    return;
+                }
+
+                result->value = pg_parameter_aclcheck(pg_any_to_server(utf8, (int) strlen(utf8), PG_UTF8), role,
+                    request->value == 0 ? ACL_SET : ACL_ALTER_SYSTEM) == ACLCHECK_OK;
+        #else
+                result->context = ANKUS_ROLE_PARAMETER_UNSUPPORTED;
+        #endif
+                return;
+            }
+
             if (request->flags < 10 || request->flags > 13)
                 ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("unknown role operation")));
+            /* pg_class belongs to a database, and a process that has not selected one ends when it opens it. */
+            if (!OidIsValid(MyDatabaseId))
+            {
+                result->context = ANKUS_ROLE_NO_DATABASE;
+                return;
+            }
+
             if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(other)))
             {
                 result->context = ANKUS_ROLE_RELATION_MISSING;

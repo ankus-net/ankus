@@ -14,9 +14,47 @@ internal static class NativeBindingHeaderHelpers
     internal const string WrapperPrefix = "ankus_header_";
 
     /// <summary>
-    /// Gets native storage used by helpers whose public prototypes expose only an untyped page address.
+    /// Gets native storage used by helpers whose public prototypes expose only an untyped page address, and the client
+    /// connection <c>Port</c> that pgrx declares by hand.
     /// </summary>
-    internal static IReadOnlyList<string> RequiredTypes { get; } = Array.AsReadOnly<string>(["PageHeaderData"]);
+    internal static IReadOnlyList<string> RequiredTypes { get; } = Array.AsReadOnly<string>(["PageHeaderData", "Port"]);
+
+    /// <summary>
+    /// Gets the globals that pgrx declares by hand in its <c>libpq</c> module, outside its generated bindings.
+    /// </summary>
+    internal static IReadOnlyList<string> RequiredGlobals { get; } = Array.AsReadOnly<string>(["ClientAuthentication_hook"]);
+
+    /// <summary>
+    /// Includes the client authentication declarations that pgrx's generated bindings leave out, so the selected headers
+    /// lay out <c>Port</c>.
+    /// </summary>
+    /// <remarks>
+    /// A server built with GSSAPI includes its headers from <c>libpq/libpq-be.h</c>. <c>Port</c> refers to GSSAPI state
+    /// only through a pointer, so when those headers are missing the declarations compile as for a server without
+    /// GSSAPI and <c>Port</c> keeps its layout. A server built with OpenSSL needs the OpenSSL headers, because
+    /// PostgreSQL 13 through 17 declare <c>Port</c>'s OpenSSL fields only with them.
+    /// </remarks>
+    internal const string AuthenticationSource = """
+
+        #if defined(ENABLE_GSS) && defined(__has_include)
+        #if defined(HAVE_GSSAPI_H)
+        #if !__has_include(<gssapi.h>) || (PG_VERSION_NUM >= 180000 && !__has_include(<gssapi_ext.h>))
+        #define ANKUS_HEADER_WITHOUT_GSS
+        #endif
+        #elif !__has_include(<gssapi/gssapi.h>) || (PG_VERSION_NUM >= 180000 && !__has_include(<gssapi/gssapi_ext.h>))
+        #define ANKUS_HEADER_WITHOUT_GSS
+        #endif
+        #endif
+        #ifdef ANKUS_HEADER_WITHOUT_GSS
+        #undef ENABLE_GSS
+        #endif
+        #include "libpq/auth.h"
+        #ifdef ANKUS_HEADER_WITHOUT_GSS
+        #define ENABLE_GSS 1
+        #undef ANKUS_HEADER_WITHOUT_GSS
+        #endif
+
+        """;
 
     private static readonly ConcurrentDictionary<int, IReadOnlyList<NativeMacroWrapper>> s_macros = new();
     private static readonly ConcurrentDictionary<string, NativeMacroWrapper> s_wrappers = new(StringComparer.Ordinal);
@@ -199,10 +237,11 @@ internal static class NativeBindingHeaderHelpers
     }
 
     /// <summary>
-    /// Selects missing helper requests while keeping generated foreign declarations authoritative.
+    /// Selects missing helper requests and the hand-declared globals while keeping generated foreign declarations
+    /// authoritative.
     /// </summary>
     /// <param name="inventory">The pinned generated foreign inventory.</param>
-    /// <returns>Required supplemental native functions, ordered by their public names.</returns>
+    /// <returns>Required supplemental native functions and globals, ordered by their public names.</returns>
     internal static IReadOnlyList<NativeHeaderRequest> Requests(NativeBindingRawCatalog inventory)
     {
         ArgumentNullException.ThrowIfNull(inventory);
@@ -217,6 +256,19 @@ internal static class NativeBindingHeaderHelpers
             if (!inventory.Functions.ContainsKey(helper.Name))
             {
                 requests.Add(new(helper.Name, helper.NativeName, true));
+            }
+        }
+
+        foreach (string global in RequiredGlobals)
+        {
+            if (inventory.Functions.ContainsKey(global))
+            {
+                throw new FormatException($"Native global '{global}' conflicts with a function declaration.");
+            }
+
+            if (!inventory.Globals.ContainsKey(global))
+            {
+                requests.Add(new(global, global, false));
             }
         }
 

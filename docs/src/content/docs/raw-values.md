@@ -689,8 +689,26 @@ itself through such a cycle anyway, the native callback boundary raises
 PostgreSQL's `stack depth limit exceeded` error (SQLSTATE `54001`) before the
 native stack can overflow. The
 [hooks sample](https://github.com/ankus-net/ankus/tree/main/samples/Ankus.Examples.Hooks)
-ports three of pgrx's four `hooks` example hooks; it omits
-`ClientAuthentication_hook`.
+ports pgrx's `hooks` example.
+
+`ClientAuthentication_hook` runs after PostgreSQL checks a client's credentials
+and before it reports the result, with the client's `Port*` and the status of the
+check, `STATUS_OK` (zero) on success. `Port` is laid out from the selected
+headers, as pgrx declares it by hand in its `libpq` module. Install it from
+`shared_preload_libraries`, since each new backend calls the hook before it
+could load a library. An exception from the hook ends the login with its
+SQLSTATE, message, detail and hint: PostgreSQL has no error handler yet, so the
+error Ankus raises after the managed frames unwind becomes FATAL, as for an
+error from any backend call the hook makes. The hook may wait on its latch with
+[`PgLatch.Wait`](/message-queues/#waking-other-processes), and
+`authentication_timeout` or termination then ends the login without telling the
+client. PostgreSQL authenticates inside a transaction before it selects a
+database, so `PgRole` can find roles and check membership there, but relation
+checks raise `55000`, and so do parameter checks for a role that is not a
+superuser. PostgreSQL checks `SET` on startup options itself once it selects the
+database, as [parameter privileges](/roles-and-privileges/#parameter-privileges)
+describes. `pg_stat_activity` shows a backend that is still authenticating only
+from PostgreSQL 18 on.
 
 `[PgOutputPlugin]` exports a static method as `_PG_output_plugin_init`, which
 receives PostgreSQL's logical decoding callback table and assigns callback

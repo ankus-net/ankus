@@ -54,6 +54,40 @@ The process wakes from [Wait(TimeSpan?)](/api/ankus.pglatch/#member-151eda239078
 started is found once PostgreSQL has set up its process entry. The process may exit between the lookup and the
 wakeup, and another process may reuse its entry; that process sees a wakeup it rechecks and ignores.
 
+<a id="member-d5a8cb3215bf6efa"></a>
+
+### Wait(PgWaitEvent, TimeSpan?)
+
+Waits until this process's latch is set or the timeout passes, showing a wait event in <code>pg_stat_activity</code>.
+
+```csharp
+public static bool Wait(PgWaitEvent waitEvent, TimeSpan? timeout = null)
+```
+
+Parameters:
+
+`waitEvent` — [PgWaitEvent](/api/ankus.pgwaitevent/)
+
+The wait event to show, such as a custom one from [RegisterExtension(string)](/api/ankus.pgwaitevent/#member-701f54cbe53ed0c3).
+
+`timeout` — [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+How long to wait in whole milliseconds; null waits until the latch is set.
+
+Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+True when the latch was set, or when a background worker has been asked to stop; false when the
+timeout passed.
+
+Exceptions:
+
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The wait event is the default value, or the timeout is negative, fractional or too long.
+- [PgQueryCanceledException](/api/ankus.pgquerycanceledexception/): PostgreSQL canceled the wait.
+
+The wait behaves as [Wait(TimeSpan?)](/api/ankus.pglatch/#member-151eda2390788d3a) does. It also works in a <code>ClientAuthentication_hook</code>,
+where termination and <code>authentication_timeout</code> end the login. PostgreSQL shows a process that is still
+authenticating in <code>pg_stat_activity</code> only from version 18 on.
+
 <a id="member-151eda2390788d3a"></a>
 
 ### Wait(TimeSpan?)

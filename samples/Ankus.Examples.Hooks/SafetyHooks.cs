@@ -3,7 +3,8 @@ using Ankus.Postgres;
 namespace Ankus.Examples.Hooks;
 
 /// <summary>
-/// Ports pgrx's hooks example: a safety catch that rejects DELETE without WHERE and TRUNCATE by non-superusers.
+/// Ports pgrx's hooks example: a safety catch that rejects DELETE without WHERE and TRUNCATE by non-superusers, and a
+/// client authentication hook.
 /// </summary>
 /// <remarks>
 /// Each hook saves the previously installed hook and chains to it, falling back to PostgreSQL's standard
@@ -15,9 +16,11 @@ public static partial class SafetyHooks
     private static ExecutorRun_hook_type s_previousExecutorRun;
     private static post_parse_analyze_hook_type s_previousPostParseAnalyze;
     private static ProcessUtility_hook_type s_previousProcessUtility;
+    private static ClientAuthentication_hook_type s_previousClientAuthentication;
     private static bool s_executorRunInstalled;
     private static bool s_postParseAnalyzeInstalled;
     private static bool s_processUtilityInstalled;
+    private static bool s_clientAuthenticationInstalled;
 
     /// <summary>
     /// Supplies the executor-run hook with the selected PostgreSQL headers' exact signature.
@@ -36,6 +39,12 @@ public static partial class SafetyHooks
     /// </summary>
     [PgNativeCallback(nameof(ProcessUtility))]
     private static partial ProcessUtility_hook_type ProcessUtilityHook { get; }
+
+    /// <summary>
+    /// Supplies the client authentication hook with the selected PostgreSQL headers' exact signature.
+    /// </summary>
+    [PgNativeCallback(nameof(ClientAuthentication))]
+    private static partial ClientAuthentication_hook_type ClientAuthenticationHook { get; }
 
     /// <summary>
     /// Installs each hook at most once per process when PostgreSQL loads the library.
@@ -77,6 +86,37 @@ public static partial class SafetyHooks
             }
 
             s_processUtilityInstalled = true;
+        }
+
+        if (!s_clientAuthenticationInstalled)
+        {
+            ClientAuthentication_hook_type hook = ClientAuthenticationHook;
+            unsafe
+            {
+                s_previousClientAuthentication = NativeGlobals.ClientAuthentication_hook;
+                NativeGlobals.ClientAuthentication_hook = hook;
+            }
+
+            s_clientAuthenticationInstalled = true;
+        }
+    }
+
+    /// <summary>
+    /// Runs after PostgreSQL authenticates a client, before the session starts, and chains to the hook installed before
+    /// this one. pgrx's example calls a <c>knock_knock</c> placeholder here, whose <c>todo!()</c> would end every login.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="status"/> is <c>STATUS_OK</c>, zero, when authentication succeeded. PostgreSQL ends a failed login
+    /// after the hooks return, and an exception ends any login with its SQLSTATE.
+    /// </remarks>
+    private static unsafe void ClientAuthentication(Port* port, int status)
+    {
+        unsafe
+        {
+            if (!s_previousClientAuthentication.IsNull)
+            {
+                s_previousClientAuthentication.Invoke(port, status);
+            }
         }
     }
 

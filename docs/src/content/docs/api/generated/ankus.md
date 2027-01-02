@@ -233,6 +233,7 @@ Assembly: `Ankus.Runtime.dll`
 - [PgOidKind](/api/ankus.pgoidkind/)
 - [PgOidLookupError](/api/ankus.pgoidlookuperror/)
 - [PgParallelSafety](/api/ankus.pgparallelsafety/)
+- [PgParameterPrivilege](/api/ankus.pgparameterprivilege/)
 - [PgReplicationReceiveStatus](/api/ankus.pgreplicationreceivestatus/)
 - [PgSetMode](/api/ankus.pgsetmode/)
 - [PgSqlOrder](/api/ankus.pgsqlorder/)
@@ -302,6 +303,7 @@ Assembly: `Ankus.Runtime.dll`
 - [PgTsQuery](/api/ankus.pgtsquery/)
 - [PgTsRankWeights](/api/ankus.pgtsrankweights/)
 - [PgTsVector](/api/ankus.pgtsvector/)
+- [PgWaitEvent](/api/ankus.pgwaitevent/)
 - [SpiCommand](/api/ankus.spicommand/)
 - [SpiParameter](/api/ankus.spiparameter/)
 

@@ -146,6 +146,22 @@ public static class RoleFunctions
     public static bool RowSecurityActive(uint role, uint table) => new PgRole(role).IsRowLevelSecurityActive(table);
 
     /// <summary>
+    /// Checks a privilege on a configuration parameter.
+    /// </summary>
+    /// <param name="role">The role's OID.</param>
+    /// <param name="parameter">The parameter's name.</param>
+    /// <param name="privilege"><c>SET</c> or <c>ALTER SYSTEM</c>.</param>
+    /// <returns>Whether the role holds the privilege.</returns>
+    [PgFunction]
+    public static bool ParameterPrivilege(uint role, string parameter, string privilege)
+        => new PgRole(role).HasParameterPrivilege(parameter, privilege switch
+        {
+            "SET" => PgParameterPrivilege.Set,
+            "ALTER SYSTEM" => PgParameterPrivilege.AlterSystem,
+            _ => throw new ArgumentException("Unknown parameter privilege.", nameof(privilege)),
+        });
+
+    /// <summary>
     /// Runs one check that may fail, catches its error, and then runs SQL in the same call to show the backend still
     /// works.
     /// </summary>
@@ -172,6 +188,7 @@ public static class RoleFunctions
                 "column" => subject.HasColumnPrivilege(other, "missing_column", PgColumnPrivilege.Select).ToString(CultureInfo.InvariantCulture),
                 "ordinal" => subject.HasColumnPrivilege(other, 1599, PgColumnPrivilege.Select).ToString(CultureInfo.InvariantCulture),
                 "security" => subject.IsRowLevelSecurityActive(other).ToString(CultureInfo.InvariantCulture),
+                "parameter" => subject.HasParameterPrivilege("ankus_role.setting", PgParameterPrivilege.Set).ToString(CultureInfo.InvariantCulture),
                 _ => throw new ArgumentException("Unknown check.", nameof(check)),
             };
         }

@@ -54,9 +54,12 @@ public sealed unsafe class PgRoleTests
             Assert.IsTrue(role.HasColumnPrivilege(9, 32766, PgColumnPrivilege.References));
             Assert.IsTrue(role.HasColumnPrivilege(9, 0, PgColumnPrivilege.Insert));
             Assert.IsTrue(role.IsRowLevelSecurityActive(9));
+            Assert.IsTrue(role.HasParameterPrivilege("Ankus.Réglage", PgParameterPrivilege.Set));
+            Assert.IsTrue(role.HasParameterPrivilege("work_mem", PgParameterPrivilege.AlterSystem));
 
-            Assert.AreSequenceEqual([1, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10, 10, 12, 11, 11, 13], fixture.Requests.Select(static request => request._flags));
-            Assert.AreSequenceEqual([null, null, "found", "rôle 🐘", null, null, null, null, null, null, null, null, null, "naïve", null, null, null], texts);
+            Assert.AreSequenceEqual([1, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10, 10, 12, 11, 11, 13, 14, 14], fixture.Requests.Select(static request => request._flags));
+            Assert.AreSequenceEqual([null, null, "found", "rôle 🐘", null, null, null, null, null, null, null, null, null, "naïve", null, null, null,
+                "Ankus.Réglage", "work_mem"], texts);
             NativeMemoryRequest[] requests = [.. fixture.Requests];
             Assert.AreEqual(5, requests[4]._context);
             Assert.AreEqual(unchecked((nint)uint.MaxValue), requests[6]._context);
@@ -65,6 +68,8 @@ public sealed unsafe class PgRoleTests
             Assert.AreSequenceEqual([3, 7, 2, 5, 1], requests[11..16].Select(static request => request._value));
             Assert.AreSequenceEqual([0, 0, 0, 32767, 1], requests[11..16].Select(static request => request._data));
             Assert.AreEqual(9, requests[16]._other);
+            Assert.AreSequenceEqual([0, 1], requests[17..].Select(static request => request._value));
+            Assert.IsTrue(requests[17..].All(static request => request._context == unchecked((nint)uint.MaxValue) && request._other == 0));
         }
         finally
         {
@@ -110,6 +115,10 @@ public sealed unsafe class PgRoleTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => role.HasColumnPrivilege(1, 0, (PgColumnPrivilege)(-1)));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => role.HasTablePrivilege(1, (PgTablePrivilege)8));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => role.HasTablePrivilege(1, (PgTablePrivilege)(-1)));
+        Assert.ThrowsExactly<ArgumentNullException>(() => role.HasParameterPrivilege(null!, PgParameterPrivilege.Set));
+        Assert.ThrowsExactly<ArgumentException>(() => role.HasParameterPrivilege("a\0", PgParameterPrivilege.Set));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => role.HasParameterPrivilege("a", (PgParameterPrivilege)2));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => role.HasParameterPrivilege("a", (PgParameterPrivilege)(-1)));
         Assert.IsEmpty(fixture.Requests);
     }
 
@@ -127,6 +136,8 @@ public sealed unsafe class PgRoleTests
     [DataRow(5, "42P01", "relation with OID 12 does not exist")]
     [DataRow(6, "42703", "relation with OID 12 has no column at ordinal 4")]
     [DataRow(7, "0A000", "the MAINTAIN privilege needs PostgreSQL 17 or later")]
+    [DataRow(8, "0A000", "parameter privileges need PostgreSQL 15 or later")]
+    [DataRow(9, "55000", "this check reads catalogs of a database, and the process has not selected one")]
     public void StatusesBecomeErrors(int status, string sqlState, string message)
     {
         using var fixture = new MemoryContextTestFixture();
@@ -138,10 +149,33 @@ public sealed unsafe class PgRoleTests
             4 => role.IsMemberOf(new PgRole(12)),
             5 => role.HasTablePrivilege(12, PgTablePrivilege.Select),
             6 => role.HasColumnPrivilege(12, 4, PgColumnPrivilege.Select),
+            8 => role.HasParameterPrivilege("ankus.setting", PgParameterPrivilege.Set),
+            9 => role.HasTablePrivilege(12, PgTablePrivilege.Select),
             _ => role.IsSuperuser,
         });
         Assert.AreEqual(sqlState, error.SqlState);
         Assert.AreEqual(message, error.Message);
+    }
+
+    /// <summary>
+    /// A parameter check without a database says why it cannot run, and where PostgreSQL makes the check itself.
+    /// </summary>
+    [TestMethod]
+    public void ParameterChecksWithoutADatabaseExplainTheLimit()
+    {
+        using var fixture = new MemoryContextTestFixture();
+        using MemoryContextTestFixture.Scope scope = MemoryContextTestFixture.Enter();
+        fixture.Handler = _ => new NativeMemoryResult { _context = 9 };
+        PgException error = Assert.ThrowsExactly<PgException>(
+            () => new PgRole(12).HasParameterPrivilege("ankus.setting", PgParameterPrivilege.Set));
+        Assert.AreEqual("55000", error.SqlState);
+        Assert.AreEqual(
+            "parameter privileges of a role that is not a superuser cannot be checked before the process selects a database",
+            error.Message);
+        Assert.AreEqual("PostgreSQL opens pg_parameter_acl through the pg_class of the selected database.", error.Detail);
+        Assert.AreEqual(
+            "PostgreSQL checks SET on a superuser context parameter itself when it applies startup options after authentication.",
+            error.Hint);
     }
 
     /// <summary>
@@ -156,7 +190,7 @@ public sealed unsafe class PgRoleTests
         PgException error = Assert.ThrowsExactly<PgException>(() => new PgRole(1).HasColumnPrivilege(12, "naïve \"name\"", PgColumnPrivilege.Select));
         Assert.AreEqual("42703", error.SqlState);
         Assert.AreEqual("column \"naïve \"name\"\" of relation with OID 12 does not exist", error.Message);
-        fixture.Handler = _ => new NativeMemoryResult { _context = 8 };
+        fixture.Handler = _ => new NativeMemoryResult { _context = 10 };
         Assert.ThrowsExactly<InvalidOperationException>(() => PgRole.SessionUser);
     }
 }

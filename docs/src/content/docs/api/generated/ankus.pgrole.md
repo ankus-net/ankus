@@ -19,14 +19,20 @@ public readonly struct PgRole : IEquatable<PgRole>
 PostgreSQL checks privileges for the current user, which a <code>SECURITY DEFINER</code> function changes to its owner.
 These checks take the role as an argument instead, so an extension can ask what another role may do, such as the
 session user that called a <code>SECURITY DEFINER</code> function, or the role a background worker acts for. They call
-<code>pg_class_aclcheck</code>, <code>pg_attribute_aclcheck</code>, <code>has_privs_of_role</code>, <code>is_member_of_role</code> and
-<code>check_enable_rls</code>, which read the system caches, and start no subtransaction.
+<code>pg_class_aclcheck</code>, <code>pg_attribute_aclcheck</code>, <code>pg_parameter_aclcheck</code>, <code>has_privs_of_role</code>,
+<code>is_member_of_role</code> and <code>check_enable_rls</code>, which read the system caches, and start no subtransaction.
 </p>
 <p>
 A role, relation or column that does not exist raises [PgException](/api/ankus.pgexception/) with PostgreSQL's SQLSTATE from
 managed code, so the caller can catch it and keep using the backend. Checks other than [SessionUser](/api/ankus.pgrole/#member-d42dc054837360a5)
 and [CurrentUser](/api/ankus.pgrole/#member-58ff936fb9770e12) read the catalogs and need a transaction. The value is a plain OID: it holds no
 reference to the role, which can be dropped while a copy of the value lives on.
+</p>
+<p>
+PostgreSQL authenticates a client inside a transaction before it selects a database, so a
+<code>ClientAuthentication_hook</code> can find roles, read their attributes and check membership, which use shared
+catalogs that every process can read. Relation checks, and parameter checks for a role that is not a superuser,
+need a database and raise [PgException](/api/ankus.pgexception/) there, as they do in a background worker without one.
 </p>
 
 Implements: [IEquatable&lt;PgRole&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
@@ -53,14 +59,20 @@ The role's OID in <code>pg_authid</code>.
 PostgreSQL checks privileges for the current user, which a <code>SECURITY DEFINER</code> function changes to its owner.
 These checks take the role as an argument instead, so an extension can ask what another role may do, such as the
 session user that called a <code>SECURITY DEFINER</code> function, or the role a background worker acts for. They call
-<code>pg_class_aclcheck</code>, <code>pg_attribute_aclcheck</code>, <code>has_privs_of_role</code>, <code>is_member_of_role</code> and
-<code>check_enable_rls</code>, which read the system caches, and start no subtransaction.
+<code>pg_class_aclcheck</code>, <code>pg_attribute_aclcheck</code>, <code>pg_parameter_aclcheck</code>, <code>has_privs_of_role</code>,
+<code>is_member_of_role</code> and <code>check_enable_rls</code>, which read the system caches, and start no subtransaction.
 </p>
 <p>
 A role, relation or column that does not exist raises [PgException](/api/ankus.pgexception/) with PostgreSQL's SQLSTATE from
 managed code, so the caller can catch it and keep using the backend. Checks other than [SessionUser](/api/ankus.pgrole/#member-d42dc054837360a5)
 and [CurrentUser](/api/ankus.pgrole/#member-58ff936fb9770e12) read the catalogs and need a transaction. The value is a plain OID: it holds no
 reference to the role, which can be dropped while a copy of the value lives on.
+</p>
+<p>
+PostgreSQL authenticates a client inside a transaction before it selects a database, so a
+<code>ClientAuthentication_hook</code> can find roles, read their attributes and check membership, which use shared
+catalogs that every process can read. Relation checks, and parameter checks for a role that is not a superuser,
+need a database and raise [PgException](/api/ankus.pgexception/) there, as they do in a background worker without one.
 </p>
 
 
@@ -266,6 +278,56 @@ Exceptions:
 
 An <code>UPDATE</code> needs this for every column it assigns, unless the role may update the whole table, and an
 <code>INSERT</code> for every column it gives a value.
+
+<a id="member-e44c4673bd996037"></a>
+
+### HasParameterPrivilege(string, PgParameterPrivilege)
+
+Gets whether the role holds a privilege on a configuration parameter, as <code>has_parameter_privilege</code>
+answers.
+
+```csharp
+public bool HasParameterPrivilege(string parameter, PgParameterPrivilege privilege)
+```
+
+Parameters:
+
+`parameter` — [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+The parameter's name, in any case, such as a custom <code>my_extension.setting</code>. It need not be defined.
+
+`privilege` — [PgParameterPrivilege](/api/ankus.pgparameterprivilege/)
+
+The privilege.
+
+Returns: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+Whether the role holds the privilege.
+
+Exceptions:
+
+- [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): The name contains a zero character or is not valid UTF-16.
+- [ArgumentOutOfRangeException](https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception): The privilege is not a defined value.
+- [PgException](/api/ankus.pgexception/): The role does not exist, there is no transaction, the server is older than PostgreSQL 15, or the process has not
+selected a database and the role is not a superuser.
+
+<p>
+<code>GRANT SET ON PARAMETER</code> and <code>GRANT ALTER SYSTEM ON PARAMETER</code>, which PostgreSQL 15 added, give these
+privileges to a role, to <code>PUBLIC</code> or to a role whose privileges it has. A superuser holds both on every
+parameter, and other roles hold none that was not granted, including on a parameter any user may set.
+</p>
+<p>
+PostgreSQL checks [Set](/api/ankus.pgparameterprivilege/#member-7142c027de7e832b) when a role that is not a superuser sets a
+<code>superuser</code> context parameter with <code>SET</code> or as a startup option.
+</p>
+<p>
+Grants live in <code>pg_parameter_acl</code>, which a process opens through the <code>pg_class</code> of its database, so
+for a role that is not a superuser the check raises <code>55000</code> before the process selects a database. A
+<code>ClientAuthentication_hook</code> runs before that. To let only some roles change what the hook does, read the
+startup option from the <code>Port</code> and give the parameter the [SuperuserSet](/api/ankus.pgguccontext/#member-264c175b0c55137a)
+context: PostgreSQL applies startup options after it selects the database, checks this privilege for each, and
+ends the login of a role that lacks it.
+</p>
 
 <a id="member-b184a7265f20b5cc"></a>
 

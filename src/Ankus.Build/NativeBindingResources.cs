@@ -47,12 +47,14 @@ internal static class NativeBindingResources
     /// Reads the matching header manifest to compile against the user's actual installation.
     /// </summary>
     /// <param name="major">The selected PostgreSQL major.</param>
-    /// <returns>The pinned header includes, source license notice, and selected-major helper wrappers.</returns>
+    /// <returns>The pinned header includes, source license notice, client authentication declarations and selected-major
+    /// helper wrappers.</returns>
     internal static string ReadHeaders(int major)
     {
         using Stream source = Open(major, "h");
         using var reader = new StreamReader(source);
-        return reader.ReadToEnd() + "\n#include \"common/int.h\"\n" + NativeBindingHeaderHelpers.Source(major);
+        return reader.ReadToEnd() + "\n#include \"common/int.h\"\n" + NativeBindingHeaderHelpers.AuthenticationSource +
+            NativeBindingHeaderHelpers.Source(major);
     }
 
     /// <summary>
