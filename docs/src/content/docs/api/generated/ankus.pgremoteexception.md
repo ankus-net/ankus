@@ -83,15 +83,51 @@ Parameters:
 
 `sqlState` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-The server's five-character SQLSTATE, or null when the server's version does not report
-it to PostgreSQL 13.
+The server's five-character SQLSTATE, or null for a failure libpq reports itself, such as
+a lost connection.
 
 `message` — [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-The server's message.
+The server's primary message.
 
 
 ## Properties
+
+<a id="member-1930559e50030fcb"></a>
+
+### Context
+
+Gets the server's context lines, such as the PL/pgSQL statement that raised the error, or null when it sent none.
+
+```csharp
+public string? Context { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-8da805103d1f9cfa"></a>
+
+### Detail
+
+Gets the server's detail message, or null when it sent none.
+
+```csharp
+public string? Detail { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="member-d488efe48423fb24"></a>
+
+### Hint
+
+Gets the server's hint, or null when it sent none.
+
+```csharp
+public string? Hint { get; init; }
+```
+
+Value: [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="member-a1c5fd1db52a9017"></a>
 

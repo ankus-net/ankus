@@ -1885,12 +1885,14 @@ internal static class NativeMemoryBridge
                     ankus_capture_error(data, error);
                     if (ankus_worker_active &&
                         ((request->operation == ANKUS_MEMORY_WORKER && request->flags == 10) ||
-                            request->operation == ANKUS_MEMORY_CHECK_INTERRUPTS) &&
+                            request->operation == ANKUS_MEMORY_CHECK_INTERRUPTS || request->operation == ANKUS_MEMORY_REPLICATION) &&
                         data->elevel == ERROR && data->sqlerrcode == ERRCODE_QUERY_CANCELED && !IsTransactionState())
                     {
-                        /* An idle worker wait or explicit interrupt check owns
-                         * no transaction resources. The native operation has
-                         * ended, so cancellation needs no transaction abort. */
+                        /* An idle worker wait, explicit interrupt check or
+                         * connection call owns no transaction resources; a
+                         * canceled connection call has closed its connection.
+                         * The native operation has ended, so cancellation needs
+                         * no transaction abort. */
                         *recovered = true;
                     }
 
@@ -1999,7 +2001,7 @@ internal static class NativeMemoryBridge
             bool worker_transaction = request->operation == ANKUS_MEMORY_WORKER && request->flags == 13;
             bool worker_idle_interrupt = ankus_worker_active && !IsTransactionState() &&
                 ((request->operation == ANKUS_MEMORY_WORKER && request->flags == 10) ||
-                    request->operation == ANKUS_MEMORY_CHECK_INTERRUPTS);
+                    request->operation == ANKUS_MEMORY_CHECK_INTERRUPTS || request->operation == ANKUS_MEMORY_REPLICATION);
             bool worker_boundary = worker_transaction || worker_idle_interrupt;
             if (worker_boundary)
             {
