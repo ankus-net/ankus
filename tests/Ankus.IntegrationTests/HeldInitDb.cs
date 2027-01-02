@@ -14,14 +14,12 @@ namespace Ankus.IntegrationTests;
 /// </remarks>
 internal sealed class HeldInitDb : IAsyncDisposable
 {
-    private readonly string _sharedDirectory;
-
     private Task? _operation;
 
     private HeldInitDb(ConfigurationGate gate, string sharedDirectory, string dataDirectoryBase, string? account)
     {
         Gate = gate;
-        _sharedDirectory = sharedDirectory;
+        SharedDirectory = sharedDirectory;
         DataDirectoryBase = dataDirectoryBase;
         Account = account;
     }
@@ -35,6 +33,11 @@ internal sealed class HeldInitDb : IAsyncDisposable
     /// Gets the clock that the settings' timeouts use.
     /// </summary>
     internal ManualTimeProvider Clock { get; } = new();
+
+    /// <summary>
+    /// Gets the copy of the installation's input files, which <c>initdb -L</c> reads.
+    /// </summary>
+    internal string SharedDirectory { get; }
 
     /// <summary>
     /// Gets the directory that holds the data directories of clusters that use the settings.
@@ -88,7 +91,7 @@ internal sealed class HeldInitDb : IAsyncDisposable
         Installation = defaults.Installation,
         DataDirectoryBase = DataDirectoryBase,
         LogDirectory = defaults.LogDirectory,
-        SharedDirectory = _sharedDirectory,
+        SharedDirectory = SharedDirectory,
         StartupTimeout = TimeSpan.FromSeconds(15),
         PostgreSqlConfiguration = defaults.PostgreSqlConfiguration,
         TimeProvider = Clock,
@@ -161,7 +164,7 @@ internal sealed class HeldInitDb : IAsyncDisposable
             }
         }
 
-        Directory.Delete(_sharedDirectory, recursive: true);
+        Directory.Delete(SharedDirectory, recursive: true);
         if (Account is null)
         {
             Directory.Delete(DataDirectoryBase, recursive: true);

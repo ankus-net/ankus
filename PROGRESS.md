@@ -541,6 +541,199 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   iterations each with 14.25 and 18.7 on Linux x64, 18.7 on macOS x64 and
   17.12 on Windows x64.
 
+- Test clusters restore base backups and copies, start streaming standbys and
+  upgrade with `pg_upgrade` ([#314](https://github.com/ankus-net/ankus/issues/314)),
+  which worf's pull mode needs for restore, failover and upgrade tests.
+  `CreateBaseBackupAsync` runs the installation's own `pg_basebackup` with
+  streamed WAL and a fast checkpoint as the server's account, and
+  `CopyDataDirectoryAsync` copies a stopped cluster's data directory and rejects
+  links. `PostgresTestBackup.StartClusterAsync` copies the backup again, so one
+  backup starts several clusters, each with its own data, socket and log
+  directories and password file and the source's settings, users, `pg_hba.conf`
+  lines and TLS files. Given a stopped source's port, the new cluster takes over
+  the source's hold on it, and the source starts again after the new cluster is
+  disposed. Crash recovery writes no signal file, archive recovery writes
+  `recovery.signal` and standby recovery `standby.signal` with
+  `primary_conninfo`. `ArchiveWal` sets an `archive_command` that copies into a
+  directory beside the data directory, and restores read it through
+  `restore_command`; without an archive, archive recovery gets one that finds
+  nothing. Targets cover `immediate`, restore points, WAL locations, times and
+  transaction IDs, with `recovery_target_inclusive`, a timeline and the pause,
+  promote and shutdown actions. The start waits for paused replay, for the end
+  of recovery, or for the postmaster's `shutdown at recovery target`, after
+  which the cluster is stopped and holds its port. A target in crash recovery
+  is rejected, because PostgreSQL ignores it there. The copy drops the recovery
+  lines its `postgresql.auto.conf` inherited, because PostgreSQL 13 to 19
+  reject a second kind of recovery target even when it is empty.
+  `StartStandbyAsync` takes a base backup, with `--create-slot --slot` when
+  given `SlotName`, writes `primary_conninfo` for the primary's address, port,
+  superuser and password, `primary_slot_name` and the archive's
+  `restore_command`, and waits until `pg_stat_wal_receiver` streams.
+  `FailoverSlots` adds the database to `primary_conninfo` and sets
+  `sync_replication_slots` and `hot_standby_feedback` on PostgreSQL 17 and
+  later, and throws `NotSupportedException` before 17. `PromoteAsync` runs
+  `pg_ctl promote -w`. `CheckUpgradeAsync` and `UpgradeAsync` run the target
+  installation's `pg_upgrade`, chosen by installation, major or `pg_config`, on
+  a stopped cluster. The new cluster gets the harness's settings, password and
+  TLS files and the original's data checksum setting from `pg_controldata`,
+  because `initdb` enables checksums by default from PostgreSQL 18 and
+  `pg_upgrade` requires them to match. On Unix `pg_upgrade` reaches both servers
+  through a private socket directory, so a `local` line that trusts the
+  superuser leads the original's `pg_hba.conf` while it runs; on Windows it
+  connects to `127.0.0.1` with a password file in its working directory. The
+  report holds the tool's output and the files it wrote, which 13 and 14 put in
+  the working directory and 15 and later in `pg_upgrade_output.d`, and a failed
+  upgrade throws with that report and removes the new data directory. The
+  upgraded cluster takes the original's port, and the original, which copy mode
+  leaves intact, starts again after the upgraded cluster is disposed.
+  `PostgresExtensionTest.CheckUpgradeAsync` and `UpgradeAsync` publish the
+  extension for the target first. PostgreSQL 14.25, 15.20, 16.16, 17.12, 18.7
+  and 19 record an attribute version in each column's options, `pg_attver`, and
+  earlier minor releases reject it, so `pg_upgrade` from those releases to an
+  earlier minor release of a newer major fails while restoring the schema after
+  `--check` passed; it showed here as 17.12 to 18.6 on Windows and 14.25 to
+  15.19 on Linux. The cross-major tests pass over such pairs, the test helpers
+  take `PG13_PG_CONFIG` to `PG19_PG_CONFIG` ahead of discovery, and CI names
+  the Windows and macOS ARM64 runners' current minor releases that way.
+  `ankus init` now reads those variables when it runs, because its help
+  printed a set variable's value beside the variable's name.
+  Upgrading an extension from 15 to 16 on macOS failed `pg_upgrade`'s library
+  check, because the control file's `module_pathname` named the `.so` library
+  and PostgreSQL 16 loads `.dylib` libraries on macOS. Generated control files now omit
+  the suffix, as cargo-pgrx's do, and PostgreSQL appends the platform's suffix
+  when it loads the library; an authored `module_pathname` may still name the
+  file with its suffix.
+  The backup, standby, upgrade and restart classes, 26 tests that include an
+  upgrade between neighboring majors, passed with exit code 0 on Linux x64
+  (Debian 13.7 PGDG packages with OpenSSL and a second account for the RunAs
+  cases) and on Windows x64 (EDB binaries, where the 2 RunAs cases skip) with
+  13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0, and on macOS x64 (macOS
+  15.8.1, MacPorts 13 to 18 with OpenSSL and a 19.0 source build) with 13.23,
+  14.25, 16.16, 17.12, 18.7 and 19.0. On macOS, 15.20 failed the fixture
+  upgrade to 16.16 on the module path; with the change above it passed those
+  26 tests and the custom and versioned library name samples.
+  Given 18.6 for PostgreSQL 18, the 17.12 run passed over that pair and
+  upgraded from 16.16 instead. A Debian full suite with 18.7 ran 15,664 tests,
+  and its only failures were two checks that compared `probin` with the
+  suffixed filename. The first CI run (53110689357) failed those two on every
+  platform, the `init` help check on macOS and Windows, and on macOS the major
+  selection tests, which found PostgreSQL 19 through `PG19_PG_CONFIG` and then
+  asked discovery for it; those tests choose their other major by discovery
+  again. CI run 53117819811 on 8bfae8db passed all 15,664 tests on each
+  platform: 15,603 passed and 61 skipped on Linux x64 with 18.7 and on Windows
+  x64 with 17.12, and 15,588 and 76 on macOS ARM64 with 18.7, with the RunAs
+  cases running on Linux and macOS. CodeQL reported no findings.
+  The next macOS ARM64 run (53123920671 on 3bdaaa1e) failed one `initdb` on
+  System V shared memory that #313's startup timeout tests had left on the
+  runner, which #313's entry above covers. The leftover segments were removed
+  from the runner and the validation machines. CI run 53130635325 on 1634e824,
+  with a copy of that fix, passed all 15,664 tests on each platform, with the
+  same passed and skipped counts as above, and left no segment on the macOS
+  ARM64 runner. CodeQL reported no findings.
+  Review then found that an upgrade or check ended by its `Timeout` or the
+  caller's token could leave a server running. `pg_upgrade` starts each server
+  with `pg_ctl`, which exits once the server is ready, so the postmaster left
+  `pg_upgrade`'s process tree and killing the tree missed it. The new cluster's
+  disposal then deleted the data directory under its server, and the
+  original's server kept running on `pg_upgrade`'s port. Cancellation now
+  sends `pg_upgrade` `SIGSTOP` on Linux and macOS, so it starts nothing more
+  and stays the parent of what it started, and on Windows ends `pg_upgrade`
+  alone through a handle that keeps its descendants findable. On Unix its
+  standard input is a copy of its output, so each tool it starts holds the
+  output open until it exits, while `pg_ctl` gives the server `/dev/null`. On
+  Windows the servers inherit the output too. Until the tools it started have
+  exited, or on Windows until the output closes, any server that
+  `postmaster.pid` names in either data directory is stopped, which also ends
+  a tool that was using it and the `pg_ctl` that was starting it. As in #313's
+  starts, `pg_ctl` within `pg_upgrade` also gave up after `PGCTLTIMEOUT`, which
+  was the cluster's `StartupTimeout`, and left a server that had not yet
+  written `postmaster.pid` where no stop could find it. `PGCTLTIMEOUT` is now
+  the upgrade's `Timeout` plus `ShutdownTimeout` plus 30 seconds, and a server
+  still without the file `ShutdownTimeout` after the cancellation is ended
+  with its `pg_ctl`. On Linux and macOS that follows the same stop and second
+  check as a start, and on Windows it ends `pg_upgrade`'s process tree.
+  One test ends `UpgradeAsync` and `CheckUpgradeAsync` with the caller's token
+  and with `Timeout` while the original's server or the new one is held before
+  `postmaster.pid` by an `include` of a FIFO or named pipe and released 17
+  seconds later, past a 15 second `StartupTimeout`, or is running with
+  `pg_upgrade`'s first connection held in `post_auth_delay`. Another never
+  releases the held server, in both methods, for both servers, with the token
+  and with `Timeout`, and once as another account. Each checks that the
+  upgrade waits while the server is held, that the postmaster exits within two
+  seconds of the upgrade returning and leaves no segment, that the original
+  has no `postmaster.pid` and nothing is left beside it, and that it starts
+  again on its own port with its rows. A postmaster whose data directory was
+  deleted under it ran for about 15 seconds on Linux before a write there
+  failed, and then exited and removed its segment, so only the time tells that
+  nothing stopped it. Before cancellation stopped those servers, all 8 cases
+  of the first test failed with 18.7 on Linux x64 and macOS x64: the four
+  starting cases returned at once, and the four running ones left the
+  postmaster running, on macOS two of them in deleted data directories after
+  the test run had ended. On Windows x64 the starting cases failed the same
+  way, and the running ones had not returned 17 minutes later, because the
+  servers, one of them in a deleted data directory, held `pg_upgrade`'s output
+  open. With that change but the old `PGCTLTIMEOUT`, all eight held cases
+  failed with 18.7 on Linux x64, returning once `pg_ctl`'s 15 seconds ran out
+  while the server was still held. With both changes the upgrade, restart,
+  port handoff and run-as cluster tests passed with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64 (Debian 13), 46 each with the
+  run-as cases. #313's macOS fix then showed that stopping a child of the test
+  host stalls .NET 10 on macOS, and `pg_upgrade` was the host's or `sudo`'s
+  child. It now runs under a shell that stays its parent, so stopping it
+  leaves every process that the host or `sudo` started running, and the end
+  of a canceled upgrade and the tests' wait for it fail after a limit.
+  A cluster whose log #313's `WalDirectoryBase` keeps apart carries it through
+  each copy. A base backup or copy holds the log in its own `pg_wal`, and a
+  cluster started from one, a standby or an upgraded cluster moves it to its
+  own directory beneath that base and links `pg_wal` there, with a junction on
+  Windows. Disposal deletes the directory. An upgrade canceled or out of time
+  while the new cluster's `initdb` is held lets `initdb` finish first, as a
+  first start does. On Linux, `CheckpointAsync` saves a `Checkpointable`
+  server's processes and memory with CRIU, along with a copy of the data
+  directory and log from the same moment, and `RevertAsync` restores them
+  under the same postmaster start and closes the connections made before it;
+  macOS and Windows throw `PlatformNotSupportedException`. The server runs in
+  an IPC namespace that root creates through `sudo -n unshare --ipc`, with
+  `dynamic_shared_memory_type = sysv`, so the checkpoint holds all of its
+  shared memory. CRIU dumps with `--leave-running --tcp-close`, and a revert
+  kills every process in the namespace, puts the copied files back and
+  restores the processes detached. The tests check the postmaster's start
+  time, that rows and WAL written after the checkpoint are gone, that the
+  server takes new work, and that a checkpoint or revert canceled or out of
+  time while an action script holds CRIU on a FIFO, or never released, leaves
+  no process, segment or file. The kernel reuses IPC namespace numbers and a
+  restore keeps process IDs, so the tests tell processes apart by ID and start
+  time. The dedicated runners that take CI's Linux test job allow their
+  account only the commands these cases run as root. The cases and CI ask
+  `criu check` whether CRIU can run, because root in an unprivileged
+  container runs `criu` but lacks kernel access that `criu check` tests, such
+  as writing `ns_last_pid`, and its dumps failed there. So the versions
+  workflow's container runner reports them inconclusive with a warning. The
+  restore and upgrade WAL cases use a 256 MB volume, since they keep two
+  servers' logs of at least two 16 MB segments each and a 64 MB disk image on
+  macOS has 62.5 MB free. The #313 sweep also left empty `.archive`
+  directories in 2 of 358 iterations with 18.7 on Linux x64, where another
+  account's `mkdir` made the directory and was canceled before it returned. A
+  WAL archive and an upgrade's work directory are now deleted when their
+  creation fails, and `CanceledArchiveCreationsDeleteTheDirectory` failed
+  without the change. The cluster, account, process tree and installation
+  tests, with the checkpoint cases run as root through CRIU 4.1.1, then passed
+  with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 on Linux x64
+  (Debian 13), 129 of 130 each with the platform case skipped. After the
+  macOS, volume and CRIU probe changes they passed 130 of 131 with 18.7 on
+  Linux x64 with leased volumes and the platform case skipped, 113 of 131 with
+  18.7 on macOS 15.8.1 x64, where the 18 checkpoint cases skip, and 87 of 131
+  with 17.12 on Windows 11 x64, where the 44 run-as, Unix process and
+  checkpoint cases skip. In an unprivileged Debian 13 container the checkpoint
+  and WAL cases reported inconclusive. The sweep then canceled and timed out
+  every process the harness starts, with pg_basebackup, pg_upgrade, CRIU and
+  the commands run through sudo among them, and left no process, shared
+  memory segment or directory behind in 300 iterations each with 14.25 and
+  18.7 on Linux x64, checkpoints and reverts included, 18.7 on macOS 15.8.1
+  x64 and 17.12 on Windows 11 x64. Run as a CI runner's account under the
+  documented rule, the checkpoint and WAL cases passed 28 of 29 with 18.7 on
+  Linux x64, the platform case skipped.
+
 - `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
   system that holds a path, and `GetWalDirectory` resolves the data directory's
   `pg_wal` ([#315](https://github.com/ankus-net/ankus/issues/315)), for worf's

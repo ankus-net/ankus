@@ -96,6 +96,24 @@ public sealed class PostgresTestClusterOptions
     }
 
     /// <summary>
+    /// Gets whether the server archives each finished WAL segment into <see cref="PostgresTestCluster.WalArchiveDirectory"/>,
+    /// as PostgreSQL's TAP clusters do with <c>has_archiving</c>.
+    /// </summary>
+    /// <remarks>
+    /// This sets <c>archive_mode = on</c> and an <c>archive_command</c> that copies each segment into a directory beside
+    /// the data directory, with <c>cp</c> on Unix and <c>copy</c> on Windows. A cluster started in archive recovery or
+    /// as a standby from this cluster's backups, copies and standbys reads the archive with <c>restore_command</c>, so
+    /// recovery can reach WAL written after the backup. The archive has only finished segments, so call
+    /// <c>pg_switch_wal()</c> and wait for <c>pg_stat_archiver</c> to report it before restoring to a later target. Such
+    /// clusters and upgraded ones archive into archives of their own.
+    /// </remarks>
+    public bool ArchiveWal
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
     /// Gets whether the installation was chosen for this cluster alone, so the run's selection does not constrain it.
     /// </summary>
     internal bool ChosenInstallation
@@ -108,6 +126,10 @@ public sealed class PostgresTestClusterOptions
     /// Gets the exact TCP port, from 1 through 65535, or null to reserve an automatic port.
     /// A requested port never changes silently when it is occupied.
     /// </summary>
+    /// <remarks>
+    /// A stopped cluster binds its port without listening. A cluster started on that port takes the binding over and
+    /// takes the stopped cluster's place, which can start again after the new one is disposed.
+    /// </remarks>
     public int? Port
     {
         get;
@@ -137,6 +159,43 @@ public sealed class PostgresTestClusterOptions
     /// and leave the data directory's disk alone.
     /// </remarks>
     public string? WalDirectoryBase
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets whether the cluster's server runs in an IPC namespace of its own, so that
+    /// <see cref="PostgresTestCluster.CheckpointAsync(CancellationToken)"/> can checkpoint it with CRIU. Only Linux has IPC
+    /// namespaces and CRIU.
+    /// </summary>
+    /// <remarks>
+    /// Root creates the namespace through passwordless <c>sudo</c> for each start, and the server then runs as its own
+    /// account. CRIU checkpoints System V shared memory only in a namespace of its own, and the server's dynamic shared
+    /// memory uses System V segments, with <c>dynamic_shared_memory_type = sysv</c>, so that a checkpoint holds it too.
+    /// The namespace's segments go away with its last process, so a server that is killed leaves none behind.
+    /// </remarks>
+    public bool Checkpointable
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets a FIFO that a checkpoint reads to its end while CRIU holds the server frozen, before the data directory is
+    /// copied, or null. Tests hold a checkpoint there.
+    /// </summary>
+    internal string? CheckpointGate
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets a FIFO that a revert reads to its end once CRIU has restored the server's processes and before it lets them
+    /// run, or null. Tests hold a revert there.
+    /// </summary>
+    internal string? RevertGate
     {
         get;
         init;
@@ -265,6 +324,41 @@ public sealed class PostgresTestClusterOptions
         get;
         init;
     } = TimeProvider.System;
+
+    /// <summary>
+    /// Copies these settings for a cluster that another installation serves, such as the result of an upgrade.
+    /// </summary>
+    /// <param name="installation">The installation that serves the new cluster.</param>
+    /// <param name="configuration">The new cluster's <c>postgresql.conf</c> settings.</param>
+    /// <param name="dataDirectoryBase">The parent of the new cluster's data directory.</param>
+    /// <param name="sharedDirectory">The directory that the new cluster's <c>initdb -L</c> reads, or null for the installation's.</param>
+    /// <returns>
+    /// The new cluster's settings, with the same users, rules, TLS, logs, write-ahead log base, checkpoints, timeouts and
+    /// environment.
+    /// </returns>
+    internal PostgresTestClusterOptions ForInstallation(PostgresInstallation installation, IReadOnlyList<string> configuration,
+        string dataDirectoryBase, string? sharedDirectory = null) => new()
+    {
+        Installation = installation,
+        SharedDirectory = sharedDirectory,
+        WalDirectoryBase = WalDirectoryBase,
+        Checkpointable = Checkpointable,
+        ChosenInstallation = true,
+        HostBasedAuthentication = HostBasedAuthentication,
+        CertificateAuthority = CertificateAuthority,
+        ArchiveWal = ArchiveWal,
+        DataDirectoryBase = dataDirectoryBase,
+        DatabaseName = DatabaseName,
+        UserName = UserName,
+        RunAs = RunAs,
+        UseValgrind = UseValgrind,
+        LogDirectory = LogDirectory,
+        PostgreSqlConfiguration = configuration,
+        ProcessEnvironment = ProcessEnvironment,
+        StartupTimeout = StartupTimeout,
+        TimeProvider = TimeProvider,
+        ShutdownTimeout = ShutdownTimeout,
+    };
 
     /// <summary>
     /// Gets the independent timeout used for shutdown, even when a test's cancellation token has been canceled.

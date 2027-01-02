@@ -9,24 +9,24 @@ using System.Threading.Tasks;
 namespace Ankus.Testing;
 
 /// <summary>
-/// Reads the process table on Linux and macOS to find the server that a <c>pg_ctl start</c> runs or the command that
-/// <c>sudo</c> runs, and to tell when processes have stopped.
+/// Reads the process table on Linux and macOS to find the server that a <c>pg_ctl start</c> runs, the processes of
+/// <c>pg_upgrade</c> or the command that <c>sudo</c> runs, and to tell when they have stopped.
 /// </summary>
 internal static class ServerProcessTree
 {
     /// <summary>
-    /// Lists the server processes that <c>pg_ctl</c> has started, waiting until it has started the postmaster or has
-    /// exited. <c>pg_ctl</c> and <c>sudo</c>, which this process started, are left out.
+    /// Lists the processes that <c>pg_ctl</c>, or the shell that runs <c>pg_upgrade</c>, has started, waiting until it
+    /// has started one or has exited. That process and <c>sudo</c>, which this process started, are left out.
     /// </summary>
     /// <remarks>
     /// On macOS, <c>waitid</c> reports a stopped child as waitable even when asked only for children that have exited,
     /// and .NET 10 then checks that child again and again without reaping any other. A stopped child of the test host
-    /// therefore stalls every process it runs, so only the server below <c>pg_ctl</c> is ever stopped.
+    /// therefore stalls every process it runs, so only processes below <c>pg_ctl</c> or the shell are ever stopped.
     /// </remarks>
-    /// <param name="root">The <c>pg_ctl</c> process, or the <c>sudo</c> process that runs it.</param>
-    /// <param name="limit">How long <c>pg_ctl</c> may take to start the postmaster.</param>
-    /// <returns>The server's process IDs, parents before their children, or none once <c>pg_ctl</c> has exited.</returns>
-    /// <exception cref="InvalidOperationException"><c>pg_ctl</c> had not started the postmaster when the limit passed.</exception>
+    /// <param name="root">The <c>pg_ctl</c> process or the shell, or the <c>sudo</c> process that runs it.</param>
+    /// <param name="limit">How long it may take to start a process.</param>
+    /// <returns>The process IDs, parents before their children, or none once it has exited.</returns>
+    /// <exception cref="InvalidOperationException">It had not started a process when the limit passed.</exception>
     internal static async Task<int[]> FindServerAsync(int root, TimeSpan limit)
     {
         using var timeout = new CancellationTokenSource(limit);
@@ -36,7 +36,7 @@ internal static class ServerProcessTree
             {
                 Dictionary<int, Entry> table = await ReadAsync(timeout.Token).ConfigureAwait(false);
                 // PostgreSQL refuses to run as root, so the first process below sudo's own that runs as another user is
-                // pg_ctl, and the processes below it are the server's.
+                // pg_ctl or the shell, and the processes below it are the server's or pg_upgrade's.
                 List<int> tree = Walk(table, root);
                 if (tree.Count == 0 || HasExited(table[tree[0]]))
                 {
@@ -71,6 +71,18 @@ internal static class ServerProcessTree
     }
 
     /// <summary>
+    /// Lists a process's descendants that have not exited, including those running as root.
+    /// </summary>
+    /// <param name="process">The process, which is not listed.</param>
+    /// <param name="cancellationToken">Cancels reading the process table.</param>
+    /// <returns>The process IDs, parents before their children.</returns>
+    internal static async Task<int[]> FindAllDescendantsAsync(int process, CancellationToken cancellationToken)
+    {
+        Dictionary<int, Entry> table = await ReadAsync(cancellationToken).ConfigureAwait(false);
+        return [.. Walk(table, process, includeRoot: true).Where(found => found != process && !HasExited(table[found]))];
+    }
+
+    /// <summary>
     /// Finds the command that <c>sudo</c> runs, which is the first process below it that does not run as root.
     /// </summary>
     /// <param name="sudo">The <c>sudo</c> process.</param>
@@ -85,9 +97,9 @@ internal static class ServerProcessTree
 
     /// <summary>
     /// Lists a process and its descendants in a process table, parents before their children, leaving out those running
-    /// as root.
+    /// as root unless asked.
     /// </summary>
-    private static List<int> Walk(Dictionary<int, Entry> table, int root)
+    private static List<int> Walk(Dictionary<int, Entry> table, int root, bool includeRoot = false)
     {
         var found = new List<int>();
         if (!table.ContainsKey(root))
@@ -99,7 +111,7 @@ internal static class ServerProcessTree
         var pending = new Queue<int>([root]);
         while (pending.TryDequeue(out int process))
         {
-            if (table[process].User != 0)
+            if (includeRoot || table[process].User != 0)
             {
                 found.Add(process);
             }
@@ -164,7 +176,7 @@ internal static class ServerProcessTree
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
             throw new InvalidOperationException(
-                $"Processes {string.Join(", ", remaining)} of a starting server did not {verb} within {limit.TotalSeconds} seconds.");
+                $"Processes {string.Join(", ", remaining)} did not {verb} within {limit.TotalSeconds} seconds.");
         }
     }
 

@@ -14,6 +14,10 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
 {
     private const long VolumeSize = 64 * 1024 * 1024;
 
+    // A restore or upgrade keeps two servers' logs on one volume, four 16 MB segments or more, and a 64 MB disk image on
+    // macOS has 62.5 MB free.
+    private const long RestoreVolumeSize = 256 * 1024 * 1024;
+
     private static readonly TimeSpan s_limit = TimeSpan.FromMinutes(2);
 
     /// <summary>
@@ -26,7 +30,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         CancellationToken token = context.CancellationToken;
         bool leased = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(PostgresTestVolume.EnvironmentVariable));
         string path;
-        await using (PostgresTestVolume volume = await CreateVolumeAsync(token))
+        await using (PostgresTestVolume volume = await IntegrationEnvironment.CreateVolumeAsync(VolumeSize, token))
         {
             path = volume.Path;
             Assert.IsEmpty(ListOwnEntries(path));
@@ -118,7 +122,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         CancellationToken token = context.CancellationToken;
         string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
-        await using PostgresTestVolume volume = await CreateVolumeAsync(token);
+        await using PostgresTestVolume volume = await IntegrationEnvironment.CreateVolumeAsync(VolumeSize, token);
         string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
         try
         {
@@ -164,7 +168,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         CancellationToken token = context.CancellationToken;
         string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
-        await using PostgresTestVolume volume = await CreateVolumeAsync(token);
+        await using PostgresTestVolume volume = await IntegrationEnvironment.CreateVolumeAsync(VolumeSize, token);
         string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
         try
         {
@@ -201,6 +205,152 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
                 await IntegrationEnvironment.DeleteAccountDirectoryAsync(account, dataBase);
             }
         }
+    }
+
+    /// <summary>
+    /// Clusters started from a base backup, a standby and a copy of the stopped source each keep their own log on the
+    /// volume, where their <c>pg_wal</c> links. A copy holds the log it took in its own <c>pg_wal</c>, and the source
+    /// keeps its log and its rows. Disposal removes each cluster's log with its data directory.
+    /// </summary>
+    /// <param name="otherAccount">Whether another account runs the servers.</param>
+    [TestMethod]
+    [DataRow(false, DisplayName = "this account")]
+    [DataRow(true, DisplayName = "another account")]
+    public async Task RestoredClustersKeepTheirLogOnTheVolume(bool otherAccount)
+    {
+        CancellationToken token = context.CancellationToken;
+        string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
+        PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
+        await using PostgresTestVolume volume = await IntegrationEnvironment.CreateVolumeAsync(RestoreVolumeSize, token);
+        string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
+        try
+        {
+            PostgresTestCluster source = await PostgresTestCluster.StartAsync(CreateOptions(defaults, dataBase, volume, account), token);
+            await using (source)
+            {
+                await ExecuteAsync(source, "CREATE TABLE kept (value integer); INSERT INTO kept VALUES (1)", token);
+                await using (PostgresTestBackup backup = await source.CreateBaseBackupAsync(token))
+                {
+                    await ExecuteAsync(source, "INSERT INTO kept VALUES (2)", token);
+                    await AssertOwnLogAsync(await backup.StartClusterAsync(cancellationToken: token), source, volume, account, 1, token);
+                }
+
+                PostgresTestCluster standby = await source.StartStandbyAsync(cancellationToken: token);
+                await standby.PromoteAsync(token);
+                await AssertOwnLogAsync(standby, source, volume, account, 2, token);
+                await source.StopAsync(cancellationToken: token);
+                await using (PostgresTestBackup copy = await source.CopyDataDirectoryAsync(token))
+                {
+                    if (account is null)
+                    {
+                        var log = new DirectoryInfo(Path.Join(copy.DataDirectory, "pg_wal"));
+                        Assert.IsNull(log.LinkTarget);
+                        Assert.IsNotEmpty(log.GetFiles("0*"));
+                    }
+
+                    PostgresTestCluster copied = await copy.StartClusterAsync(new PostgresTestRestoreOptions { Port = source.Port }, token);
+                    await AssertOwnLogAsync(copied, source, volume, account, 2, token);
+                }
+
+                await source.StartAsync(token);
+                Assert.AreEqual(2L, await CountAsync(source, token));
+                Assert.AreEqual(source.WalDirectory, await ReadWalLinkAsync(source, account, token), StringComparer.OrdinalIgnoreCase);
+                Assert.AreSequenceEqual([source.WalDirectory!], ListOwnEntries(volume.Path));
+            }
+
+            Assert.IsEmpty(ListOwnEntries(volume.Path));
+        }
+        finally
+        {
+            if (account is not null)
+            {
+                await IntegrationEnvironment.DeleteAccountDirectoryAsync(account, dataBase);
+            }
+        }
+    }
+
+    /// <summary>
+    /// An upgraded cluster keeps its own log on the volume, where its <c>pg_wal</c> links, and the original keeps its
+    /// log and starts again with its rows. Disposal removes both logs.
+    /// </summary>
+    /// <param name="otherAccount">Whether another account runs the servers.</param>
+    [TestMethod]
+    [DataRow(false, DisplayName = "this account")]
+    [DataRow(true, DisplayName = "another account")]
+    public async Task UpgradedClustersKeepTheirLogOnTheVolume(bool otherAccount)
+    {
+        CancellationToken token = context.CancellationToken;
+        string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
+        PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
+        await using PostgresTestVolume volume = await IntegrationEnvironment.CreateVolumeAsync(RestoreVolumeSize, token);
+        string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
+        try
+        {
+            PostgresTestCluster original = await PostgresTestCluster.StartAsync(CreateOptions(defaults, dataBase, volume, account), token);
+            await using (original)
+            {
+                await ExecuteAsync(original, "CREATE TABLE kept (value integer); INSERT INTO kept VALUES (1)", token);
+                await original.StopAsync(cancellationToken: token);
+                PostgresTestCluster upgraded = await original.UpgradeAsync(new PostgresTestUpgradeOptions { Installation = defaults.Installation }, token);
+                await AssertOwnLogAsync(upgraded, original, volume, account, 1, token);
+                await original.StartAsync(token);
+                Assert.AreEqual(1L, await CountAsync(original, token));
+                Assert.AreSequenceEqual([original.WalDirectory!], ListOwnEntries(volume.Path));
+            }
+
+            Assert.IsEmpty(ListOwnEntries(volume.Path));
+        }
+        finally
+        {
+            if (account is not null)
+            {
+                await IntegrationEnvironment.DeleteAccountDirectoryAsync(account, dataBase);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Checks that a cluster made from another keeps its own log on the volume and its rows, writes a new segment
+    /// there, and that disposal removes the log and the data directory.
+    /// </summary>
+    private static async Task AssertOwnLogAsync(PostgresTestCluster cluster, PostgresTestCluster source, PostgresTestVolume volume,
+        string? account, long rows, CancellationToken token)
+    {
+        await using (cluster)
+        {
+            Assert.IsNotNull(cluster.WalDirectory);
+            Assert.AreNotEqual(source.WalDirectory, cluster.WalDirectory);
+            Assert.AreEqual(volume.Path, Path.GetDirectoryName(cluster.WalDirectory));
+            Assert.AreEqual(cluster.WalDirectory, await ReadWalLinkAsync(cluster, account, token), StringComparer.OrdinalIgnoreCase);
+            Assert.AreEqual(rows, await CountAsync(cluster, token));
+            await ExecuteAsync(cluster, "SELECT pg_switch_wal(); INSERT INTO kept VALUES (3)", token);
+            string segment;
+            await using (NpgsqlConnection connection = await cluster.OpenConnectionAsync(token))
+            {
+                await using var command = new NpgsqlCommand("SELECT pg_walfile_name(pg_current_wal_lsn())", connection);
+                segment = (string)(await command.ExecuteScalarAsync(token))!;
+            }
+
+            Assert.IsTrue(await FileExistsAsync(Path.Join(cluster.WalDirectory, segment), account, token), $"{segment} is not on the volume.");
+        }
+
+        Assert.IsFalse(Directory.Exists(cluster.WalDirectory));
+        Assert.IsFalse(Directory.Exists(cluster.DataDirectory));
+    }
+
+    /// <summary>
+    /// Tells whether a file exists, asking as the server's account when another account runs it.
+    /// </summary>
+    private static async Task<bool> FileExistsAsync(string path, string? account, CancellationToken token)
+    {
+        if (account is null)
+        {
+            return File.Exists(path);
+        }
+
+        ProcessResult test = await ProcessRunner.RunAsync("sudo", ["-n", "-u", account, "--", "test", "-f", path],
+            new Dictionary<string, string?>(), token, workingDirectory: "/");
+        return test.ExitCode == 0;
     }
 
     private static PostgresTestClusterOptions CreateOptions(PostgresTestClusterOptions defaults, string dataBase, PostgresTestVolume volume,
@@ -300,29 +450,5 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(token);
         await using var command = new NpgsqlCommand("SELECT count(*) FROM kept", connection);
         return (long)(await command.ExecuteScalarAsync(token))!;
-    }
-
-    /// <summary>
-    /// Creates or leases a small volume, and reports the case inconclusive where this host can do neither.
-    /// </summary>
-    /// <remarks>
-    /// Without <see cref="PostgresTestVolume.EnvironmentVariable"/>, Linux mounts a volume through <c>sudo -n</c> and
-    /// Windows attaches one from an elevated process, so an unprivileged container or an ordinary Windows session has no
-    /// volume to give. macOS attaches a disk image without an administrator, so a failure there fails the case.
-    /// </remarks>
-    /// <param name="token">Cancels creation.</param>
-    /// <returns>The volume, which the caller disposes.</returns>
-    private static async Task<PostgresTestVolume> CreateVolumeAsync(CancellationToken token)
-    {
-        try
-        {
-            return await PostgresTestVolume.CreateAsync(VolumeSize, token);
-        }
-        catch (InvalidOperationException error) when (!OperatingSystem.IsMacOS() &&
-            string.IsNullOrEmpty(Environment.GetEnvironmentVariable(PostgresTestVolume.EnvironmentVariable)))
-        {
-            Assert.Inconclusive($"This host cannot create a test volume: {error.Message}");
-            throw;
-        }
     }
 }

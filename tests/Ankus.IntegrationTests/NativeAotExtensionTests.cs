@@ -55,7 +55,8 @@ public sealed class NativeAotExtensionTests(TestContext context)
     public static Task CleanupAssemblyAsync() => PostgresFixture.CleanupAsync();
 
     /// <summary>
-    /// Publication and SQL use the selected backend's suffix, allowing ordinary unqualified library loading.
+    /// Publication uses the selected backend's suffix and SQL names the library without it, as PostgreSQL's own
+    /// extensions do, so the loader appends whichever suffix the running major expects.
     /// </summary>
     [TestMethod]
     public async Task PublishedLibraryMatchesPostgresLoaderSuffix()
@@ -72,7 +73,7 @@ public sealed class NativeAotExtensionTests(TestContext context)
         Assert.AreEqual(42, await command.ExecuteScalarAsync(context.CancellationToken));
         command.CommandText = "SELECT probin FROM pg_proc WHERE oid = 'public.add(integer,integer)'::regprocedure";
         string library = Assert.IsInstanceOfType<string>(await command.ExecuteScalarAsync(context.CancellationToken));
-        Assert.AreEqual(manifest.Library, Path.GetFileName(library));
+        Assert.AreEqual("Ankus.Examples.Hello", library);
     }
 
     /// <summary>

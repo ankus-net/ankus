@@ -152,6 +152,16 @@ public sealed class PostgresExtensionTestOptions
     }
 
     /// <summary>
+    /// Gets whether the cluster's server runs in an IPC namespace of its own, so that CRIU can checkpoint it, on Linux.
+    /// See <see cref="PostgresTestClusterOptions.Checkpointable"/>.
+    /// </summary>
+    public bool Checkpointable
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
     /// Gets additional postgresql.conf lines for the isolated cluster.
     /// </summary>
     public IReadOnlyList<string> PostgreSqlConfiguration
@@ -175,6 +185,16 @@ public sealed class PostgresExtensionTestOptions
     /// See <see cref="PostgresTestClusterOptions.CertificateAuthority"/>.
     /// </summary>
     public PostgresTestCertificateAuthority? CertificateAuthority
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    /// Gets whether the cluster archives its finished WAL segments for clusters restored from its backups. See
+    /// <see cref="PostgresTestClusterOptions.ArchiveWal"/>.
+    /// </summary>
+    public bool ArchiveWal
     {
         get;
         init;

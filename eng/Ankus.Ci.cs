@@ -1557,8 +1557,10 @@ static void InstallPostgreSqlLinux(string repositoryRoot, string version)
     File.WriteAllText(sourcePath, $"deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt {codeName}-pgdg {components}{Environment.NewLine}");
     Run("sudo", ["gpg", "--dearmor", "--yes", "--output", "/usr/share/keyrings/postgresql.gpg", keyPath]);
     Run("sudo", ["install", "-m", "644", sourcePath, "/etc/apt/sources.list.d/pgdg.list"]);
+    // Checkpoint cases run CRIU as root. Ubuntu no longer packages it, and the CRIU project's PPA does.
+    Run("sudo", ["add-apt-repository", "--yes", "--no-update", "ppa:criu/ppa"]);
     Run("sudo", ["apt-get", "update"]);
-    Run("sudo", ["apt-get", "install", "--yes", $"postgresql-{version}", $"postgresql-server-dev-{version}", "valgrind", "libc6-dbg"]);
+    Run("sudo", ["apt-get", "install", "--yes", $"postgresql-{version}", $"postgresql-server-dev-{version}", "valgrind", "libc6-dbg", "criu"]);
 }
 
 static PostgresVersion VerifyPostgreSqlHeaders(string pgConfig, string version)
@@ -1612,6 +1614,7 @@ static string ExtensionTestFramework()
 static void RunRuntimeTests(string repositoryRoot)
 {
     ConfigureRunAsAccount(repositoryRoot);
+    ReportCheckpoints();
     ReportTestVolumes();
     using WindowsSuiteSlot? slot = WindowsSuiteSlot.Acquire();
     using DiskSpaceWatch? diskSpace = DiskSpaceWatch.Start(repositoryRoot);
@@ -1660,7 +1663,23 @@ static void ConfigureRunAsAccount(string repositoryRoot)
     }
 }
 
-static bool CanRunAs(string account) => RunsQuietly("sudo", ["-n", "-u", account, "--", "true"]);
+// Checkpoint cases run CRIU and unshare as root through passwordless sudo, which GitHub-hosted Linux runners allow.
+static void ReportCheckpoints()
+{
+    if (!OperatingSystem.IsLinux())
+    {
+        return;
+    }
+
+    if (CanRunAsRoot(["criu", "check"]))
+    {
+        Console.WriteLine("Checkpoint cases run CRIU as root.");
+    }
+    else
+    {
+        Console.WriteLine("::warning::Checkpoint cases are inconclusive: this runner cannot run CRIU as root through passwordless sudo, or its kernel fails criu check.");
+    }
+}
 
 // WAL cases keep a cluster's write-ahead log on a small file system. Dedicated runners lease pre-mounted ones from
 // ANKUS_TEST_VOLUMES. Otherwise Linux mounts a tmpfs through passwordless sudo and Windows attaches a virtual disk from an
@@ -1701,6 +1720,10 @@ static bool CanMountTemporaryFileSystem()
         probe.Delete();
     }
 }
+
+static bool CanRunAsRoot(string[] command) => RunsQuietly("sudo", ["-n", "--", .. command]);
+
+static bool CanRunAs(string account) => RunsQuietly("sudo", ["-n", "-u", account, "--", "true"]);
 
 static bool RunsQuietly(string fileName, string[] arguments)
 {

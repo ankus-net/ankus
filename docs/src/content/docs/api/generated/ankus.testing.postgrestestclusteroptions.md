@@ -30,6 +30,26 @@ public PostgresTestClusterOptions()
 
 ## Properties
 
+<a id="member-5f95b85c5f9c8d5a"></a>
+
+### ArchiveWal
+
+Gets whether the server archives each finished WAL segment into [WalArchiveDirectory](/api/ankus.testing.postgrestestcluster/#member-312731ecc36277fb),
+as PostgreSQL's TAP clusters do with <code>has_archiving</code>.
+
+```csharp
+public bool ArchiveWal { get; init; }
+```
+
+Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+This sets <code>archive_mode = on</code> and an <code>archive_command</code> that copies each segment into a directory beside
+the data directory, with <code>cp</code> on Unix and <code>copy</code> on Windows. A cluster started in archive recovery or
+as a standby from this cluster's backups, copies and standbys reads the archive with <code>restore_command</code>, so
+recovery can reach WAL written after the backup. The archive has only finished segments, so call
+<code>pg_switch_wal()</code> and wait for <code>pg_stat_archiver</code> to report it before restoring to a later target. Such
+clusters and upgraded ones archive into archives of their own.
+
 <a id="member-666a0baf18d92849"></a>
 
 ### CertificateAuthority
@@ -48,6 +68,25 @@ server also verifies client certificates against the authority, which <code>cert
 [HostBasedAuthentication](/api/ankus.testing.postgrestestclusteroptions/#member-155b6be33b88df96) use. The cluster copies the files it needs into its data directory, and its
 private key there is readable only by the server's account. The PostgreSQL installation must be built with
 OpenSSL, or startup fails and its log reports that SSL is not supported.
+
+<a id="member-9dc6262eb7352a3c"></a>
+
+### Checkpointable
+
+Gets whether the cluster's server runs in an IPC namespace of its own, so that
+[CheckpointAsync(CancellationToken)](/api/ankus.testing.postgrestestcluster/#member-91aad934ad55910f) can checkpoint it with CRIU. Only Linux has IPC
+namespaces and CRIU.
+
+```csharp
+public bool Checkpointable { get; init; }
+```
+
+Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+Root creates the namespace through passwordless <code>sudo</code> for each start, and the server then runs as its own
+account. CRIU checkpoints System V shared memory only in a namespace of its own, and the server's dynamic shared
+memory uses System V segments, with <code>dynamic_shared_memory_type = sysv</code>, so that a checkpoint holds it too.
+The namespace's segments go away with its last process, so a server that is killed leaves none behind.
 
 <a id="member-cbe39bd1ba729128"></a>
 
@@ -158,6 +197,9 @@ public int? Port { get; init; }
 ```
 
 Value: [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+A stopped cluster binds its port without listening. A cluster started on that port takes the binding over and
+takes the stopped cluster's place, which can start again after the new one is disposed.
 
 <a id="member-01b3045a725b348a"></a>
 

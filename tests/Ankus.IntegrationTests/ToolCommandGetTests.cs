@@ -72,7 +72,7 @@ public sealed partial class ToolCommandTests
         {
             ["extname"] = "ankus_query_configured",
             ["default_version"] = "3.2.1",
-            ["module_pathname"] = "Ankus.Control.Query" + Path.GetExtension(PublishedExtension.Read(s_published).Library),
+            ["module_pathname"] = "Ankus.Control.Query",
             ["relocatable"] = "false",
             ["comment"] = Comment,
             ["requires"] = "",

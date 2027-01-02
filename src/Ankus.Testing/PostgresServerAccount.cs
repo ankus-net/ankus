@@ -69,35 +69,70 @@ internal sealed class PostgresServerAccount
     /// <param name="environment">Environment variables to set; null values are omitted.</param>
     /// <param name="cancellationToken">Cancels and terminates the process.</param>
     /// <param name="captureOutput">Whether to redirect output; otherwise the child inherits the host's handles.</param>
+    /// <param name="workingDirectory">
+    /// The tool's working directory, or null for the current directory, or <c>/</c> when another account runs it.
+    /// </param>
     /// <param name="terminateProcessTree">
     /// Whether cancellation also terminates the tool's descendants. Another account's tool is run by <c>sudo</c>, and
     /// cancellation ends the tool through <c>sudo</c> before <c>sudo</c> itself exits.
     /// </param>
+    /// <param name="awaitDescendants">
+    /// Whether the result also waits for the processes the tool starts, which hold its output open until they exit. On
+    /// Unix they hold it through the tool's standard input, which is then a copy of the output and which
+    /// <c>pg_ctl</c> replaces with <c>/dev/null</c> for a server it starts. On Windows they inherit the output itself,
+    /// and so do servers.
+    /// </param>
     /// <param name="started">
-    /// Receives the started tool, or the <c>sudo</c> process that runs it, before this returns, for a caller that ends
-    /// the tool's descendants itself.
+    /// Receives the started process before this returns, for a caller that ends the tool's descendants itself: the tool,
+    /// the shell that waits for its descendants, or the <c>sudo</c> process that runs either.
+    /// </param>
+    /// <param name="ipcNamespace">
+    /// Whether the tool runs in a new IPC namespace, which root creates through <c>sudo -n unshare --ipc</c> before
+    /// <c>sudo</c> runs the tool as this account, so that a server it starts keeps its System V shared memory apart and
+    /// CRIU can checkpoint it. Only Linux has IPC namespaces.
     /// </param>
     /// <returns>The captured process result.</returns>
     /// <remarks>
-    /// On Linux and macOS, a tool whose descendants cancellation ends runs under a shell that stays its parent, unless a
-    /// caller receives the started process. Cancellation stops the tool and its descendants before it kills them, so
-    /// none starts another in between, and never stops the shell. A stopped child of the test host stalls .NET on
-    /// macOS, and <c>sudo</c> stops itself when its own child stops.
+    /// On Linux and macOS, a tool runs under a shell that stays its parent when the result waits for its descendants, or
+    /// when cancellation ends them and no caller receives the started process. Cancellation stops the tool and its
+    /// descendants before it kills them, so none starts another in between, and never stops the shell. A stopped child
+    /// of the test host stalls .NET on macOS, and <c>sudo</c> stops itself when its own child stops.
     /// </remarks>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
-        bool terminateProcessTree = true, Action<Process>? started = null)
+        string? workingDirectory = null, bool terminateProcessTree = true, bool awaitDescendants = false,
+        Action<Process>? started = null, bool ipcNamespace = false)
     {
-        bool held = terminateProcessTree && started is null && !OperatingSystem.IsWindows();
-        string[] command = held ? ["/bin/sh", "-c", HoldingScript, fileName, .. arguments] : [fileName, .. arguments];
-        if (Name is null)
+        string tool = fileName;
+        IReadOnlyList<string> toolArguments = arguments;
+        bool held = !OperatingSystem.IsWindows() && (awaitDescendants || (terminateProcessTree && started is null));
+        if (held)
         {
-            return ProcessRunner.RunAsync(command[0], command[1..], environment, cancellationToken, captureOutput,
-                terminateProcessTree: terminateProcessTree, started: started, end: held ? EndBelowAsync : null);
+            tool = "/bin/sh";
+            toolArguments = ["-c", awaitDescendants ? AwaitingScript : HoldingScript, fileName, .. arguments];
+        }
+
+        if (Name is null && !ipcNamespace)
+        {
+            return ProcessRunner.RunAsync(tool, toolArguments, environment, cancellationToken, captureOutput, workingDirectory,
+                terminateProcessTree, started, end: held && terminateProcessTree ? EndBelowAsync : null);
         }
 
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
-        return ProcessRunner.RunAsync("sudo", ["-u", Name, "--", "env", .. assignments, .. command],
+        string[] command = ["env", .. assignments, tool, .. toolArguments];
+        if (workingDirectory is not null)
+        {
+            // sudo starts the tool in the caller's directory, which the account may not reach, so the shell changes to
+            // a directory the account owns first.
+            command = ["sh", "-c", "cd -- \"$0\" && exec \"$@\"", workingDirectory, .. command];
+        }
+
+        // For a new IPC namespace, root creates it and the tool runs in it as this account. Every process between runs as
+        // root, so cancellation still finds the tool as the first process below sudo that does not.
+        string[] sudoArguments = ipcNamespace
+            ? ["-n", "--", "unshare", "--ipc", "--", "sudo", "-n", "-u", Name ?? Environment.UserName, "--", .. command]
+            : ["-u", Name!, "--", .. command];
+        return ProcessRunner.RunAsync("sudo", sudoArguments,
             new Dictionary<string, string?>(), cancellationToken, captureOutput, workingDirectory: "/", terminateProcessTree: false,
             started: started, end: sudo => EndSudoCommandAsync(sudo, terminateProcessTree));
     }
@@ -107,6 +142,12 @@ internal sealed class PostgresServerAccount
     /// tool. The tool is <c>$0</c>, and its arguments follow.
     /// </summary>
     private const string HoldingScript = "\"$0\" \"$@\"; exit $?";
+
+    /// <summary>
+    /// The script of the shell that holds a tool whose descendants hold its output open, which gives the tool a copy of
+    /// its output as standard input that the descendants inherit.
+    /// </summary>
+    private const string AwaitingScript = "\"$0\" \"$@\" 0>&1; exit $?";
 
     /// <summary>
     /// Runs a PostgreSQL tool as this account and throws a detailed exception when it fails.
@@ -124,7 +165,7 @@ internal sealed class PostgresServerAccount
         bool terminateProcessTree = true, Action<Process>? started = null)
     {
         ProcessResult result = await RunAsync(fileName, arguments, environment, cancellationToken, captureOutput,
-            terminateProcessTree, started).ConfigureAwait(false);
+            terminateProcessTree: terminateProcessTree, started: started).ConfigureAwait(false);
         result.EnsureSuccess(fileName, arguments);
         return result;
     }
@@ -233,6 +274,160 @@ internal sealed class PostgresServerAccount
     }
 
     /// <summary>
+    /// Copies a stopped server's data directory, or a backup of one, to a new directory this account owns, keeping each
+    /// file's permissions, which PostgreSQL checks on Unix.
+    /// </summary>
+    /// <remarks>
+    /// A <c>pg_wal</c> that links to a write-ahead log kept apart, as <c>initdb --waldir</c> makes it, is copied as the
+    /// log it links to. Given a directory for the log, the copy keeps it there and links <c>pg_wal</c> to it, with a
+    /// symbolic link on Unix and a junction on Windows, as <c>initdb</c> does.
+    /// </remarks>
+    /// <param name="source">The directory to copy.</param>
+    /// <param name="destination">The new directory, which must not exist.</param>
+    /// <param name="walDestination">
+    /// The new directory that holds the copy's write-ahead log, which must not exist and whose parent must, or null to
+    /// keep the log in the copy's <c>pg_wal</c>.
+    /// </param>
+    /// <param name="cancellationToken">Cancels copying.</param>
+    /// <returns>A task completing after the copy.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The directory contains a symbolic link or junction other than <c>pg_wal</c>, such as a tablespace's, whose target
+    /// a copy would share.
+    /// </exception>
+    internal async Task CopyDirectoryAsync(string source, string destination, string? walDestination, CancellationToken cancellationToken)
+    {
+        if (Name is null)
+        {
+            // A directory that is no data directory, such as the client certificates', has no pg_wal.
+            var wal = new DirectoryInfo(Path.Join(source, "pg_wal"));
+            DirectoryInfo? walSource = !wal.Exists ? null : wal.LinkTarget is null ? wal : wal.ResolveLinkTarget(returnFinalTarget: true) as DirectoryInfo;
+            CopyTree(new DirectoryInfo(source), destination, skipped: "pg_wal", cancellationToken);
+            if (walSource is null)
+            {
+                return;
+            }
+
+            CopyTree(walSource, walDestination ?? Path.Join(destination, "pg_wal"), skipped: null, cancellationToken);
+            if (walDestination is not null)
+            {
+                await CreateDirectoryLinkAsync(Path.Join(destination, "pg_wal"), walDestination, cancellationToken).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        // cp -R copies a link as a link, so a linked pg_wal is copied again through it. A trailing slash makes cp copy
+        // what the link names.
+        const string Script = """
+            set -e
+            link=$(find "$1" -path "$1/pg_wal" -prune -o -type l -print | head -n 1)
+            if [ -n "$link" ]; then printf '%s\n' "$link"; exit 3; fi
+            cp -R -p -- "$1" "$2"
+            if [ -L "$2/pg_wal" ]; then rm -- "$2/pg_wal"; cp -R -p -- "$1/pg_wal/" "$2/pg_wal"; fi
+            if [ -n "$3" ]; then mv -- "$2/pg_wal" "$3"; ln -s -- "$3" "$2/pg_wal"; fi
+            """;
+        string[] arguments = ["/bin/sh", "-c", Script, "sh", source, destination, walDestination ?? string.Empty];
+        ProcessResult copied = await RunSudoAsync(arguments, cancellationToken).ConfigureAwait(false);
+        if (copied.ExitCode == 3)
+        {
+            throw CreateLinkError(copied.StandardOutput.TrimEnd('\n'));
+        }
+
+        copied.EnsureSuccess("sudo", ["-u", Name, "--", .. arguments]);
+    }
+
+    /// <summary>
+    /// Links a new directory entry to a directory for the current account: a symbolic link on Unix, and on Windows a
+    /// junction, which PostgreSQL makes and which needs no privilege.
+    /// </summary>
+    private static async Task CreateDirectoryLinkAsync(string link, string target, CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        // .NET creates symbolic links, which need a privilege on Windows, and cmd's mklink also creates junctions.
+        string[] arguments = ["/d", "/c", "mklink", "/J", link, target];
+        ProcessResult made = await ProcessRunner.RunAsync("cmd.exe", arguments, new Dictionary<string, string?>(), cancellationToken)
+            .ConfigureAwait(false);
+        made.EnsureSuccess("cmd.exe", arguments);
+    }
+
+    /// <summary>
+    /// Lists the files beneath a directory this account owns, in ordinal order.
+    /// </summary>
+    /// <param name="directory">The directory to list. A missing directory has no files.</param>
+    /// <param name="cancellationToken">Cancels listing.</param>
+    /// <returns>The files' absolute paths.</returns>
+    internal async Task<IReadOnlyList<string>> ListFilesAsync(string directory, CancellationToken cancellationToken)
+    {
+        if (Name is null)
+        {
+            return Directory.Exists(directory)
+                ? [.. Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)]
+                : [];
+        }
+
+        string[] arguments = ["sh", "-c", "if test -d \"$1\"; then exec find \"$1\" -type f; fi", "sh", directory];
+        ProcessResult result = await RunSudoAsync(arguments, cancellationToken).ConfigureAwait(false);
+        result.EnsureSuccess("sudo", ["-u", Name, "--", .. arguments]);
+        return [.. result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal)];
+    }
+
+    internal static NotSupportedException CreateLinkError(string link)
+        => new($"'{link}' is a link, such as a tablespace's, which a copy of the data directory would share with the original.");
+
+    /// <summary>
+    /// Copies a directory tree for the current account, keeping Unix permissions and refusing links.
+    /// </summary>
+    /// <param name="source">The directory to copy.</param>
+    /// <param name="destination">The new directory.</param>
+    /// <param name="skipped">The name of an entry directly in the source to leave out, or null.</param>
+    /// <param name="cancellationToken">Cancels copying.</param>
+    private static void CopyTree(DirectoryInfo source, string destination, string? skipped, CancellationToken cancellationToken)
+    {
+        if (source.LinkTarget is not null)
+        {
+            throw CreateLinkError(source.FullName);
+        }
+
+        Directory.CreateDirectory(destination);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(destination, source.UnixFileMode);
+        }
+
+        foreach (FileSystemInfo entry in source.EnumerateFileSystemInfos())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry.Name == skipped)
+            {
+                continue;
+            }
+
+            string target = Path.Join(destination, entry.Name);
+            if (entry is DirectoryInfo directory)
+            {
+                CopyTree(directory, target, skipped: null, cancellationToken);
+                continue;
+            }
+
+            if (entry.LinkTarget is not null)
+            {
+                throw CreateLinkError(entry.FullName);
+            }
+
+            File.Copy(entry.FullName, target);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(target, entry.UnixFileMode);
+            }
+        }
+    }
+
+    /// <summary>
     /// Tells whether a file or directory exists, in a directory that only this account may be able to search.
     /// </summary>
     /// <param name="path">The absolute path.</param>
@@ -315,6 +510,13 @@ internal sealed class PostgresServerAccount
     }
 
     /// <summary>
+    /// Runs a command as this account through <c>sudo</c>, and ends the command itself when the run is canceled.
+    /// </summary>
+    private Task<ProcessResult> RunSudoAsync(string[] arguments, CancellationToken cancellationToken)
+        => ProcessRunner.RunAsync("sudo", ["-u", Name!, "--", .. arguments], new Dictionary<string, string?>(), cancellationToken,
+            workingDirectory: "/", terminateProcessTree: false, end: sudo => EndSudoCommandAsync(sudo, entireTree: true));
+
+    /// <summary>
     /// Writes text to the standard input of a command that <c>sudo</c> runs as this account, and waits for it.
     /// </summary>
     /// <param name="arguments">The command, which reads the text.</param>
@@ -385,7 +587,7 @@ internal sealed class PostgresServerAccount
         {
             sudo.Kill(entireProcessTree: false);
             throw new InvalidOperationException(
-                $"sudo -u {Name} did not exit within {s_commandLimit.TotalSeconds} seconds of its command being ended.");
+                $"sudo did not exit within {s_commandLimit.TotalSeconds} seconds of its command being ended.");
         }
     }
 

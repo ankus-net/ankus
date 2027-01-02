@@ -23,7 +23,7 @@ public sealed class CustomLibraryNameExampleTests(TestContext context)
         Assert.IsTrue(File.Exists(Path.Join(output, library)));
         Assert.IsFalse(File.Exists(Path.Join(output, "Ankus.Examples.CustomLibraryName" + LibrarySuffix(major))));
         IReadOnlyDictionary<string, string> control = ExtensionControlFile.Read(Path.Join(output, "extension", "ankus_custom_libname.control"));
-        Assert.AreEqual(library, control["module_pathname"]);
+        Assert.AreEqual("other_name", control["module_pathname"]);
         ExtensionSchema schema = ExtensionSchema.Read(Path.Join(output, library));
         Assert.AreEqual("ankus_custom_libname", schema.Name);
         Assert.AreEqual(library, schema.Artifacts.Library);
@@ -33,7 +33,7 @@ public sealed class CustomLibraryNameExampleTests(TestContext context)
         {
             await ExecuteAsync(connection, transaction, "CREATE EXTENSION ankus_custom_libname", token);
             Assert.AreEqual("Hello, custom_libname", await ScalarAsync<string>(connection, transaction, "SELECT hello_custom_libname()", token));
-            Assert.AreEqual(library, await ScalarAsync<string>(connection, transaction,
+            Assert.AreEqual("other_name", await ScalarAsync<string>(connection, transaction,
                 "SELECT probin FROM pg_proc WHERE oid = 'hello_custom_libname()'::regprocedure", token));
             if (major >= 18)
             {

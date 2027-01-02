@@ -104,6 +104,42 @@ internal static class IntegrationEnvironment
     }
 
     /// <summary>
+    /// Lists the installed majors other than the run's, nearest first and the newer of two equally near. A
+    /// <c>PG13_PG_CONFIG</c> to <c>PG19_PG_CONFIG</c> variable, which <c>ankus init</c> also reads, names a major's
+    /// installation ahead of discovery, so a host can choose a current minor release over an older one it has installed.
+    /// </summary>
+    /// <param name="current">The run's major.</param>
+    /// <param name="cancellationToken">Cancels discovery.</param>
+    /// <returns>The other majors' installations.</returns>
+    internal static async Task<IReadOnlyList<PostgresInstallation>> FindOtherMajorsAsync(int current, CancellationToken cancellationToken)
+    {
+        int[] majors = [.. Enumerable.Range(13, 7).Where(major => major != current).OrderBy(major => Math.Abs(major - current)).ThenByDescending(static major => major)];
+        var installations = new List<PostgresInstallation>();
+        foreach (int major in majors)
+        {
+            string? configured = Environment.GetEnvironmentVariable($"PG{major.ToString(CultureInfo.InvariantCulture)}_PG_CONFIG");
+            if (!string.IsNullOrWhiteSpace(configured))
+            {
+                PostgresInstallation installation = await PostgresInstallation.CreateAsync(configured, cancellationToken);
+                Assert.AreEqual(major, installation.Version.Major, $"PG{major}_PG_CONFIG names PostgreSQL {installation.Version}.");
+                installations.Add(installation);
+                continue;
+            }
+
+            try
+            {
+                installations.Add(await PostgresInstallation.DiscoverAsync(major, cancellationToken));
+            }
+            catch (FileNotFoundException)
+            {
+                // This major is not installed.
+            }
+        }
+
+        return installations;
+    }
+
+    /// <summary>
     /// Creates cluster settings using an automatically discovered local installation.
     /// </summary>
     /// <param name="cancellationToken">Cancels PostgreSQL discovery.</param>
@@ -489,4 +525,29 @@ internal static class IntegrationEnvironment
 
     private static string RequireFile(string path)
         => File.Exists(path) ? path : throw new FileNotFoundException("The Native AOT extension was not published.", path);
+
+    /// <summary>
+    /// Creates or leases a small volume, and reports the case inconclusive where this host can do neither.
+    /// </summary>
+    /// <remarks>
+    /// Without <see cref="PostgresTestVolume.EnvironmentVariable"/>, Linux mounts a volume through <c>sudo -n</c> and
+    /// Windows attaches one from an elevated process, so an unprivileged container or an ordinary Windows session has no
+    /// volume to give. macOS attaches a disk image without an administrator, so a failure there fails the case.
+    /// </remarks>
+    /// <param name="bytes">The size to create the volume with. A leased volume keeps its own size.</param>
+    /// <param name="token">Cancels creation.</param>
+    /// <returns>The volume, which the caller disposes.</returns>
+    internal static async Task<PostgresTestVolume> CreateVolumeAsync(long bytes, CancellationToken token)
+    {
+        try
+        {
+            return await PostgresTestVolume.CreateAsync(bytes, token);
+        }
+        catch (InvalidOperationException error) when (!OperatingSystem.IsMacOS() &&
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable(PostgresTestVolume.EnvironmentVariable)))
+        {
+            Assert.Inconclusive($"This host cannot create a test volume: {error.Message}");
+            throw;
+        }
+    }
 }

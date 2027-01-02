@@ -136,11 +136,9 @@ internal static partial class ToolCommand
         var versions = new Dictionary<int, Option<string?>>();
         for (int major = 13; major <= 19; major++)
         {
-            string environmentName = $"PG{major}_PG_CONFIG";
             var option = new Option<string?>($"--pg{major}")
             {
-                Description = $"Path to PostgreSQL {major}'s pg_config executable, or 'download' to install it locally (default: {environmentName}).",
-                DefaultValueFactory = _ => Environment.GetEnvironmentVariable(environmentName),
+                Description = $"Path to PostgreSQL {major}'s pg_config executable, or 'download' to install it locally (default: PG{major}_PG_CONFIG).",
             };
             versions.Add(major, option);
             command.Options.Add(option);
@@ -174,7 +172,8 @@ internal static partial class ToolCommand
             var paths = new Dictionary<int, string>();
             foreach ((int major, Option<string?> option) in versions)
             {
-                if (result.GetValue(option) is string path)
+                // The action reads the variable, so help names it once without also printing its value.
+                if ((result.GetValue(option) ?? Environment.GetEnvironmentVariable($"PG{major}_PG_CONFIG")) is string path)
                 {
                     paths.Add(major, path);
                 }

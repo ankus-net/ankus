@@ -163,8 +163,13 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
     /// <summary>
     /// Asserts that the postmaster has exited, or does within two seconds, and that on Unix no segment it created
     /// remains, for a server that should have ended already and whose log does not record it, such as one ended before
-    /// it wrote <c>postmaster.pid</c>.
+    /// it wrote <c>postmaster.pid</c> or one that <c>pg_upgrade</c> started.
     /// </summary>
+    /// <remarks>
+    /// A postmaster whose data directory is deleted under it keeps running until one of its processes fails to write
+    /// there, which took about 15 seconds on Linux, and then exits on its own and removes its segment, so only the
+    /// time it takes tells that nothing stopped it.
+    /// </remarks>
     /// <param name="token">Cancels waiting and listing segments.</param>
     /// <returns>A task completing when the checks pass.</returns>
     internal Task AssertGoneAsync(CancellationToken token)

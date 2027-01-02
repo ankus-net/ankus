@@ -117,7 +117,9 @@ Set `AnkusLibraryName` to choose another name, as Cargo's `[lib] name` does:
 ```
 
 This publishes `other_name.so`, and the generated control file's
-`module_pathname` names that file. Only the native file changes: the assembly,
+`module_pathname` is `other_name`. PostgreSQL appends the platform suffix when
+it loads the library, so functions still load after `pg_upgrade` moves a
+database to a major with another suffix. Only the native file changes: the assembly,
 its [module identity](#native-module-identity), generated export names and the
 default extension name still follow `AssemblyName` and `TargetName`. Changing
 `AssemblyName` also renames the library, but changes those identities too.
@@ -211,7 +213,8 @@ configuration syntax; repeated assignments use the last value. Use SQL
 `COMMENT ON EXTENSION` for non-ASCII comments. Include directives are unsupported.
 
 Ankus owns `default_version`, `module_pathname` and `encoding`; if present, those
-values must match the generated publication. Set the version through
+values must match the generated publication. An authored `module_pathname` may
+also name the library with its suffix. Set the version through
 `AnkusExtensionVersion`, the library name through [`AnkusLibraryName`](#native-library-names)
 or `AssemblyName`, and retain `UTF8` for generated SQL. A
 [versioned library](#versioned-libraries) has no `module_pathname`, so an

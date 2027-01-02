@@ -218,6 +218,16 @@ jobs:
       - name: Run full PostgreSQL tests
         env:
           ANKUS_PACKAGE_TEST_CONCURRENCY: ${{ inputs.package-test-concurrency || (runner.environment == 'self-hosted' && (runner.os == 'Windows' && vars.ANKUS_WINDOWS_PACKAGE_TEST_CONCURRENCY || runner.os == 'Linux' && vars.ANKUS_LINUX_PACKAGE_TEST_CONCURRENCY || runner.os == 'macOS' && vars.ANKUS_MACOS_PACKAGE_TEST_CONCURRENCY)) || '' }}
+          # Tests that use a second major take the version workflows' installations, which are current minor releases.
+          # pg_upgrade cannot move a cluster from a current minor release of one major to an earlier minor release of a
+          # newer major, such as the Windows runners' preinstalled PostgreSQL 18.1.
+          PG13_PG_CONFIG: ${{ matrix.rid == 'win-x64' && secrets.ANKUS_WINDOWS_PG13_ROOT && format('{0}\bin\pg_config.exe', secrets.ANKUS_WINDOWS_PG13_ROOT) || matrix.rid == 'osx-arm64' && vars.ANKUS_MACOS_PG13_PG_CONFIG || '' }}
+          PG14_PG_CONFIG: ${{ matrix.rid == 'win-x64' && secrets.ANKUS_WINDOWS_PG14_ROOT && format('{0}\bin\pg_config.exe', secrets.ANKUS_WINDOWS_PG14_ROOT) || matrix.rid == 'osx-arm64' && vars.ANKUS_MACOS_PG14_PG_CONFIG || '' }}
+          PG15_PG_CONFIG: ${{ matrix.rid == 'win-x64' && secrets.ANKUS_WINDOWS_PG15_ROOT && format('{0}\bin\pg_config.exe', secrets.ANKUS_WINDOWS_PG15_ROOT) || '' }}
+          PG16_PG_CONFIG: ${{ matrix.rid == 'win-x64' && secrets.ANKUS_WINDOWS_PG16_ROOT && format('{0}\bin\pg_config.exe', secrets.ANKUS_WINDOWS_PG16_ROOT) || '' }}
+          PG17_PG_CONFIG: ${{ matrix.rid == 'win-x64' && secrets.ANKUS_WINDOWS_PG17_ROOT && format('{0}\bin\pg_config.exe', secrets.ANKUS_WINDOWS_PG17_ROOT) || matrix.rid == 'osx-arm64' && vars.ANKUS_MACOS_PG17_PG_CONFIG || '' }}
+          PG18_PG_CONFIG: ${{ matrix.rid == 'win-x64' && secrets.ANKUS_WINDOWS_PG18_ROOT && format('{0}\bin\pg_config.exe', secrets.ANKUS_WINDOWS_PG18_ROOT) || '' }}
+          PG19_PG_CONFIG: ${{ matrix.rid == 'win-x64' && secrets.ANKUS_WINDOWS_PG19_ROOT && format('{0}\bin\pg_config.exe', secrets.ANKUS_WINDOWS_PG19_ROOT) || matrix.rid == 'osx-arm64' && vars.ANKUS_MACOS_PG19_PG_CONFIG || '' }}
         run: dotnet run --file ./eng/Ankus.Ci.cs -- runtime-test-run
 
       - name: Remove private identifiers from reports

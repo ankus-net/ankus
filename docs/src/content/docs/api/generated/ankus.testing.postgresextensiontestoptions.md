@@ -30,6 +30,19 @@ public PostgresExtensionTestOptions()
 
 ## Properties
 
+<a id="member-05cac1ea86310250"></a>
+
+### ArchiveWal
+
+Gets whether the cluster archives its finished WAL segments for clusters restored from its backups. See
+[ArchiveWal](/api/ankus.testing.postgrestestclusteroptions/#member-5f95b85c5f9c8d5a).
+
+```csharp
+public bool ArchiveWal { get; init; }
+```
+
+Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="member-0d4462770b908d8b"></a>
 
 ### BuildProperties
@@ -56,6 +69,19 @@ public PostgresTestCertificateAuthority? CertificateAuthority { get; init; }
 ```
 
 Value: [PostgresTestCertificateAuthority](/api/ankus.testing.postgrestestcertificateauthority/)
+
+<a id="member-f253056fac1ed33c"></a>
+
+### Checkpointable
+
+Gets whether the cluster's server runs in an IPC namespace of its own, so that CRIU can checkpoint it, on Linux.
+See [Checkpointable](/api/ankus.testing.postgrestestclusteroptions/#member-9dc6262eb7352a3c).
+
+```csharp
+public bool Checkpointable { get; init; }
+```
+
+Value: [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="member-960adfd6a12cd120"></a>
 

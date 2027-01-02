@@ -182,7 +182,7 @@ try
         string name = Path.GetFileName(path);
         bool currentVersion = name == args[5] + "--" + args[6] + ".control";
         (string control, bool effectiveRelocatable) = ExtensionControlSettings.MergeVersion(package[publication.Control],
-            File.ReadAllText(path), major, currentVersion, schema.Relocatable);
+            File.ReadAllText(path), major, currentVersion, schema.Relocatable, args[7]);
         package.Add(name, control);
         if (currentVersion)
         {

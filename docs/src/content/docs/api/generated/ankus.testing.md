@@ -11,14 +11,23 @@ Assembly: `Ankus.Testing.dll`
 
 - [PostgresExtensionTest](/api/ankus.testing.postgresextensiontest/)
 - [PostgresExtensionTestOptions](/api/ankus.testing.postgresextensiontestoptions/)
+- [PostgresRecoveryTarget](/api/ankus.testing.postgresrecoverytarget/)
+- [PostgresTestBackup](/api/ankus.testing.postgrestestbackup/)
 - [PostgresTestCertificateAuthority](/api/ankus.testing.postgrestestcertificateauthority/)
 - [PostgresTestClientCertificate](/api/ankus.testing.postgrestestclientcertificate/)
 - [PostgresTestCluster](/api/ankus.testing.postgrestestcluster/)
 - [PostgresTestClusterOptions](/api/ankus.testing.postgrestestclusteroptions/)
 - [PostgresTestException](/api/ankus.testing.postgrestestexception/)
 - [PostgresTestInstallation](/api/ankus.testing.postgrestestinstallation/)
+- [PostgresTestProcessCheckpoint](/api/ankus.testing.postgrestestprocesscheckpoint/)
+- [PostgresTestRestoreOptions](/api/ankus.testing.postgrestestrestoreoptions/)
+- [PostgresTestStandbyOptions](/api/ankus.testing.postgresteststandbyoptions/)
+- [PostgresTestUpgradeOptions](/api/ankus.testing.postgrestestupgradeoptions/)
+- [PostgresTestUpgradeReport](/api/ankus.testing.postgrestestupgradereport/)
 - [PostgresTestVolume](/api/ankus.testing.postgrestestvolume/)
 
 ## Enums
 
+- [PostgresRecoveryMode](/api/ankus.testing.postgresrecoverymode/)
+- [PostgresRecoveryTargetAction](/api/ankus.testing.postgresrecoverytargetaction/)
 - [PostgresShutdownMode](/api/ankus.testing.postgresshutdownmode/)

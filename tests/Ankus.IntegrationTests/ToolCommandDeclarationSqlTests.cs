@@ -247,7 +247,7 @@ public sealed partial class ToolCommandTests
                 AND typoutput='{schema}.package_write({schema}.package_value)'::regprocedure
                 AND typreceive='{schema}.package_receive(internal)'::regprocedure
                 AND typsend='{schema}.package_send({schema}.package_value)'::regprocedure
-                AND (SELECT prosrc='{DeclarationExport(exports, "_type_in")}' AND probin='{library}' FROM pg_proc WHERE oid=typinput)
+                AND (SELECT prosrc='{DeclarationExport(exports, "_type_in")}' AND probin='{Path.GetFileNameWithoutExtension(library)}' FROM pg_proc WHERE oid=typinput)
                 AND (SELECT prosrc='{DeclarationExport(exports, "_type_out")}' FROM pg_proc WHERE oid=typoutput)
                 AND (SELECT prosrc='{DeclarationExport(exports, "_type_recv")}' FROM pg_proc WHERE oid=typreceive)
                 AND (SELECT prosrc='{DeclarationExport(exports, "_type_send")}' FROM pg_proc WHERE oid=typsend)
