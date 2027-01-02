@@ -352,12 +352,11 @@ public sealed partial class PostgresTestCluster
         int toolId, DateTime toolStart, Func<bool> written)
     {
         int[] tool = [];
-        Process? windowsTool = null;
+        using Process? windowsTool = OperatingSystem.IsWindows() ? OpenStartedProcess(toolId, toolStart) : null;
         try
         {
             if (OperatingSystem.IsWindows())
             {
-                windowsTool = OpenStartedProcess(toolId, toolStart);
                 await ending.CancelAsync().ConfigureAwait(false);
             }
             else
@@ -416,7 +415,6 @@ public sealed partial class PostgresTestCluster
         }
         finally
         {
-            windowsTool?.Dispose();
             if (tool.Length > 0)
             {
                 await _account.SignalAsync("KILL", tool).ConfigureAwait(false);
