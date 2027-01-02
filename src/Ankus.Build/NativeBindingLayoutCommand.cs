@@ -55,11 +55,7 @@ internal static class NativeBindingLayoutCommand
         await File.WriteAllTextAsync(source, NativeBindingProbe.GenerateSource(catalog, NativeBindingResources.ReadHeaders(major)), cancellationToken);
         string observations = await CompileProbeAsync(installation, arguments, source, executable, output, cancellationToken);
         NativeBindingLayout layout = NativeBindingProbe.Read(catalog, observations);
-        string expectedRuntime = arguments.Length >= 6 && arguments[5].Length != 0 ? arguments[5] : RuntimeInformation.RuntimeIdentifier;
-        if (layout.RuntimeIdentifier != expectedRuntime)
-        {
-            throw new InvalidOperationException($"Native bindings target {layout.RuntimeIdentifier}, but the requested runtime is {expectedRuntime}.");
-        }
+        RequireRuntime(layout.RuntimeIdentifier, arguments);
 
         await File.WriteAllTextAsync(Path.Join(output, "native-layout.txt"), observations, cancellationToken);
         string json = JsonSerializer.Serialize(layout, s_jsonOptions) + "\n";
@@ -70,6 +66,35 @@ internal static class NativeBindingLayoutCommand
             JsonSerializer.Serialize(selected.Declarations, s_jsonOptions) + "\n", cancellationToken);
         Console.WriteLine($"PG{major}: measured {layout.Types.Count} native values and {layout.Types.Values.Sum(static type => type.Fields.Count)} fields.");
         return layout;
+    }
+
+    /// <summary>
+    /// Rejects a layout measured for another runtime than the one requested.
+    /// </summary>
+    /// <param name="runtime">The runtime the layout probe ran on.</param>
+    /// <param name="arguments">The layout command's arguments, whose sixth names the requested runtime or is empty for this one.</param>
+    /// <exception cref="InvalidOperationException">The runtimes differ.</exception>
+    internal static void RequireRuntime(string runtime, string[] arguments)
+    {
+        string expectedRuntime = arguments.Length >= 6 && arguments[5].Length != 0 ? arguments[5] : RuntimeInformation.RuntimeIdentifier;
+        if (runtime != expectedRuntime)
+        {
+            throw new InvalidOperationException($"Native bindings target {runtime}, but the requested runtime is {expectedRuntime}.");
+        }
+    }
+
+    /// <summary>
+    /// Reads the runtime that a saved layout was measured on.
+    /// </summary>
+    /// <param name="path">The saved <c>native-layout.json</c>.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The layout's runtime identifier.</returns>
+    internal static async Task<string> ReadRuntimeAsync(string path, CancellationToken cancellationToken)
+    {
+        await using FileStream stream = File.OpenRead(path);
+        NativeBindingLayout layout = await JsonSerializer.DeserializeAsync<NativeBindingLayout>(stream, s_jsonOptions, cancellationToken)
+            ?? throw new FormatException("The saved native layout is empty.");
+        return layout.RuntimeIdentifier;
     }
 
     /// <summary>

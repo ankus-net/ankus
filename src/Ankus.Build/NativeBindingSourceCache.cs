@@ -6,7 +6,8 @@ using Ankus.PgConfig;
 namespace Ankus.Build;
 
 /// <summary>
-/// Reuses semantic collection only after observing current preprocessing and repeating native contract verification.
+/// Reuses semantic collection whose key matches the current preprocessing, compilers and generator, as pgrx reuses its
+/// generated bindings.
 /// </summary>
 internal static class NativeBindingSourceCache
 {
@@ -22,7 +23,8 @@ internal static class NativeBindingSourceCache
     ]);
 
     /// <summary>
-    /// Copies content-verified sources after checking a private snapshot against the current native compiler and headers.
+    /// Copies the sources whose key matches the current native compilers and preprocessed headers, collecting and verifying
+    /// them first when no entry matches.
     /// </summary>
     internal static async Task CopyAsync(int major, string[] arguments, string cache, CancellationToken cancellationToken)
     {
@@ -71,12 +73,16 @@ internal static class NativeBindingSourceCache
             string imports = OperatingSystem.IsWindows()
                 ? await NativeBindingCache.HashAsync(NativeBindingWindowsImports.LibraryPath(installation), cancellationToken)
                 : "";
+            // The layout probe and helper checks build with the selected C compiler, so its bytes are part of the key along
+            // with Clang's.
+            string nativeCompiler = await HashNativeCompilerAsync(arguments.Length >= 4 ? arguments[3] : "", cancellationToken);
             string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
             {
                 Catalogs = catalogHash,
                 Observation = observation,
                 Imports = imports,
                 NativeCompiler = arguments.Length >= 4 ? arguments[3] : "",
+                NativeCompilerFile = nativeCompiler,
                 Tools = nativeTools,
                 Generator = helper.Hash,
                 Compiler = compiler,
@@ -128,27 +134,9 @@ internal static class NativeBindingSourceCache
 
             if (!produced)
             {
-                await using FileStream stream = File.OpenRead(Path.Join(snapshot, Artifacts[0]));
-                NativeHeaderRecords records = await JsonSerializer.DeserializeAsync<NativeHeaderRecords>(stream,
-                    NativeBindingRecordWorker.JsonOptions, cancellationToken) ?? throw new FormatException("Missing cached native declarations.");
-                NativeBindingSelectedNodes nodes = NativeBindingNodeAvailability.Read(catalog, records.Graph);
-                NativeBindingNodeRoots currentRoots = NativeBindingNodeRecords.CreateRoots(nodes.Catalog,
-                    NativeBindingResources.ReadHeaders(catalog.PostgresMajor), NativeBindingHeaderHelpers.RequiredTypes);
-                await NativeBindingCollectionCommand.VerifyAsync(records, currentRoots.Source, installation, arguments, directory, cancellationToken);
-                string[] selected = [arguments[0], arguments[1], directory,
-                    arguments.Length >= 4 ? arguments[3] : "", frontend[5], frontend[6], frontend[7]];
-                NativeBindingLayout layout = await NativeBindingLayoutCommand.MeasureAsync(nodes, selected, cancellationToken);
-                _ = NativeBindingNodeRecords.Create(records.Graph, nodes.Catalog, layout);
-                foreach (string artifact in Artifacts.Skip(6))
-                {
-                    if (await NativeBindingCache.HashAsync(Path.Join(directory, artifact), cancellationToken) !=
-                        await NativeBindingCache.HashAsync(Path.Join(snapshot, artifact), cancellationToken))
-                    {
-                        throw new IOException("Current native node observations disagree with the cached companion contract.");
-                    }
-                }
-
-                await VerifyObservationAsync(cancellationToken);
+                // The runtime is not part of the key, so a reused layout is checked against the requested one.
+                NativeBindingLayoutCommand.RequireRuntime(
+                    await NativeBindingLayoutCommand.ReadRuntimeAsync(Path.Join(snapshot, Artifacts[8]), cancellationToken), arguments);
             }
 
             string output = Path.GetFullPath(arguments[2]);
@@ -164,7 +152,7 @@ internal static class NativeBindingSourceCache
                 }
             }
 
-            Console.WriteLine(produced ? "Native binding sources: collected and verified." : "Native binding sources: reused after native verification.");
+            Console.WriteLine(produced ? "Native binding sources: collected and verified." : "Native binding sources: reused.");
 
             async Task VerifyObservationAsync(CancellationToken token)
             {
@@ -216,6 +204,25 @@ internal static class NativeBindingSourceCache
     }
 
     private static string Key<T>(T value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value))));
+
+    /// <summary>
+    /// Hashes the C compiler that the layout probe and helper checks run, found on <c>PATH</c> as they find it.
+    /// </summary>
+    /// <param name="compiler">The selected compiler, or empty for the platform's default.</param>
+    /// <param name="cancellationToken">Cancels reading the compiler.</param>
+    /// <returns>The compiler file's hash, or empty when no such file exists, in which case the probe fails instead.</returns>
+    private static async Task<string> HashNativeCompilerAsync(string compiler, CancellationToken cancellationToken)
+    {
+        string name = compiler.Length != 0 ? compiler : OperatingSystem.IsWindows() ? "cl.exe" : "clang";
+        try
+        {
+            return await NativeBindingCache.HashAsync(NativeBindingRecordCommand.FindCompiler(name), cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            return "";
+        }
+    }
 
     private static IEnumerable<string> ToolFiles(string compiler, string library)
     {

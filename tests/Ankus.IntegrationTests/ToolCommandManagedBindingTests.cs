@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Ankus.Testing;
 using Npgsql;
@@ -10,8 +9,6 @@ namespace Ankus.IntegrationTests;
 
 public sealed partial class ToolCommandTests
 {
-    private static readonly JsonSerializerOptions s_bindingJsonOptions = new() { MaxDepth = 512 };
-
     /// <summary>
     /// Binding discovery builds its companion without capturing native linker inputs before the extension is compiled.
     /// </summary>
@@ -660,7 +657,7 @@ public sealed partial class ToolCommandTests
         DateTime written = File.GetLastWriteTimeUtc(consumerAssembly);
         ProcessResult repeated = await RunDotnetAsync(["build", consumerProject, .. options, "--no-restore"], token);
         repeated.EnsureSuccess("dotnet", ["build"]);
-        Assert.Contains("Native binding sources: reused after native verification.", repeated.StandardOutput);
+        Assert.Contains("Native binding sources: reused.", repeated.StandardOutput);
         Assert.AreEqual(written, File.GetLastWriteTimeUtc(consumerAssembly));
 
         string driver = Path.Join(root, "driver");
@@ -913,52 +910,6 @@ public sealed partial class ToolCommandTests
 
         Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-node-*"));
         Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-source-*"));
-        JsonNode records = JsonNode.Parse(expected["native-records.json"], documentOptions: new()
-        {
-            MaxDepth = 512
-        })!;
-        JsonNode range = records["Graph"]!["Declarations"]!.AsArray().Single(static declaration => declaration!["Name"]!.GetValue<string>() == "RangeTblRef")!;
-        JsonNode field = range["Fields"]!.AsArray().Single(static member => member!["Name"]!.GetValue<string>() == "rtindex")!;
-        Assert.AreEqual(32, field["OffsetBits"]!.GetValue<int>());
-        field["OffsetBits"] = 0;
-        // Keep the cache manifest internally consistent so only native verification can reject this false layout.
-        await ReplaceCachedArtifactAsync(cache, "native-records.json", JsonSerializer.SerializeToUtf8Bytes(records, s_bindingJsonOptions), token);
-        ProcessResult invalidLayout = await PackageProcessRunner.RunAsync("dotnet", command, environment, token, workingDirectory: s_root);
-        Assert.AreEqual(1, invalidLayout.ExitCode);
-        Assert.Contains("offset RangeTblRef.rtindex", invalidLayout.StandardError);
-        foreach (string name in names)
-        {
-            Assert.AreSequenceEqual(expected[name], await File.ReadAllBytesAsync(Path.Join(output, name), token), name);
-        }
-
-        Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-node-*"));
-        Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-source-*"));
-        await ReplaceCachedArtifactAsync(cache, "native-records.json", expected["native-records.json"], token);
-        await ReplaceCachedArtifactAsync(cache, "native-node-availability.json", "[{\"Type\":\"RangeTblRef\",\"Field\":\"rtindex\"}]"u8.ToArray(), token);
-        ProcessResult invalidAvailability = await PackageProcessRunner.RunAsync("dotnet", command, environment, token, workingDirectory: s_root);
-        Assert.AreEqual(1, invalidAvailability.ExitCode);
-        Assert.Contains("Current native node observations disagree with the cached companion contract", invalidAvailability.StandardError);
-        foreach (string name in names)
-        {
-            Assert.AreSequenceEqual(expected[name], await File.ReadAllBytesAsync(Path.Join(output, name), token), name);
-        }
-
-        Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-node-*"));
-        Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-source-*"));
-        await ReplaceCachedArtifactAsync(cache, "native-node-availability.json", expected["native-node-availability.json"], token);
-        await ReplaceCachedArtifactAsync(cache, "native-node-declarations.json",
-            "{\"AbsentTypes\":[\"RangeTblRef\"],\"AbsentTags\":[],\"AdditionalTags\":[],\"ChangedTags\":[]}"u8.ToArray(), token);
-        ProcessResult invalidDeclarations = await PackageProcessRunner.RunAsync("dotnet", command, environment, token, workingDirectory: s_root);
-        Assert.AreEqual(1, invalidDeclarations.ExitCode);
-        Assert.Contains("Current native node observations disagree with the cached companion contract", invalidDeclarations.StandardError);
-        foreach (string name in names)
-        {
-            Assert.AreSequenceEqual(expected[name], await File.ReadAllBytesAsync(Path.Join(output, name), token), name);
-        }
-
-        Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-node-*"));
-        Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-source-*"));
-        await ReplaceCachedArtifactAsync(cache, "native-node-declarations.json", expected["native-node-declarations.json"], token);
         string concurrentOutput = Path.Join(temporary, "concurrent consumer");
         string[] concurrentCommand = [.. command];
         concurrentCommand[4] = concurrentOutput;
@@ -968,7 +919,7 @@ public sealed partial class ToolCommandTests
         foreach (ProcessResult result in recovered)
         {
             result.EnsureSuccess("dotnet", command);
-            Assert.Contains("Native binding sources: reused after native verification.", result.StandardOutput);
+            Assert.Contains("Native binding sources: reused.", result.StandardOutput);
         }
 
         foreach (string name in names)
@@ -983,24 +934,6 @@ public sealed partial class ToolCommandTests
         Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-node-*"));
         Assert.IsEmpty(Directory.GetDirectories(temporary, "ankus-source-*"));
         Assert.AreEqual("preserve unrelated temporary files", await File.ReadAllTextAsync(sentinel, token));
-    }
-
-    /// <summary>
-    /// Replaces only this test's cached observation and its content hash to exercise independent native verification.
-    /// </summary>
-    /// <param name="cache">The isolated cache owned by this test.</param>
-    /// <param name="name">The observation artifact to replace.</param>
-    /// <param name="content">The complete replacement observation.</param>
-    /// <param name="token">Cancels fixture file access.</param>
-    private static async Task ReplaceCachedArtifactAsync(string cache, string name, byte[] content, CancellationToken token)
-    {
-        string file = Assert.ContainsSingle(Directory.GetFiles(cache, name, SearchOption.AllDirectories));
-        await File.WriteAllBytesAsync(file, content, token);
-        string manifestPath = Path.Join(Path.GetDirectoryName(file)!, "manifest.json");
-        JsonNode manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath, token))!;
-        JsonNode artifact = manifest["Artifacts"]!.AsArray().Single(entry => entry!["Path"]!.GetValue<string>() == name)!;
-        artifact["Hash"] = Convert.ToHexString(SHA256.HashData(content));
-        await File.WriteAllTextAsync(manifestPath, manifest.ToJsonString(), token);
     }
 
     private string CreateBindingDirectory()
