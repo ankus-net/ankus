@@ -253,6 +253,20 @@ internal static class IntegrationEnvironment
     }
 
     /// <summary>
+    /// Creates a directory of this account that another account may reach, beneath <c>/tmp</c> on Linux and macOS, or
+    /// in the temporary directory on Windows.
+    /// </summary>
+    /// <remarks>
+    /// macOS gives each account a private temporary directory, which another account cannot search, and <c>TMPDIR</c>
+    /// can name one elsewhere. Every account can search <c>/tmp</c>.
+    /// </remarks>
+    /// <param name="prefix">The start of the directory's name.</param>
+    /// <returns>The new directory, which the caller deletes.</returns>
+    internal static DirectoryInfo CreateSharedTemporaryDirectory(string prefix) => OperatingSystem.IsWindows()
+        ? Directory.CreateTempSubdirectory(prefix)
+        : Directory.CreateDirectory(Path.Join("/tmp", prefix + Guid.NewGuid().ToString("N")));
+
+    /// <summary>
     /// Creates a directory owned by another account, beneath a directory every account can write.
     /// </summary>
     /// <param name="account">The owning account.</param>

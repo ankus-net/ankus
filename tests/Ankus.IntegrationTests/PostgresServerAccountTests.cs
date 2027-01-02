@@ -107,7 +107,7 @@ public sealed class PostgresServerAccountTests(TestContext context)
             throw new PlatformNotSupportedException("The tests' FIFOs need Linux or macOS.");
         }
 
-        DirectoryInfo directory = Directory.CreateTempSubdirectory("ankus-fifo-");
+        DirectoryInfo directory = IntegrationEnvironment.CreateSharedTemporaryDirectory("ankus-fifo-");
         directory.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
             UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
         string[] arguments = ["-m", "666", Path.Join(directory.FullName, "held")];
