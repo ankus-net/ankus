@@ -384,6 +384,10 @@ public sealed class MessageChannelTests(TestContext context)
         await using NpgsqlConnection backend = await Cluster.OpenConnectionAsync(token);
         await using NpgsqlConnection observer = await Cluster.OpenConnectionAsync(token);
         int worker = await StartAsync(backend, "serve", token);
+        // The worker sets this backend's latch as it attaches, before its first wait to receive, and a zero wait then
+        // clears that wakeup.
+        await WaitForWaitEventAsync(observer, worker, "MessageQueueReceive", token);
+        _ = await ScalarAsync<bool>(backend, "SELECT latch_wait(0)", token);
         Assert.AreEqual("TimedOut", await ReceiveAsync(backend, 0, token));
         long started = Stopwatch.GetTimestamp();
         Assert.AreEqual("TimedOut", await ReceiveAsync(backend, 300, token));
