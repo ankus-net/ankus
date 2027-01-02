@@ -21,8 +21,10 @@ When <code>ANKUS_TEST_VOLUMES</code> names a directory of volumes set up ahead o
 file system is mounted, the volume is a lease on the first one that no other process holds. A lock file beside it,
 named for it with <code>.lock</code> appended, keeps it to one lease at a time across processes, and the lease empties
 the volume when it begins and when it ends. Otherwise the volume is created: on macOS as a disk image that
-<code>hdiutil</code> attaches, which needs no administrator; on Linux as a <code>tmpfs</code> mounted through <code>sudo -n</code>;
-and on Windows as a virtual disk that <code>diskpart</code> attaches, which needs an elevated process.
+<code>hdiutil</code> attaches with ownership honored, which needs no administrator; on Linux as a <code>tmpfs</code> mounted through <code>sudo -n</code>;
+and on Windows as a virtual disk that <code>diskpart</code> attaches, which needs an elevated process. A created volume is
+mounted beneath <code>/tmp</code> on Linux and macOS, which every account can search, and beneath the temporary directory
+on Windows.
 </p>
 <p>
 Every account can create entries in the volume's root, as in <code>/tmp</code>, so a server that
