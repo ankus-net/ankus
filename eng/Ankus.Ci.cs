@@ -1671,13 +1671,13 @@ static void ReportCheckpoints()
         return;
     }
 
-    if (CanRunAsRoot(["criu", "--version"]))
+    if (CanRunAsRoot(["criu", "check"]))
     {
         Console.WriteLine("Checkpoint cases run CRIU as root.");
     }
     else
     {
-        Console.WriteLine("::warning::Checkpoint cases are inconclusive: this runner cannot run CRIU as root through passwordless sudo.");
+        Console.WriteLine("::warning::Checkpoint cases are inconclusive: this runner cannot run CRIU as root through passwordless sudo, or its kernel fails criu check.");
     }
 }
 

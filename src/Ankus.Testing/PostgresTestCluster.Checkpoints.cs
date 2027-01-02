@@ -255,7 +255,7 @@ public sealed partial class PostgresTestCluster
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>A task completing once the check passes.</returns>
     /// <exception cref="PlatformNotSupportedException">The platform is not Linux.</exception>
-    /// <exception cref="InvalidOperationException"><c>sudo -n criu --version</c> failed.</exception>
+    /// <exception cref="InvalidOperationException"><c>sudo -n criu check</c> failed.</exception>
     private static async Task RequireCheckpointsAsync(CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsLinux())
@@ -263,21 +263,23 @@ public sealed partial class PostgresTestCluster
             throw CreateCheckpointPlatformError();
         }
 
-        ProcessResult version;
+        // criu check tests the kernel features that a dump and restore use, which an unprivileged container lacks even
+        // where its root runs criu.
+        ProcessResult check;
         try
         {
-            version = await RootCommand.RunAsync(["criu", "--version"], cancellationToken).ConfigureAwait(false);
+            check = await RootCommand.RunAsync(["criu", "check"], cancellationToken).ConfigureAwait(false);
         }
         catch (System.ComponentModel.Win32Exception error)
         {
             throw new InvalidOperationException("Checkpoints run CRIU as root through sudo, which is not installed.", error);
         }
 
-        if (version.ExitCode != 0)
+        if (check.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                "Checkpoints run CRIU and unshare as root through passwordless sudo, and 'sudo -n criu --version' failed: " +
-                version.StandardError.Trim());
+                "Checkpoints run CRIU and unshare as root through passwordless sudo, and 'sudo -n criu check' failed: " +
+                (check.StandardOutput + check.StandardError).Trim());
         }
     }
 

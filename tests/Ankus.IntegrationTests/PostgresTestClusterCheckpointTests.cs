@@ -332,15 +332,17 @@ public sealed class PostgresTestClusterCheckpointTests(TestContext context)
     }
 
     /// <summary>
-    /// Skips a test on a host where root cannot run CRIU through passwordless <c>sudo</c>.
+    /// Skips a test on a host where root cannot run CRIU through passwordless <c>sudo</c>, or where the kernel lacks what
+    /// CRIU needs, as in an unprivileged container.
     /// </summary>
     private static async Task RequireCheckpointsAsync(CancellationToken token)
     {
-        ProcessResult version = await ProcessRunner.RunAsync("sudo", ["-n", "--", "criu", "--version"], new Dictionary<string, string?>(), token,
+        ProcessResult check = await ProcessRunner.RunAsync("sudo", ["-n", "--", "criu", "check"], new Dictionary<string, string?>(), token,
             workingDirectory: "/");
-        if (version.ExitCode != 0)
+        if (check.ExitCode != 0)
         {
-            Assert.Inconclusive("Checkpoints need CRIU, which root runs through passwordless sudo: " + version.StandardError.Trim());
+            Assert.Inconclusive("Checkpoints need CRIU, which root runs through passwordless sudo: " +
+                (check.StandardOutput + check.StandardError).Trim());
         }
     }
 
