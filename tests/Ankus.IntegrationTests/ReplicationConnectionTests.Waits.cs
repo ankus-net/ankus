@@ -15,9 +15,11 @@ public sealed partial class ReplicationConnectionTests
 
     /// <summary>
     /// <c>connect_timeout</c> limits each address a connection tries, so an address that drops connection requests
-    /// fails after the timeout with libpq's message, and a later address in the host list still connects. An invalid
-    /// timeout is refused as libpq refuses it. The host list allows each address ten seconds, because the later
-    /// address must start a backend, and a busy Windows host has taken over three seconds to start one.
+    /// fails after the timeout with libpq's message, and after an address that accepts and never answers, a later
+    /// address in the host list still connects. An invalid timeout is refused as libpq refuses it. The host list
+    /// allows each address ten seconds, because the later address must start a backend, and a busy Windows host has
+    /// taken over three seconds to start one. macOS abandons a dropped request after about eight seconds, so the
+    /// list's first address accepts the connection.
     /// </summary>
     /// <param name="replication">Whether it's a replication connection or an ordinary one.</param>
     [TestMethod]
@@ -43,8 +45,13 @@ public sealed partial class ReplicationConnectionTests
 
         AssertElapsed(2000, failed[1]);
 
+        // The listener's queue completes the connection, which nothing accepts or answers.
+        using var silent = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        silent.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        silent.Listen(8);
+        int silentPort = ((IPEndPoint)silent.LocalEndPoint!).Port;
         string list = ConnectionString(connection).Replace($"host={Quote(builder.Host!)} port={builder.Port}",
-            $"host={Quote("127.0.0.1," + builder.Host)} port={listener.Port},{builder.Port} connect_timeout=10", StringComparison.Ordinal);
+            $"host={Quote("127.0.0.1," + builder.Host)} port={silentPort},{builder.Port} connect_timeout=10", StringComparison.Ordinal);
         string[] connected = (await ScalarAsync<string>(connection, $"SELECT datatype.replication_connect_elapsed(@connection, {flag})", token,
             list)).Split('#');
         Assert.AreEqual("connected|ready", connected[0]);
