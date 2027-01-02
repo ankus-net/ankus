@@ -5,9 +5,9 @@ using Microsoft.Win32.SafeHandles;
 namespace Ankus.IntegrationTests;
 
 /// <summary>
-/// Cancels commands that another account runs through <c>sudo</c>, and checks that none of them outlives its
-/// cancellation. <c>sudo</c> cannot relay <c>SIGKILL</c>, so a command whose <c>sudo</c> alone is killed goes on
-/// running.
+/// Cancels commands that another account runs through <c>sudo</c>, and checks that none of them, or of the processes
+/// they start, outlives its cancellation. <c>sudo</c> cannot relay <c>SIGKILL</c>, so a command whose <c>sudo</c> alone
+/// is killed goes on running.
 /// </summary>
 /// <param name="context">The per-test context.</param>
 [TestClass]
@@ -70,6 +70,33 @@ public sealed class PostgresServerAccountTests(TestContext context)
     }
 
     /// <summary>
+    /// A command that keeps starting processes while its run is canceled leaves none of them running, for this account
+    /// and another. Each process holds the run's output open, so one that the command started after the process table
+    /// was read and before the command was killed held the canceled run until it exited. The process that
+    /// <c>pg_basebackup</c> starts to stream the log held a canceled backup that way until its server stopped.
+    /// </summary>
+    /// <param name="otherAccount">Whether another account runs the command.</param>
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    [DataRow(false, DisplayName = "this account")]
+    [DataRow(true, DisplayName = "another account")]
+    public async Task CanceledCommandsEndWhatTheyStartMeanwhile(bool otherAccount)
+    {
+        CancellationToken token = context.CancellationToken;
+        PostgresServerAccount account = PostgresServerAccount.Create(otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null);
+        // A duration of its own marks the test's processes, which sleep well past the wait for the canceled run.
+        string sleep = "sleep " + (90 + (Random.Shared.Next(1, 1000) / 1000.0)).ToString("0.000", CultureInfo.InvariantCulture);
+        using var canceling = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task running = account.RunAsync("/bin/sh", ["-c", $"while :; do {sleep} & sleep 0.001; done"], new Dictionary<string, string?>(),
+            canceling.Token);
+        await WaitForCommandAsync(sleep, running, token);
+        await canceling.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(30), token));
+        string[] left = await FindCommandsAsync(sleep, token);
+        Assert.IsEmpty(left, $"Processes the canceled command started are still running:\n{string.Join('\n', left)}");
+    }
+
+    /// <summary>
     /// Creates a FIFO that another account may open to read or write, in a directory it may search.
     /// </summary>
     /// <returns>The directory, whose FIFO is named <c>held</c>.</returns>
@@ -90,7 +117,7 @@ public sealed class PostgresServerAccountTests(TestContext context)
     }
 
     /// <summary>
-    /// Waits until a process that does not run as root has the FIFO on its command line.
+    /// Waits until a process that does not run as root has the FIFO, or another marker, on its command line.
     /// </summary>
     private static async Task WaitForCommandAsync(string fifo, Task running, CancellationToken token)
     {
@@ -119,7 +146,7 @@ public sealed class PostgresServerAccountTests(TestContext context)
     }
 
     /// <summary>
-    /// Lists the processes that do not run as root and have the FIFO on their command line.
+    /// Lists the processes that do not run as root and have the FIFO, or another marker, on their command line.
     /// </summary>
     private static async Task<string[]> FindCommandsAsync(string fifo, CancellationToken token)
     {

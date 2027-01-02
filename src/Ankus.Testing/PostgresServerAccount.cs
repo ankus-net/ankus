@@ -83,8 +83,8 @@ internal sealed class PostgresServerAccount
     /// and so do servers.
     /// </param>
     /// <param name="started">
-    /// Receives the started process before this returns: the tool, the shell that waits for its descendants, or the
-    /// <c>sudo</c> process that runs either.
+    /// Receives the started process before this returns, for a caller that ends the tool's descendants itself: the tool,
+    /// the shell that waits for its descendants, or the <c>sudo</c> process that runs either.
     /// </param>
     /// <param name="ipcNamespace">
     /// Whether the tool runs in a new IPC namespace, which root creates through <c>sudo -n unshare --ipc</c> before
@@ -92,6 +92,12 @@ internal sealed class PostgresServerAccount
     /// CRIU can checkpoint it. Only Linux has IPC namespaces.
     /// </param>
     /// <returns>The captured process result.</returns>
+    /// <remarks>
+    /// On Linux and macOS, a tool runs under a shell that stays its parent when the result waits for its descendants, or
+    /// when cancellation ends them and no caller receives the started process. Cancellation stops the tool and its
+    /// descendants before it kills them, so none starts another in between, and never stops the shell. A stopped child
+    /// of the test host stalls .NET on macOS, and <c>sudo</c> stops itself when its own child stops.
+    /// </remarks>
     internal Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken, bool captureOutput = true,
         string? workingDirectory = null, bool terminateProcessTree = true, bool awaitDescendants = false,
@@ -99,18 +105,17 @@ internal sealed class PostgresServerAccount
     {
         string tool = fileName;
         IReadOnlyList<string> toolArguments = arguments;
-        if (awaitDescendants && !OperatingSystem.IsWindows())
+        bool held = !OperatingSystem.IsWindows() && (awaitDescendants || (terminateProcessTree && started is null));
+        if (held)
         {
             tool = "/bin/sh";
-            // The shell stays the tool's parent, so the tool can be stopped without stopping a process that this one
-            // or sudo started.
-            toolArguments = ["-c", "\"$0\" \"$@\" 0>&1; exit $?", fileName, .. arguments];
+            toolArguments = ["-c", awaitDescendants ? AwaitingScript : HoldingScript, fileName, .. arguments];
         }
 
         if (Name is null && !ipcNamespace)
         {
             return ProcessRunner.RunAsync(tool, toolArguments, environment, cancellationToken, captureOutput, workingDirectory,
-                terminateProcessTree, started);
+                terminateProcessTree, started, end: held && terminateProcessTree ? EndBelowAsync : null);
         }
 
         string[] assignments = [.. environment.Where(static pair => pair.Value is not null).Select(static pair => pair.Key + "=" + pair.Value)];
@@ -131,6 +136,18 @@ internal sealed class PostgresServerAccount
             new Dictionary<string, string?>(), cancellationToken, captureOutput, workingDirectory: "/", terminateProcessTree: false,
             started: started, end: sudo => EndSudoCommandAsync(sudo, terminateProcessTree));
     }
+
+    /// <summary>
+    /// The script of the shell that runs a tool and stays its parent, which a shell would otherwise replace with the
+    /// tool. The tool is <c>$0</c>, and its arguments follow.
+    /// </summary>
+    private const string HoldingScript = "\"$0\" \"$@\"; exit $?";
+
+    /// <summary>
+    /// The script of the shell that holds a tool whose descendants hold its output open, which gives the tool a copy of
+    /// its output as standard input that the descendants inherit.
+    /// </summary>
+    private const string AwaitingScript = "\"$0\" \"$@\" 0>&1; exit $?";
 
     /// <summary>
     /// Runs a PostgreSQL tool as this account and throws a detailed exception when it fails.
@@ -530,6 +547,10 @@ internal sealed class PostgresServerAccount
     /// <c>sudo</c> cannot relay <c>SIGKILL</c>, so killing it would leave its command running as another account, where
     /// it could write again to a directory that has been deleted. The command is killed through <c>sudo</c> instead, as
     /// often as it takes until <c>sudo</c> exits, which also ends a command that <c>sudo</c> starts after the first kill.
+    /// A process that the command starts after the process table is read and before the kill would outlive it, and hold
+    /// the command's output open, as the process that <c>pg_basebackup</c> starts to stream the log does. So the
+    /// command's descendants are stopped first, and the command runs under a shell that holds it, as
+    /// <see cref="RunAsync"/> describes.
     /// </remarks>
     /// <param name="sudo">The running <c>sudo</c> process.</param>
     /// <param name="entireTree">Whether to kill the command's descendants too, or only the command.</param>
@@ -538,6 +559,7 @@ internal sealed class PostgresServerAccount
     private async Task EndSudoCommandAsync(Process sudo, bool entireTree)
     {
         using var limit = new CancellationTokenSource(s_commandLimit);
+        var stopped = new HashSet<int>();
         try
         {
             while (!sudo.HasExited)
@@ -545,6 +567,12 @@ internal sealed class PostgresServerAccount
                 int[] command = entireTree
                     ? await ServerProcessTree.FindDescendantsAsync(sudo.Id, limit.Token).ConfigureAwait(false)
                     : await ServerProcessTree.FindCommandAsync(sudo.Id, limit.Token).ConfigureAwait(false);
+                // sudo would stop itself with the process it runs, which is listed first and so never stopped.
+                if (entireTree && await StopAsync(command.Skip(1), stopped).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
                 if (command.Length > 0)
                 {
                     await SignalAsync("KILL", command).ConfigureAwait(false);
@@ -561,6 +589,80 @@ internal sealed class PostgresServerAccount
             throw new InvalidOperationException(
                 $"sudo did not exit within {s_commandLimit.TotalSeconds} seconds of its command being ended.");
         }
+    }
+
+    /// <summary>
+    /// Ends the processes below the shell that holds a tool of this account, and waits for the shell to exit.
+    /// </summary>
+    /// <remarks>
+    /// The tool and its descendants are stopped, along with each process the next reading of the process table finds,
+    /// and killed once a reading finds no process that has not stopped. The shell exits once the tool has.
+    /// </remarks>
+    /// <param name="shell">The shell, which this process started.</param>
+    /// <returns>A task completing once the shell has exited.</returns>
+    /// <exception cref="InvalidOperationException">The shell had not exited within two minutes.</exception>
+    private async Task EndBelowAsync(Process shell)
+    {
+        using var limit = new CancellationTokenSource(s_commandLimit);
+        var stopped = new HashSet<int>();
+        try
+        {
+            while (!shell.HasExited)
+            {
+                int[] below = await ServerProcessTree.FindDescendantsAsync(shell.Id, limit.Token).ConfigureAwait(false);
+                if (await StopAsync(below, stopped).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
+                if (below.Length > 0)
+                {
+                    await SignalAsync("KILL", below).ConfigureAwait(false);
+                }
+
+                await Task.WhenAny(shell.WaitForExitAsync(limit.Token), Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token))
+                    .ConfigureAwait(false);
+                limit.Token.ThrowIfCancellationRequested();
+            }
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            shell.Kill(entireProcessTree: true);
+            throw new InvalidOperationException($"The shell did not exit within {s_commandLimit.TotalSeconds} seconds of its tool being ended.");
+        }
+    }
+
+    /// <summary>
+    /// Stops the processes that were not stopped before, and waits until they have.
+    /// </summary>
+    /// <remarks>
+    /// A process that has stopped starts no other, and any process it started before then appears in the next reading of
+    /// the process table, so the processes are killed only once a reading finds none to stop. A process that had not yet
+    /// stopped could still finish starting a child after the signal, so this waits until it has.
+    /// </remarks>
+    /// <param name="processes">The processes listed.</param>
+    /// <param name="stopped">The processes stopped before, which receives those stopped now.</param>
+    /// <returns>Whether any process was stopped now.</returns>
+    private async Task<bool> StopAsync(IEnumerable<int> processes, HashSet<int> stopped)
+    {
+        int[] running = [.. processes.Where(process => !stopped.Contains(process))];
+        if (running.Length == 0)
+        {
+            return false;
+        }
+
+        await SignalAsync("STOP", running).ConfigureAwait(false);
+        try
+        {
+            await ServerProcessTree.WaitUntilStoppedAsync(running, s_commandLimit).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            // A process that has not stopped, such as one waiting on a disk, is killed with the rest.
+        }
+
+        stopped.UnionWith(running);
+        return true;
     }
 
     /// <summary>

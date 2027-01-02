@@ -37,7 +37,7 @@ public sealed class PostgresTestClusterInitDbTests(TestContext context)
         await using HeldInitDb held = await HeldInitDb.CreateAsync(defaults.Installation!, account, token);
         PostgresTestClusterOptions options = held.CreateOptions(defaults);
         using var canceling = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task<PostgresTestCluster> starting = PostgresTestCluster.StartAsync(options, canceling.Token);
+        Task<PostgresTestCluster> starting = held.Track(PostgresTestCluster.StartAsync(options, canceling.Token));
         await held.Gate.WaitForServerAsync(starting, token);
         using ServerFootprint footprint = await ServerFootprint.FindInitDbServerAsync(held.DataDirectoryBase, token);
         await footprint.AssertHasSegmentAsync(token);
@@ -86,7 +86,7 @@ public sealed class PostgresTestClusterInitDbTests(TestContext context)
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
         await using HeldInitDb held = await HeldInitDb.CreateAsync(defaults.Installation!, account, token);
         PostgresTestClusterOptions options = held.CreateOptions(defaults);
-        Task<PostgresTestCluster> starting = PostgresTestCluster.StartAsync(options, token);
+        Task<PostgresTestCluster> starting = held.Track(PostgresTestCluster.StartAsync(options, token));
         await held.Gate.WaitForServerAsync(starting, token);
         using ServerFootprint footprint = await ServerFootprint.FindInitDbServerAsync(held.DataDirectoryBase, token);
         await footprint.AssertHasSegmentAsync(token);

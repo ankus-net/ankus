@@ -364,7 +364,7 @@ public sealed class PostgresTestClusterUpgradeTests(TestContext context)
                 SharedDirectory = held.SharedDirectory,
             };
             using var canceling = CancellationTokenSource.CreateLinkedTokenSource(token);
-            Task upgrading = check ? cluster.CheckUpgradeAsync(options, canceling.Token) : cluster.UpgradeAsync(options, canceling.Token);
+            Task upgrading = held.Track<Task>(check ? cluster.CheckUpgradeAsync(options, canceling.Token) : cluster.UpgradeAsync(options, canceling.Token));
             await held.Gate.WaitForServerAsync(upgrading, token);
             using (ServerFootprint footprint = await ServerFootprint.FindInitDbServerAsync(held.DataDirectoryBase, token))
             {

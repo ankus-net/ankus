@@ -32,7 +32,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
             Assert.IsEmpty(ListOwnEntries(path));
             if (!leased)
             {
-                long total = new DriveInfo(path).TotalSize;
+                (long total, _) = await VolumeSpace.ReadAsync(path, token);
                 Assert.IsLessThanOrEqualTo(VolumeSize, total);
                 Assert.IsGreaterThan(VolumeSize / 2, total);
             }
@@ -44,7 +44,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
 
             Directory.CreateDirectory(Path.Join(path, "left", "behind"));
             long written = await FillAsync(Path.Join(path, "left", "behind", "filler"), token);
-            Assert.IsLessThan(64 * 1024, new DriveInfo(path).AvailableFreeSpace, $"{written} bytes left the volume with space.");
+            Assert.IsLessThan(64 * 1024, (await VolumeSpace.ReadAsync(path, token)).Available, $"{written} bytes left the volume with space.");
         }
 
         if (leased)
@@ -129,10 +129,10 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
                 Assert.AreEqual(volume.Path, Path.GetDirectoryName(cluster.WalDirectory));
                 Assert.AreEqual(Path.GetFileName(cluster.DataDirectory), Path.GetFileName(cluster.WalDirectory));
                 Assert.AreEqual(cluster.WalDirectory, await ReadWalLinkAsync(cluster, account, token), StringComparer.OrdinalIgnoreCase);
-                long free = new DriveInfo(volume.Path).AvailableFreeSpace;
+                (_, long free) = await VolumeSpace.ReadAsync(volume.Path, token);
                 await ExecuteAsync(cluster, "CREATE TABLE kept (value integer); INSERT INTO kept VALUES (1); SELECT pg_switch_wal(); " +
                     "INSERT INTO kept VALUES (2)", token);
-                Assert.IsLessThan(free, new DriveInfo(volume.Path).AvailableFreeSpace, "The new segment went elsewhere.");
+                Assert.IsLessThan(free, (await VolumeSpace.ReadAsync(volume.Path, token)).Available, "The new segment went elsewhere.");
                 await cluster.StopAsync(cancellationToken: token);
                 await cluster.StartAsync(token);
                 Assert.AreEqual(2L, await CountAsync(cluster, token));
