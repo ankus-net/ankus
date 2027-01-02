@@ -331,7 +331,11 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   difference, a 63-byte name and a 64-byte one, and wait under them.
   `RoleTests` compare `HasParameterPrivilege` with `has_parameter_privilege` for
   grantees, members with and without inheritance, `PUBLIC`, superusers, case
-  differences, undefined names and a revoke.
+  differences, undefined names and a revoke. The authentication, role, hooks
+  sample and message channel tests passed, 48 of 48, with 13.23, 14.25, 15.20,
+  16.16, 17.12, 18.7 and 19.0 on Linux x64 (Debian 13) and Windows 11 x64, and
+  with 13.23, 18.7 and 19.0 on macOS 15.8.1 x64. The build and runtime unit
+  tests passed on Windows, 1,465 of 1,476 with 11 skipped and 2,580 of 2,580.
 
 - `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
   system that holds a path, and `GetWalDirectory` resolves the data directory's
