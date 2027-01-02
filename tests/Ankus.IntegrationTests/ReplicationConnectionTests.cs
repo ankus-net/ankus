@@ -13,7 +13,7 @@ namespace Ankus.IntegrationTests;
 /// </summary>
 /// <param name="context">The current cancellation and diagnostic context.</param>
 [TestClass]
-public sealed class ReplicationConnectionTests(TestContext context)
+public sealed partial class ReplicationConnectionTests(TestContext context)
 {
     /// <summary>
     /// A query returns typed values as text with SQL NULL and non-ASCII text intact, and a replication command such as
@@ -125,17 +125,103 @@ public sealed class ReplicationConnectionTests(TestContext context)
 
     /// <summary>
     /// A command that fails on the server throws its SQLSTATE and message without failing this backend, and the
-    /// connection keeps working. PostgreSQL 13 does not pass the SQLSTATE on.
+    /// connection keeps working.
     /// </summary>
     [TestMethod]
     public async Task RemoteErrorsLeaveTheConnectionUsable()
     {
         CancellationToken token = context.CancellationToken;
         await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
-        string expected = (PostgresFixture.Cluster.Installation.Version.Major >= 14 ? "22012" : "none") + "|division by zero|42";
-        Assert.AreEqual(expected, await ScalarAsync<string>(connection, "SELECT datatype.replication_remote_error(@connection)", token,
-            ConnectionString(connection)));
+        Assert.AreEqual("22012|division by zero|42", await ScalarAsync<string>(connection, "SELECT datatype.replication_remote_error(@connection)",
+            token, ConnectionString(connection)));
         Assert.AreEqual(1, await ScalarAsync<int>(connection, "SELECT 1", token));
+    }
+
+    /// <summary>
+    /// A remote error carries the server's detail, hint and context beside its SQLSTATE and message, on replication
+    /// and ordinary connections alike.
+    /// </summary>
+    /// <param name="replication">Whether it's a replication connection or an ordinary one.</param>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task RemoteErrorsCarryDetailHintAndContext(bool replication)
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        Assert.AreEqual("remote|22023|remote failure|the detail|the hint|PL/pgSQL function inline_code_block line 1 at RAISE#after",
+            await ScalarAsync<string>(connection, $"SELECT datatype.replication_remote_fields(@connection, {(replication ? "true" : "false")})",
+                token, ConnectionString(connection)));
+    }
+
+    /// <summary>
+    /// Bind parameters travel in text or binary format with their type OIDs, including SQL NULL, non-ASCII text and
+    /// bytea bytes that need escaping as literals, and a query returns binary values as bytes. A value its type
+    /// rejects fails on the server, and a command or query that returns another shape is refused; the connection keeps
+    /// working after each.
+    /// </summary>
+    [TestMethod]
+    public async Task BindParametersTravelAsTextAndBinary()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        string[] parts = (await ScalarAsync<string>(connection, "SELECT datatype.ordinary_parameters(@connection)", token,
+            ConnectionString(connection))).Split('#');
+        Assert.HasCount(6, parts);
+        Assert.AreEqual("-7|\\x0102ff27|café 😀;8|<null>|<null>", parts[0]);
+        Assert.AreEqual("0102FF27|000102FF275C|636166C3A920F09F9880;<null>|000102FF275C|<null>", parts[1]);
+        Assert.StartsWith("remote|22P02|invalid input syntax for type integer: \"forty\"|", parts[2]);
+        Assert.AreEqual("PgException|08P01|invalid query response|Expected 0 fields, got 1 fields.", parts[3]);
+        Assert.AreEqual("PgException|08P01|invalid query response|Expected 1 fields, got 2 fields.", parts[4]);
+        Assert.AreEqual("2", parts[5]);
+    }
+
+    /// <summary>
+    /// A replication connection refuses the extended query protocol that bind parameters need, as PostgreSQL's WAL
+    /// sender does, and keeps working.
+    /// </summary>
+    [TestMethod]
+    public async Task ReplicationConnectionsRefuseBindParameters()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        Assert.AreEqual("remote|08P01|extended query protocol not supported in a replication connection|<null>|<null>|<null>#after",
+            await ScalarAsync<string>(connection, "SELECT datatype.replication_parameters(@connection)", token, ConnectionString(connection)));
+    }
+
+    /// <summary>
+    /// <c>COPY ... FROM STDIN</c> takes rows one per message or several in one message, and ending it returns the
+    /// command tag. A row the table rejects fails the copy with the server's error, detail and context, and leaves the
+    /// table and the connection as they were. Sending or ending a copy that is not in progress is refused.
+    /// </summary>
+    [TestMethod]
+    public async Task CopiesSendRowsToTheServer()
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        string name = "copy_in_" + Guid.NewGuid().ToString("N");
+        await ExecuteAsync(connection, $"CREATE TABLE tests.{name}(id integer PRIMARY KEY, name text)", token);
+        try
+        {
+            Assert.AreEqual("COPY 3#InvalidOperationException|InvalidOperationException#3", await ScalarAsync<string>(connection,
+                $"SELECT datatype.ordinary_copy_in(@connection, 'tests.{name}', ARRAY[E'1\\tone', E'2\\t\\\\N', E'3\\tcafé 😀'])", token,
+                ConnectionString(connection)));
+            Assert.AreEqual("1:one;2:<null>;3:café 😀", await ScalarAsync<string>(connection,
+                $"SELECT string_agg(id || ':' || coalesce(name, '<null>'), ';' ORDER BY id) FROM tests.{name}", token));
+            string[] rejected = (await ScalarAsync<string>(connection,
+                $"SELECT datatype.ordinary_copy_in(@connection, 'tests.{name}', ARRAY[E'4\\tfour', E'1\\tagain'])", token,
+                ConnectionString(connection))).Split('#');
+            string[] fields = rejected[0].Split('|');
+            Assert.AreEqual("remote|23505", fields[0] + "|" + fields[1]);
+            Assert.AreEqual($"duplicate key value violates unique constraint \"{name}_pkey\"", fields[2]);
+            Assert.AreEqual("Key (id)=(1) already exists.", fields[3]);
+            Assert.StartsWith($"COPY {name}, line 2", fields[5]);
+            Assert.AreEqual("InvalidOperationException|InvalidOperationException#3", rejected[1] + "#" + rejected[2]);
+        }
+        finally
+        {
+            await ExecuteAsync(connection, $"DROP TABLE tests.{name}", token);
+        }
     }
 
     /// <summary>
@@ -184,6 +270,47 @@ public sealed class ReplicationConnectionTests(TestContext context)
         Assert.AreEqual("08006", error.SqlState);
         Assert.StartsWith("could not connect for replication", error.MessageText);
         Assert.AreEqual(1, await ScalarAsync<int>(connection, "SELECT 1", token));
+    }
+
+    /// <summary>
+    /// Releases with PostgreSQL's connection option safelist, 14.25, 15.20, 16.16, 17.12, 18.7 and later, refuse an
+    /// option it leaves out, such as libpq 18's <c>sslkeylogfile</c>, before connecting, as <c>libpqwalreceiver</c>
+    /// does. An older libpq rejects the option as unknown, with the error each release's checks raise for an invalid
+    /// connection string.
+    /// </summary>
+    /// <param name="replication">Whether it's a replication connection or an ordinary one.</param>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ConnectionsRefuseOptionsTheSafelistLeavesOut(bool replication)
+    {
+        CancellationToken token = context.CancellationToken;
+        await using NpgsqlConnection connection = await PostgresFixture.Cluster.OpenConnectionAsync(token);
+        int major = PostgresFixture.Cluster.Installation.Version.Major;
+        string outcome = (await ScalarAsync<string>(connection,
+            $"SELECT datatype.replication_connect_elapsed(@connection, {(replication ? "true" : "false")})", token,
+            ConnectionString(connection) + " sslkeylogfile=" + Quote(Path.Join(Path.GetTempPath(), "ankus-keys.log")))).Split('#')[0];
+        if (outcome.Contains("invalid connection option \"sslkeylogfile\"", StringComparison.Ordinal))
+        {
+            Assert.StartsWith(major >= 16 ? "PgException|42601|invalid connection string syntax: " :
+                major >= 14 ? "PgException|08001|could not establish connection|" : "PgException|08006|", outcome);
+        }
+        else
+        {
+            int version = await ScalarAsync<int>(connection, "SELECT current_setting('server_version_num')::integer", token);
+            bool safelist = version >= major switch
+            {
+                13 => int.MaxValue,
+                14 => 140025,
+                15 => 150020,
+                16 => 160016,
+                17 => 170012,
+                18 => 180007,
+                _ => 0,
+            };
+            Assert.AreEqual(safelist ? "PgException|42501|permission denied to set connection option \"sslkeylogfile\"|<null>" : "connected|ready",
+                outcome);
+        }
     }
 
     /// <summary>
@@ -307,9 +434,6 @@ public sealed class ReplicationConnectionTests(TestContext context)
     }
 
     /// <summary>
-    /// Builds a libpq connection string for the server and database a client connection uses.
-    /// </summary>
-    /// <summary>
     /// An output plugin reads the catalog at startup through <c>PgTransaction.Run</c>. The SQL decoding functions call
     /// it inside their transaction; a WAL sender calls it outside one, so Run starts and commits its own. A failed read
     /// rolls that transaction back, and the next stream starts normally.
@@ -361,6 +485,9 @@ public sealed class ReplicationConnectionTests(TestContext context)
         throw new InvalidOperationException("The stream ended before its first message.");
     }
 
+    /// <summary>
+    /// Builds a libpq connection string for the server and database a client connection uses.
+    /// </summary>
     private static string ConnectionString(NpgsqlConnection connection)
     {
         var builder = new NpgsqlConnectionStringBuilder(connection.ConnectionString);

@@ -160,7 +160,7 @@ what pglogical uses and the PostgreSQL 13–19 interfaces behind each capability
 
 | Capability | Design | Status |
 | --- | --- | --- |
-| Replication connection | `PgReplicationConnection`, a managed client over PostgreSQL's own `libpqwalreceiver` (`walrcv_*`), as core's subscriber uses: connect, run SQL with rows, replication commands, `COPY` out and logical streaming with feedback, waiting on the socket and latch with cancellation. `CopyInto` reads a remote `COPY` into a local table through in-process `BeginCopyFrom`, as table synchronization does. No extra native dependency on any platform. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
+| Replication connection | `PgReplicationConnection`, a managed client over the libpq that PostgreSQL's own `libpqwalreceiver` loads, with the connection keys, checks and settings core's subscriber uses: connect with `connect_timeout` for each address, run SQL with rows, bind parameters and binary results, replication commands, `COPY` in and out and logical streaming with feedback, with a timeout on every call and waits on the socket and latch that cancellation, statement timeouts and worker stops end. `CopyInto` reads a remote `COPY` into a local table through in-process `BeginCopyFrom`, as table synchronization does. No extra native dependency on any platform. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64); the deadlines, parameters and `COPY` in of [#306](https://github.com/ankus-net/ankus/issues/306) are in the active work below |
 | Relation writes and lookups | `PgRelationWriter` over `execReplication.c` (`ExecSimpleRelationInsert/Update/Delete`, `RelationFindReplTupleByIndex/Seq`) with executor state, indexes, constraints, triggers, privileges and row-level security handled as the apply worker does; locked lookups with a row's commit origin and timestamp for conflict handling. `PgReplicatedRow` carries values in replication's text or binary form through type input and receive functions, with defaults and unchanged values. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
 | Replication origins | `PgReplicationOrigin` and `PgLsn`: create, find, drop, session setup and reset, per-transaction remote commit, progress and advance over `replorigin_*`, with the checks of the `pg_replication_origin_*` SQL functions and PostgreSQL 19's renamed origin state. | Done; backend tests pass on PostgreSQL 13–19 beta 4 (Linux x64) |
 | Long-lived worker transactions | `PgBackgroundWorker.RunTransaction` already keeps one transaction open across any number of receives, latch waits and changes inside its callback, with Ankus's rollback and recovery rules. A port applies each remote transaction in one callback, from its begin message to its commit. | Done; the subscriber sample applies every remote transaction this way, and its backend test passes in CI on Linux x64, macOS ARM64 and Windows x64 |
@@ -280,6 +280,93 @@ Earlier timings, outcomes, failed checks and superseded acceptance details remai
 in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-table-before-spi-flow-acceptance-2026-10-05).
 
 ## Active validation and work
+
+- In-backend connections send data, bind parameters and bound every wait
+  ([#306](https://github.com/ankus-net/ankus/issues/306)). `walrcv_*` calls wait
+  without a deadline, and a stopping worker stayed in them, so
+  `PgReplicationConnection` now drives the libpq that `libpqwalreceiver` loads
+  in nonblocking mode, with each version's `libpqrcv_connect` keys, connection
+  string checks (the 16+ syntax check and the proxy option safelist of patched
+  minors), settings, secure search path and notice handling. `Connect` splits
+  the host list as libpq does, looks up each host name when its turn comes,
+  after a check for interrupts and a stop, and gives each address its own
+  `connect_timeout`. It follows `PQconnectPoll`: a failed or timed-out connect
+  goes on to the next address, SQLSTATE `57P03` (from libpq 14) or a
+  `target_session_attrs` mismatch to the next host, and a rejected login ends
+  the connect. Each attempt names one address and a sentinel host with port 0,
+  which libpq reaches, and rejects without a connection, only when it would go
+  on. A host name lookup blocks, as in libpq, and `hostaddr` avoids it.
+  `Execute`, `Query`, `QueryBinary`, `StartCopy`, `Send`, `EndCopy` and
+  `EndStreaming` take a timeout, and every wait watches the socket and latch, so
+  a cancel or `statement_timeout` raises its error and a worker asked to stop
+  gets `OperationCanceledException`; a timeout throws `TimeoutException`, and
+  both close the connection. `Receive` returns `TimedOut` with the connection
+  open, also after a copy's data has ended while the command's result is still
+  due, which the next `Receive` picks up, and `TimeSpan.Zero` never waits. When
+  a server's error ended a stream that way, `EndStreaming` or `Send` waits for
+  the rest of the result and throws the first error as `PgRemoteException` with
+  the connection open. A command's result waits in the connection while the next
+  one arrives, so an error raised in that wait leaves it for the close to free.
+  `PgReplicationParameter` carries text or binary bind parameters with type
+  OIDs, `QueryBinary` returns binary values as bytes, `StartCopy` accepts
+  `COPY ... FROM STDIN`, and `EndCopy` returns the command tag.
+  `PgRemoteException` carries the server's detail, hint and context, and its
+  SQLSTATE now on PostgreSQL 13 too. A worker between transactions recovers from
+  a cancel during a call and can connect again. Backend tests round-trip text,
+  binary, bytea and NULL parameters and binary results, refuse parameters on a
+  replication connection, check every remote error field, copy rows in with a
+  rejected row's error and context, time out commands, queries and a send to a
+  server that stopped reading, end command, query and send waits with a cancel
+  or a statement timeout, connect to a loopback listener that drops connection
+  requests (a full listen queue on Linux and macOS, conditional accept on
+  Windows) alone and first in a host list, refuse an invalid timeout and an
+  option outside the safelist, and terminate a background worker during its
+  connect, command, query, send and end of copy, checking that it exits cleanly
+  without a restart; a canceled worker reconnects and records its query. A fake
+  server on loopback rejects a login first in a host list, which ends the
+  connect there; fails `target_session_attrs=read-write` before an unresolvable
+  host and a rejecting one, whose messages then arrive in host order; answers
+  `57P03` on every address of `localhost`, with one connection made; and holds
+  back a copy's CommandComplete and ReadyForQuery, where `Receive` with no
+  timeout and with one second returns `TimedOut` and the next call gets `Ended`;
+  and fails a stream with an error while it holds back ReadyForQuery, where
+  `EndStreaming` and `Send` after a `Receive` that timed out or woke throw the
+  server's error, also when a second error follows, and the connection runs
+  commands again. Commands and queries canceled, timed out or ended by
+  `statement_timeout` after their first result leave the session and a new
+  connection working, and on Linux 16 of them grow glibc's allocated bytes by
+  less than four results. Unit tests cover the parameter block and timeout
+  conversion. Before these fixes the full suite passed in CI at 7308f86 on Linux
+  x64 and macOS ARM64 with PostgreSQL 18.7 and on Windows x64 with 17.12, 15,623
+  tests across the six test projects in each job with none failed. At b272b35
+  each job ran 15,635 tests; macOS passed, and on Linux and Windows `Receive`
+  with one second returned `Woken` after 155 and 632 ms. Another test had
+  dropped a database on the shared cluster, and from PostgreSQL 15
+  `DROP DATABASE` waits on a process signal barrier that sets every backend's
+  latch: on a Debian Linux x64 host it woke a waiting `Receive` with 18.7, where
+  `CREATE DATABASE` and `SELECT 1` did not, and it did not with 13.23. The test
+  now receives again after a wake. The full suite passes on that host with 18.7
+  (15,640 tests, none failed, 60 skipped), where every server loads libpq 19,
+  and there the connection tests before the second-error test, the subscriber
+  sample, the replication benchmark and the worker cancellation tests pass with
+  13.23, 14.25, 15.20, 16.16, 17.12 and 19.0. The 48 connection tests pass
+  locally on Linux x64 with 13.23, 14.25, 15.20, 16.16, 17.12, 18.7 and 19.0,
+  each with its own release's libpq, and on Windows x64 with 13.23, 17.12 and
+  19.0, where the memory test is Linux only. On the Debian host the bridge from
+  7308f86 fails six of the new tests: the rejected login connects through the
+  next host, the lookup's message comes before the first host's, both addresses
+  of `localhost` get a connection, `Receive` with one second throws
+  `TimeoutException`, `Receive` with no timeout waits 30 seconds for the held
+  result and returns `Ended`, and 16 ended commands grow glibc's allocated bytes
+  by 16.8 MB. The bridge from b272b35 fails the four stream error tests with one
+  error, where `EndStreaming` and `Send` report "no COPY in progress" and close
+  the connection, and without its first-error rule the current bridge reports
+  the second error as "unexpected result after CommandComplete" and closes the
+  connection. The generated C compiles with Clang and MSVC against the 13.23,
+  14.25, 15.20, 16.16, 17.12, 18.7 and 19.0 headers, with MSVC against 17.11 and
+  18.6, and with GCC in the allocator fault fixture, which rejected the first
+  per-host lookup for a variable `longjmp` could clobber; CodeQL reported no C
+  or C# findings at 7308f86 and no C# findings at b272b35.
 
 - `PgRole` finds roles and checks what a given role may do
   ([#308](https://github.com/ankus-net/ankus/issues/308)), for worf's pull mode,

@@ -286,6 +286,7 @@ Assembly: `Ankus.Runtime.dll`
 - [PgNumeric](/api/ankus.pgnumeric/)
 - [PgOid](/api/ankus.pgoid/)
 - [PgPoint](/api/ankus.pgpoint/)
+- [PgReplicationParameter](/api/ankus.pgreplicationparameter/)
 - [PgRole](/api/ankus.pgrole/)
 - [PgSpinLockValue&lt;T&gt;](/api/ankus.pgspinlockvalue-1/)
 - [PgSubtransactionId](/api/ankus.pgsubtransactionid/)

@@ -1900,9 +1900,11 @@ internal static class NativeMemoryBridge
                     if (ankus_worker_active && ankus_memory_idle_wait(request) &&
                         data->elevel == ERROR && data->sqlerrcode == ERRCODE_QUERY_CANCELED && !IsTransactionState())
                     {
-                        /* An idle worker wait or explicit interrupt check owns
-                         * no transaction resources. The native operation has
-                         * ended, so cancellation needs no transaction abort. */
+                        /* An idle worker wait, message or latch wait, explicit
+                         * interrupt check or connection call owns no transaction
+                         * resources; a canceled connection call has closed its
+                         * connection. The native operation has ended, so
+                         * cancellation needs no transaction abort. */
                         *recovered = true;
                     }
 

@@ -58,13 +58,15 @@ internal static class NativeMessageQueueBridge
         static struct AnkusMessageQueue *ankus_queues;
         static uint64 ankus_queue_next_id;
 
-        /* Sends, receives and latch waits own no transaction resources, so in an idle worker a cancellation that ends
-         * one leaves nothing to roll back, as for the worker's own wait. */
+        /* Sends, receives, latch waits and connection calls own no transaction resources, so in an idle worker a
+         * cancellation that ends one leaves nothing to roll back, as for the worker's own wait. A canceled connection
+         * call has closed its connection. */
         static bool
         ankus_memory_idle_wait(const AnkusMemoryRequest *request)
         {
             return (request->operation == ANKUS_MEMORY_WORKER && request->flags == 10) ||
                 request->operation == ANKUS_MEMORY_CHECK_INTERRUPTS ||
+                request->operation == ANKUS_MEMORY_REPLICATION ||
                 (request->operation == ANKUS_MEMORY_MESSAGE_QUEUE && (request->flags == 3 || request->flags == 4)) ||
                 (request->operation == ANKUS_MEMORY_LATCH && request->flags == 1);
         }
