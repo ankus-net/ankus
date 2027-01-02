@@ -437,6 +437,47 @@ public sealed class PostgresTestClusterBackupTests(TestContext context)
     }
 
     /// <summary>
+    /// An archive whose creation is canceled deletes its directory when another account's <c>mkdir</c> has already made
+    /// it. That happens when <c>mkdir</c> finishes just before the cancellation reaches <c>sudo</c>, a window too short
+    /// to hold, so here the directory exists before a creation whose token is already canceled.
+    /// </summary>
+    /// <returns>A task completing when the checks pass.</returns>
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    public async Task CanceledArchiveCreationsDeleteTheDirectory()
+    {
+        CancellationToken token = context.CancellationToken;
+        string name = IntegrationEnvironment.RequireRunAsAccount();
+        PostgresServerAccount account = PostgresServerAccount.Create(name);
+        string parent = await IntegrationEnvironment.CreateAccountDirectoryAsync(name, token);
+        try
+        {
+            string directory = Path.Join(parent, "cluster.archive");
+            await account.CreateDirectoryAsync(directory, token);
+            Assert.AreEqual(0, await TestAsAccountAsync(name, directory, token));
+            using var canceled = new CancellationTokenSource();
+            await canceled.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => WalArchive.CreateAsync(account, directory, canceled.Token));
+            Assert.AreEqual(1, await TestAsAccountAsync(name, directory, token), "The canceled creation left its directory.");
+        }
+        finally
+        {
+            await IntegrationEnvironment.DeleteAccountDirectoryAsync(name, parent);
+        }
+    }
+
+    /// <summary>
+    /// Tells whether a path exists, as the account that owns it sees it.
+    /// </summary>
+    /// <returns>The exit code of <c>test -e</c>: 0 when the path exists and 1 when it does not.</returns>
+    private static async Task<int> TestAsAccountAsync(string account, string path, CancellationToken token)
+    {
+        ProcessResult result = await ProcessRunner.RunAsync("sudo", ["-n", "-u", account, "--", "test", "-e", path],
+            new Dictionary<string, string?>(), token, workingDirectory: "/");
+        return result.ExitCode;
+    }
+
+    /// <summary>
     /// Starts an archiving cluster, takes a base backup, and writes a history of rows, a restore point, a location, a
     /// transaction and a time, whose WAL the archive then holds.
     /// </summary>
