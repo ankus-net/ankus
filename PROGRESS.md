@@ -730,7 +730,9 @@ in the [evidence archive](docs/contributing/evidence/port-history.md#acceptance-
   the commands run through sudo among them, and left no process, shared
   memory segment or directory behind in 300 iterations each with 14.25 and
   18.7 on Linux x64, checkpoints and reverts included, 18.7 on macOS 15.8.1
-  x64 and 17.12 on Windows 11 x64.
+  x64 and 17.12 on Windows 11 x64. Run as a CI runner's account under the
+  documented rule, the checkpoint and WAL cases passed 28 of 29 with 18.7 on
+  Linux x64, the platform case skipped.
 
 - `PgFileSystem.GetSpace` reads the total, free and available bytes of the file
   system that holds a path, and `GetWalDirectory` resolves the data directory's

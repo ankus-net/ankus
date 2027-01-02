@@ -449,15 +449,19 @@ allow the runner's account, shown here as `runner`, exactly the commands the
 cases run as root:
 
 ```text
-runner ALL=(root) NOPASSWD: /usr/bin/unshare --ipc -- *, /usr/sbin/criu, /usr/sbin/criu *, /usr/bin/rm -rf -- *, /usr/bin/kill -KILL -- *
+runner ALL=(root) NOPASSWD: /usr/bin/unshare --ipc -- *, /usr/sbin/criu check, /usr/bin/env ANKUS_DATA=*, /bin/sh -c *, /usr/bin/rm -rf -- *, /usr/bin/kill -KILL -- *
 ```
 
-These commands give the account root's power, because `criu` runs its action
-scripts as root, so grant them only on a runner that takes trusted jobs. The
-workflow sends only the repository owner's own pushes and pull requests to
-dedicated runners, and everyone else's to GitHub-hosted ones. A runner in an
-unprivileged container cannot run CRIU at all, so CI warns there that the
-checkpoint cases are inconclusive.
+The harness starts each server through `unshare`, runs `criu dump` and
+`criu restore` through `env` with the paths its action script reads, ends a
+namespace's processes with a shell script, and kills a canceled command's
+processes with `kill`. These commands give the account
+root's power, because `criu` runs its action scripts as root, so grant them
+only on a runner that takes trusted jobs. The workflow sends only the
+repository owner's own pushes and pull requests to dedicated runners, and
+everyone else's to GitHub-hosted ones. A runner in an unprivileged container
+cannot run CRIU at all, so CI warns there that the checkpoint cases are
+inconclusive.
 
 The TLS cases in `PostgresTestClusterAuthenticationTests` need a server built
 with OpenSSL and report inconclusive when `SHOW ssl_library` is empty.
