@@ -179,28 +179,31 @@ public sealed class PostgresTestVolume : IAsyncDisposable
             {
                 // A lock beside each volume marks it as leased, across processes and repositories, and ends with the
                 // process that holds it.
-                if (TryLock(volume + ".lock") is FileStream held)
+                FileStream? held = TryLock(volume + ".lock");
+                if (held is null)
                 {
-                    try
+                    continue;
+                }
+
+                try
+                {
+                    await EmptyAsync(volume).ConfigureAwait(false);
+                    return new PostgresTestVolume(volume, async () =>
                     {
-                        await EmptyAsync(volume).ConfigureAwait(false);
-                        return new PostgresTestVolume(volume, async () =>
+                        try
                         {
-                            try
-                            {
-                                await EmptyAsync(volume).ConfigureAwait(false);
-                            }
-                            finally
-                            {
-                                await held.DisposeAsync().ConfigureAwait(false);
-                            }
-                        });
-                    }
-                    catch
-                    {
-                        await held.DisposeAsync().ConfigureAwait(false);
-                        throw;
-                    }
+                            await EmptyAsync(volume).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            await held.DisposeAsync().ConfigureAwait(false);
+                        }
+                    });
+                }
+                catch
+                {
+                    await held.DisposeAsync().ConfigureAwait(false);
+                    throw;
                 }
             }
 
