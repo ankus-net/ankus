@@ -437,7 +437,8 @@ system, such as a 256 MB ext4 loop device made with `mkfs.ext4 -m 0` and mounted
 with mode 1777, or on Windows an NTFS VHDX that the test accounts can modify.
 Tests lease one volume at a time through a lock file beside it and empty it
 before and after. Dedicated runners set the variable in their service
-environment.
+environment. Where neither works, as in an unprivileged container, the cases
+report inconclusive with the reason and CI warns; macOS always creates its own.
 
 The TLS cases in `PostgresTestClusterAuthenticationTests` need a server built
 with OpenSSL and report inconclusive when `SHOW ssl_library` is empty.

@@ -26,7 +26,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         CancellationToken token = context.CancellationToken;
         bool leased = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(PostgresTestVolume.EnvironmentVariable));
         string path;
-        await using (PostgresTestVolume volume = await PostgresTestVolume.CreateAsync(VolumeSize, token))
+        await using (PostgresTestVolume volume = await CreateVolumeAsync(token))
         {
             path = volume.Path;
             Assert.IsEmpty(ListOwnEntries(path));
@@ -118,7 +118,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         CancellationToken token = context.CancellationToken;
         string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
-        await using PostgresTestVolume volume = await PostgresTestVolume.CreateAsync(VolumeSize, token);
+        await using PostgresTestVolume volume = await CreateVolumeAsync(token);
         string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
         try
         {
@@ -164,7 +164,7 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         CancellationToken token = context.CancellationToken;
         string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
-        await using PostgresTestVolume volume = await PostgresTestVolume.CreateAsync(VolumeSize, token);
+        await using PostgresTestVolume volume = await CreateVolumeAsync(token);
         string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
         try
         {
@@ -446,5 +446,29 @@ public sealed class PostgresTestClusterWalTests(TestContext context)
         await using NpgsqlConnection connection = await cluster.OpenConnectionAsync(token);
         await using var command = new NpgsqlCommand("SELECT count(*) FROM kept", connection);
         return (long)(await command.ExecuteScalarAsync(token))!;
+    }
+
+    /// <summary>
+    /// Creates or leases a small volume, and reports the case inconclusive where this host can do neither.
+    /// </summary>
+    /// <remarks>
+    /// Without <see cref="PostgresTestVolume.EnvironmentVariable"/>, Linux mounts a volume through <c>sudo -n</c> and
+    /// Windows attaches one from an elevated process, so an unprivileged container or an ordinary Windows session has no
+    /// volume to give. macOS attaches a disk image without an administrator, so a failure there fails the case.
+    /// </remarks>
+    /// <param name="token">Cancels creation.</param>
+    /// <returns>The volume, which the caller disposes.</returns>
+    private static async Task<PostgresTestVolume> CreateVolumeAsync(CancellationToken token)
+    {
+        try
+        {
+            return await PostgresTestVolume.CreateAsync(VolumeSize, token);
+        }
+        catch (InvalidOperationException error) when (!OperatingSystem.IsMacOS() &&
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable(PostgresTestVolume.EnvironmentVariable)))
+        {
+            Assert.Inconclusive($"This host cannot create a test volume: {error.Message}");
+            throw;
+        }
     }
 }
