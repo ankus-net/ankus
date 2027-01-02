@@ -119,13 +119,18 @@ public sealed partial class PostgresTestCluster
     /// </summary>
     /// <remarks>
     /// The copy keeps each file's permissions and is a directory beside the data directory, removed when it is disposed.
+    /// A write-ahead log kept apart through <see cref="PostgresTestClusterOptions.WalDirectoryBase"/> is copied into the
+    /// copy's <c>pg_wal</c>, and a cluster started from it keeps its log apart as its own options say.
     /// A cluster started from it in <see cref="PostgresRecoveryMode.Crash"/> mode continues on the same timeline from
     /// the point the server stopped, and can take this cluster's place with its <see cref="Port"/>.
     /// </remarks>
     /// <param name="cancellationToken">Cancels copying.</param>
     /// <returns>The copy, owned by the caller.</returns>
     /// <exception cref="InvalidOperationException">The server is running, or another stop or start has not finished.</exception>
-    /// <exception cref="NotSupportedException">The data directory holds a link, such as a tablespace's.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The data directory holds a link other than a <c>pg_wal</c> that <see cref="PostgresTestClusterOptions.WalDirectoryBase"/>
+    /// made, such as a tablespace's.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The cluster is disposed.</exception>
     public async Task<PostgresTestBackup> CopyDataDirectoryAsync(CancellationToken cancellationToken = default)
     {
@@ -141,7 +146,7 @@ public sealed partial class PostgresTestCluster
             WalArchive? archive = _archive?.Acquire();
             try
             {
-                await _account.CopyDirectoryAsync(DataDirectory, directory, cancellationToken).ConfigureAwait(false);
+                await _account.CopyDirectoryAsync(DataDirectory, directory, walDestination: null, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -361,7 +366,12 @@ public sealed partial class PostgresTestCluster
     {
         await CreateDirectoriesAsync(cancellationToken).ConfigureAwait(false);
         _restoreArchive = sourceArchive?.Acquire();
-        await _account.CopyDirectoryAsync(source, DataDirectory, cancellationToken).ConfigureAwait(false);
+        if (WalDirectory is not null)
+        {
+            await _account.CreateDirectoryAsync(Path.GetDirectoryName(WalDirectory)!, cancellationToken).ConfigureAwait(false);
+        }
+
+        await _account.CopyDirectoryAsync(source, DataDirectory, WalDirectory, cancellationToken).ConfigureAwait(false);
         _clientCertificates = clientCertificates;
         foreach (string signal in s_signalFiles)
         {

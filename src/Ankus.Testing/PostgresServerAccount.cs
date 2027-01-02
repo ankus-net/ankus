@@ -250,29 +250,82 @@ internal sealed class PostgresServerAccount
     /// Copies a stopped server's data directory, or a backup of one, to a new directory this account owns, keeping each
     /// file's permissions, which PostgreSQL checks on Unix.
     /// </summary>
+    /// <remarks>
+    /// A <c>pg_wal</c> that links to a write-ahead log kept apart, as <c>initdb --waldir</c> makes it, is copied as the
+    /// log it links to. Given a directory for the log, the copy keeps it there and links <c>pg_wal</c> to it, with a
+    /// symbolic link on Unix and a junction on Windows, as <c>initdb</c> does.
+    /// </remarks>
     /// <param name="source">The directory to copy.</param>
     /// <param name="destination">The new directory, which must not exist.</param>
+    /// <param name="walDestination">
+    /// The new directory that holds the copy's write-ahead log, which must not exist and whose parent must, or null to
+    /// keep the log in the copy's <c>pg_wal</c>.
+    /// </param>
     /// <param name="cancellationToken">Cancels copying.</param>
     /// <returns>A task completing after the copy.</returns>
     /// <exception cref="NotSupportedException">
-    /// The directory contains a symbolic link or junction, such as a tablespace's, whose target a copy would share.
+    /// The directory contains a symbolic link or junction other than <c>pg_wal</c>, such as a tablespace's, whose target
+    /// a copy would share.
     /// </exception>
-    internal async Task CopyDirectoryAsync(string source, string destination, CancellationToken cancellationToken)
+    internal async Task CopyDirectoryAsync(string source, string destination, string? walDestination, CancellationToken cancellationToken)
     {
         if (Name is null)
         {
-            CopyTree(new DirectoryInfo(source), destination, cancellationToken);
+            // A directory that is no data directory, such as the client certificates', has no pg_wal.
+            var wal = new DirectoryInfo(Path.Join(source, "pg_wal"));
+            DirectoryInfo? walSource = !wal.Exists ? null : wal.LinkTarget is null ? wal : wal.ResolveLinkTarget(returnFinalTarget: true) as DirectoryInfo;
+            CopyTree(new DirectoryInfo(source), destination, skipped: "pg_wal", cancellationToken);
+            if (walSource is null)
+            {
+                return;
+            }
+
+            CopyTree(walSource, walDestination ?? Path.Join(destination, "pg_wal"), skipped: null, cancellationToken);
+            if (walDestination is not null)
+            {
+                await CreateDirectoryLinkAsync(Path.Join(destination, "pg_wal"), walDestination, cancellationToken).ConfigureAwait(false);
+            }
+
             return;
         }
 
-        ProcessResult links = await RunSudoAsync(["find", source, "-type", "l"], cancellationToken).ConfigureAwait(false);
-        string? link = links.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (link is not null)
+        // cp -R copies a link as a link, so a linked pg_wal is copied again through it. A trailing slash makes cp copy
+        // what the link names.
+        const string Script = """
+            set -e
+            link=$(find "$1" -path "$1/pg_wal" -prune -o -type l -print | head -n 1)
+            if [ -n "$link" ]; then printf '%s\n' "$link"; exit 3; fi
+            cp -R -p -- "$1" "$2"
+            if [ -L "$2/pg_wal" ]; then rm -- "$2/pg_wal"; cp -R -p -- "$1/pg_wal/" "$2/pg_wal"; fi
+            if [ -n "$3" ]; then mv -- "$2/pg_wal" "$3"; ln -s -- "$3" "$2/pg_wal"; fi
+            """;
+        string[] arguments = ["/bin/sh", "-c", Script, "sh", source, destination, walDestination ?? string.Empty];
+        ProcessResult copied = await RunSudoAsync(arguments, cancellationToken).ConfigureAwait(false);
+        if (copied.ExitCode == 3)
         {
-            throw CreateLinkError(link);
+            throw CreateLinkError(copied.StandardOutput.TrimEnd('\n'));
         }
 
-        await RunSudoCheckedAsync(["cp", "-R", "-p", "--", source, destination], cancellationToken).ConfigureAwait(false);
+        copied.EnsureSuccess("sudo", ["-u", Name, "--", .. arguments]);
+    }
+
+    /// <summary>
+    /// Links a new directory entry to a directory for the current account: a symbolic link on Unix, and on Windows a
+    /// junction, which PostgreSQL makes and which needs no privilege.
+    /// </summary>
+    private static async Task CreateDirectoryLinkAsync(string link, string target, CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        // .NET creates symbolic links, which need a privilege on Windows, and cmd's mklink also creates junctions.
+        string[] arguments = ["/d", "/c", "mklink", "/J", link, target];
+        ProcessResult made = await ProcessRunner.RunAsync("cmd.exe", arguments, new Dictionary<string, string?>(), cancellationToken)
+            .ConfigureAwait(false);
+        made.EnsureSuccess("cmd.exe", arguments);
     }
 
     /// <summary>
@@ -302,7 +355,11 @@ internal sealed class PostgresServerAccount
     /// <summary>
     /// Copies a directory tree for the current account, keeping Unix permissions and refusing links.
     /// </summary>
-    private static void CopyTree(DirectoryInfo source, string destination, CancellationToken cancellationToken)
+    /// <param name="source">The directory to copy.</param>
+    /// <param name="destination">The new directory.</param>
+    /// <param name="skipped">The name of an entry directly in the source to leave out, or null.</param>
+    /// <param name="cancellationToken">Cancels copying.</param>
+    private static void CopyTree(DirectoryInfo source, string destination, string? skipped, CancellationToken cancellationToken)
     {
         if (source.LinkTarget is not null)
         {
@@ -318,10 +375,15 @@ internal sealed class PostgresServerAccount
         foreach (FileSystemInfo entry in source.EnumerateFileSystemInfos())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (entry.Name == skipped)
+            {
+                continue;
+            }
+
             string target = Path.Join(destination, entry.Name);
             if (entry is DirectoryInfo directory)
             {
-                CopyTree(directory, target, cancellationToken);
+                CopyTree(directory, target, skipped: null, cancellationToken);
                 continue;
             }
 

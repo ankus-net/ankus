@@ -294,13 +294,15 @@ public sealed class PostgresTestClusterOptions
     /// <param name="installation">The installation that serves the new cluster.</param>
     /// <param name="configuration">The new cluster's <c>postgresql.conf</c> settings.</param>
     /// <param name="dataDirectoryBase">The parent of the new cluster's data directory.</param>
+    /// <param name="sharedDirectory">The directory that the new cluster's <c>initdb -L</c> reads, or null for the installation's.</param>
     /// <returns>
     /// The new cluster's settings, with the same users, rules, TLS, logs, write-ahead log base, timeouts and environment.
     /// </returns>
     internal PostgresTestClusterOptions ForInstallation(PostgresInstallation installation, IReadOnlyList<string> configuration,
-        string dataDirectoryBase) => new()
+        string dataDirectoryBase, string? sharedDirectory = null) => new()
     {
         Installation = installation,
+        SharedDirectory = sharedDirectory,
         WalDirectoryBase = WalDirectoryBase,
         ChosenInstallation = true,
         HostBasedAuthentication = HostBasedAuthentication,

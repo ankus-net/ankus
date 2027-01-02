@@ -316,6 +316,107 @@ public sealed class PostgresTestClusterUpgradeTests(TestContext context)
         => EndUpgradeWithServerUpAsync(check, newServer, HeldServer.Never, timeout, otherAccount);
 
     /// <summary>
+    /// An upgrade or check that is canceled, or that runs out of <c>Timeout</c>, while the new cluster's <c>initdb</c>
+    /// holds its single-user <c>postgres</c> after that process created its shared memory, waits for <c>initdb</c> and
+    /// fails once the test releases it. The process exits on its own and removes its segment, nothing is left in the
+    /// upgrade's directory, and the original starts again on its own port with its rows.
+    /// </summary>
+    /// <param name="check">Whether to run <c>CheckUpgradeAsync</c> in place of <c>UpgradeAsync</c>.</param>
+    /// <param name="timeout">Whether to end the upgrade with its timeout in place of the caller's token.</param>
+    /// <param name="otherAccount">Whether another account runs the clusters.</param>
+    /// <returns>A task completing when the checks pass.</returns>
+    [TestMethod]
+    [DataRow(false, false, false, DisplayName = "UpgradeAsync canceled")]
+    [DataRow(false, true, false, DisplayName = "UpgradeAsync out of time")]
+    [DataRow(true, false, false, DisplayName = "CheckUpgradeAsync canceled")]
+    [DataRow(true, true, false, DisplayName = "CheckUpgradeAsync out of time")]
+    [DataRow(false, false, true, DisplayName = "UpgradeAsync as another account canceled")]
+    [DataRow(true, true, true, DisplayName = "CheckUpgradeAsync as another account out of time")]
+    public async Task UpgradesEndedWhileTheNewInitDbRunsLetItFinish(bool check, bool timeout, bool otherAccount)
+    {
+        CancellationToken token = context.CancellationToken;
+        string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
+        PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
+        await using HeldInitDb held = await HeldInitDb.CreateAsync(defaults.Installation!, account, token);
+        string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
+        try
+        {
+            await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+            {
+                Installation = defaults.Installation,
+                DataDirectoryBase = dataBase,
+                LogDirectory = defaults.LogDirectory,
+                StartupTimeout = defaults.StartupTimeout,
+                TimeProvider = held.Clock,
+                RunAs = account,
+            }, token);
+            int port = cluster.Port;
+            await using (NpgsqlConnection connection = await cluster.OpenConnectionAsync(token))
+            {
+                await ExecuteAsync(connection, "CREATE TABLE kept (id integer); INSERT INTO kept VALUES (1), (2);", token);
+            }
+
+            await cluster.StopAsync(cancellationToken: token);
+            var options = new PostgresTestUpgradeOptions
+            {
+                Installation = defaults.Installation,
+                DataDirectoryBase = held.DataDirectoryBase,
+                SharedDirectory = held.SharedDirectory,
+            };
+            using var canceling = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task upgrading = check ? cluster.CheckUpgradeAsync(options, canceling.Token) : cluster.UpgradeAsync(options, canceling.Token);
+            await held.Gate.WaitForServerAsync(upgrading, token);
+            using (ServerFootprint footprint = await ServerFootprint.FindInitDbServerAsync(held.DataDirectoryBase, token))
+            {
+                await footprint.AssertHasSegmentAsync(token);
+                if (timeout)
+                {
+                    Assert.AreEqual(1, held.Clock.Expire());
+                }
+                else
+                {
+                    await canceling.CancelAsync();
+                }
+
+                Task finished = await Task.WhenAny(upgrading, Task.Delay(TimeSpan.FromSeconds(2), token));
+                Assert.AreNotSame(upgrading, finished, "The upgrade returned while initdb was still running.");
+                held.Gate.Release();
+                Task ended = await Task.WhenAny(upgrading, Task.Delay(TimeSpan.FromMinutes(2), token));
+                Assert.AreSame(upgrading, ended, "The upgrade did not finish within two minutes of initdb being released.");
+                if (!timeout)
+                {
+                    await Assert.ThrowsAsync<OperationCanceledException>(() => upgrading);
+                    Assert.IsFalse(token.IsCancellationRequested);
+                }
+                else if (check)
+                {
+                    await Assert.ThrowsExactlyAsync<TimeoutException>(() => upgrading);
+                }
+                else
+                {
+                    InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => upgrading);
+                    Assert.StartsWith("The upgrade exceeded Timeout", error.Message);
+                }
+
+                await footprint.AssertGoneAsync(token);
+            }
+
+            await held.AssertEmptyAsync(token);
+            await cluster.StartAsync(token);
+            Assert.AreEqual(port, cluster.Port);
+            await using NpgsqlConnection reopened = await cluster.OpenConnectionAsync(token);
+            Assert.AreEqual("1,2", await ScalarAsync<string>(reopened, Rows, token));
+        }
+        finally
+        {
+            if (account is not null)
+            {
+                await IntegrationEnvironment.DeleteAccountDirectoryAsync(account, dataBase);
+            }
+        }
+    }
+
+    /// <summary>
     /// An upgrade names exactly one installation.
     /// </summary>
     [TestMethod]

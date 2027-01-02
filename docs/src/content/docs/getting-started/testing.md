@@ -605,7 +605,8 @@ socket directory, so while it runs the original's `pg_hba.conf` begins with a
 `local` line that trusts the superuser. An upgrade or check that is canceled or
 outlasts `Timeout` returns once the servers `pg_upgrade` started have shut down,
 and the original can then start again. As with a canceled start, a server that
-hasn't written `postmaster.pid` within `ShutdownTimeout` is ended.
+hasn't written `postmaster.pid` within `ShutdownTimeout` is ended, and the new
+cluster's `initdb` may finish first.
 
 A fixture upgrades with its extension. `PostgresExtensionTest.UpgradeAsync`
 publishes the extension for the new installation, stages it as a fixture of that
@@ -650,6 +651,11 @@ PostgreSQL fills new log segments with zeros.
 Once the log's disk is full, the next write that needs a new segment fails with
 a `PANIC`, and crash recovery can't finish, so the server exits. A restart fails
 until space returns, and then recovers the committed transactions.
+
+Clusters started from a backup or copy, standbys and upgraded clusters keep
+their own logs beneath the same base. A copy of a stopped cluster holds the log
+in its own `pg_wal`, and a cluster started from it moves the log to its own
+directory.
 
 ## Failures and cleanup
 

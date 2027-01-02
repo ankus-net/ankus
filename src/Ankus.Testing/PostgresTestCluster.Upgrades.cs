@@ -147,7 +147,7 @@ public sealed partial class PostgresTestCluster
 
     private PostgresTestClusterOptions CreateUpgradeOptions(PostgresTestUpgradeOptions options, PostgresInstallation target)
         => _options.ForInstallation(target, options.PostgreSqlConfiguration ?? _options.PostgreSqlConfiguration,
-            options.DataDirectoryBase ?? Path.GetDirectoryName(DataDirectory)!);
+            options.DataDirectoryBase ?? Path.GetDirectoryName(DataDirectory)!, options.SharedDirectory);
 
     /// <summary>
     /// Upgrades a source cluster into this new cluster and starts it.
@@ -490,7 +490,7 @@ public sealed partial class PostgresTestCluster
         if (clientCertificates > 0)
         {
             await _account.CopyDirectoryAsync(Path.Join(source.DataDirectory, ClientCertificateDirectory),
-                Path.Join(DataDirectory, ClientCertificateDirectory), cancellationToken).ConfigureAwait(false);
+                Path.Join(DataDirectory, ClientCertificateDirectory), walDestination: null, cancellationToken).ConfigureAwait(false);
             _clientCertificates = clientCertificates;
         }
     }

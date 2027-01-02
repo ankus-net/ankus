@@ -78,4 +78,13 @@ public sealed class PostgresTestUpgradeOptions
         get;
         init;
     }
+
+    /// <summary>
+    /// Gets the directory that the upgraded cluster's <c>initdb -L</c> reads, or null for the target installation's.
+    /// </summary>
+    internal string? SharedDirectory
+    {
+        get;
+        init;
+    }
 }
