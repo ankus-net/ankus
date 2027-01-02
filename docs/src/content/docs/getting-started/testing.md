@@ -498,6 +498,13 @@ within `ShutdownTimeout` is ended, which leaves no shared memory behind because
 PostgreSQL creates it only after writing the file. Disposing a stopped cluster
 removes its data as usual.
 
+A first start canceled or timed out while `initdb` runs waits for `initdb` to
+finish, up to `ShutdownTimeout`, because the `postgres` process that `initdb`
+runs removes its shared memory only when it exits on its own. An `initdb` that
+is still running after that is ended, and the shared memory it leaves is
+removed. Commands that run as another account through `sudo` are ended the same
+way, since `sudo` cannot pass on `SIGKILL`.
+
 ## Restore from a backup or copy
 
 `CreateBaseBackupAsync` takes a base backup of a running cluster with its
@@ -610,6 +617,39 @@ await extension.Cluster.StopAsync(cancellationToken: context.CancellationToken);
 await using PostgresExtensionTest upgraded = await extension.UpgradeAsync(
     new PostgresTestUpgradeOptions { PostgresMajor = 18 }, context.CancellationToken);
 ```
+
+## Fill the write-ahead log's disk
+
+`WalDirectoryBase` keeps each cluster's write-ahead log in its own directory
+beneath that base, which `initdb --waldir` creates and `pg_wal` links to. The
+link is a symbolic link on Unix and a junction on Windows, and disposal removes
+it, the log and the data directory. `PostgresTestVolume` supplies a small file
+system for the base, so a test can fill the log's disk without touching the
+data directory's:
+
+```csharp
+await using PostgresTestVolume volume = await PostgresTestVolume.CreateAsync(
+    64 * 1024 * 1024, context.CancellationToken);
+await using PostgresTestCluster cluster = await PostgresTestCluster.StartAsync(new PostgresTestClusterOptions
+{
+    Installation = installation,
+    WalDirectoryBase = volume.Path,
+}, context.CancellationToken);
+```
+
+On macOS the volume is a disk image that `hdiutil` attaches, which needs no
+administrator. On Linux it is a `tmpfs` mounted through `sudo -n`, and on
+Windows a virtual disk, which needs an elevated process. Where the test can't
+create one, set `ANKUS_TEST_VOLUMES` to a directory whose subdirectories are
+each a small mounted file system, with mode 1777 on Linux and Modify access for
+each test account on Windows. A volume is leased to one test at a time through a
+lock file beside it, across processes, and is emptied when the lease begins and
+ends. Use a file system that doesn't compress, such as ext4 or NTFS, because
+PostgreSQL fills new log segments with zeros.
+
+Once the log's disk is full, the next write that needs a new segment fails with
+a `PANIC`, and crash recovery can't finish, so the server exits. A restart fails
+until space returns, and then recovers the committed transactions.
 
 ## Failures and cleanup
 

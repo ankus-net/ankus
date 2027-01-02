@@ -335,8 +335,8 @@ public sealed partial class PostgresTestCluster
     /// </para>
     /// <para>
     /// On Linux and macOS, <c>pg_upgrade</c> is stopped with <c>SIGSTOP</c>, so it starts nothing more and stays the
-    /// parent of what it started. It runs under a shell, which goes on running. On Windows it is ended, and its process object keeps its ID, through which its
-    /// descendants are found. A server that has not written the file within
+    /// parent of what it started. It runs under a shell, which goes on running. On Windows it is ended, and its
+    /// process object keeps its ID, through which its descendants are found. A server that has not written the file within
     /// <see cref="PostgresTestClusterOptions.ShutdownTimeout"/> is ended with <c>pg_ctl</c>, which is still its parent,
     /// and so leaves no shared memory behind.
     /// </para>

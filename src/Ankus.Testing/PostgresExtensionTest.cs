@@ -253,6 +253,7 @@ public sealed class PostgresExtensionTest : IAsyncDisposable
                 ChosenInstallation = chosen,
                 Port = options.Port,
                 DataDirectoryBase = publication.DataDirectoryBase,
+                WalDirectoryBase = options.WalDirectoryBase,
                 LogDirectory = publication.LogDirectory,
                 PostgreSqlConfiguration = [.. publication.Configuration, .. serverConfiguration],
                 UseValgrind = options.UseValgrind,

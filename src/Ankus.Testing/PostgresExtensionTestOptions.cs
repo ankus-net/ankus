@@ -142,6 +142,16 @@ public sealed class PostgresExtensionTestOptions
     }
 
     /// <summary>
+    /// Gets a base directory under which the cluster keeps its write-ahead log apart from its data directory, or null to
+    /// keep the log in <c>pg_wal</c>. See <see cref="PostgresTestClusterOptions.WalDirectoryBase"/>.
+    /// </summary>
+    public string? WalDirectoryBase
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
     /// Gets additional postgresql.conf lines for the isolated cluster.
     /// </summary>
     public IReadOnlyList<string> PostgreSqlConfiguration

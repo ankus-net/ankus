@@ -5,8 +5,8 @@ using Microsoft.Win32.SafeHandles;
 namespace Ankus.IntegrationTests;
 
 /// <summary>
-/// A configuration file that a server includes and cannot finish reading until the test releases it, which holds the
-/// postmaster before it writes <c>postmaster.pid</c>. On Unix the file is a FIFO, and on Windows a named pipe.
+/// A file that a server cannot finish reading until the test releases it, such as a configuration include that holds
+/// the postmaster before it writes <c>postmaster.pid</c>. On Unix the file is a FIFO, and on Windows a named pipe.
 /// </summary>
 /// <remarks>
 /// The postmaster reads <c>postgresql.conf</c> twice while it starts and <c>postgresql.auto.conf</c> once, so the
@@ -53,6 +53,17 @@ internal sealed class ConfigurationGate : IAsyncDisposable
     internal string Setting => "include '" + _path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal) + "'";
 
     /// <summary>
+    /// Gets SQL statements that read the gate into a table they create and drop, which holds a backend, such as the
+    /// single-user <c>postgres</c> that <c>initdb</c> runs once it has created its shared memory, until the test
+    /// releases it.
+    /// </summary>
+    /// <remarks>
+    /// <c>COPY</c> reads a file from its start. <c>pg_read_file</c> seeks first, which fails on a FIFO or pipe.
+    /// </remarks>
+    internal string ReadStatement =>
+        "CREATE TABLE ankus_gate (line text); COPY ankus_gate FROM '" + _path.Replace("'", "''", StringComparison.Ordinal) + "'; DROP TABLE ankus_gate;";
+
+    /// <summary>
     /// Creates a gate that waits for a server to open it.
     /// </summary>
     /// <param name="token">Cancels creating the FIFO.</param>
@@ -87,7 +98,12 @@ internal sealed class ConfigurationGate : IAsyncDisposable
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromMinutes(2));
         Task finished = await Task.WhenAny(_opened, starting).WaitAsync(limit.Token);
-        if (finished == starting)
+        if (finished == _opened)
+        {
+            // A gate that failed to open reports why.
+            _ = await _opened;
+        }
+        else
         {
             await starting;
             Assert.Fail("The start finished before the server read its configuration.");

@@ -9,8 +9,8 @@ using System.Threading.Tasks;
 namespace Ankus.Testing;
 
 /// <summary>
-/// Reads the process table on Linux and macOS to find the server that a <c>pg_ctl start</c> runs or the processes of
-/// <c>pg_upgrade</c>, and to tell when they have stopped.
+/// Reads the process table on Linux and macOS to find the server that a <c>pg_ctl start</c> runs, the processes of
+/// <c>pg_upgrade</c> or the command that <c>sudo</c> runs, and to tell when they have stopped.
 /// </summary>
 internal static class ServerProcessTree
 {
@@ -68,6 +68,19 @@ internal static class ServerProcessTree
     {
         Dictionary<int, Entry> table = await ReadAsync(cancellationToken).ConfigureAwait(false);
         return [.. Walk(table, process).Where(found => found != process && !HasExited(table[found]))];
+    }
+
+    /// <summary>
+    /// Finds the command that <c>sudo</c> runs, which is the first process below it that does not run as root.
+    /// </summary>
+    /// <param name="sudo">The <c>sudo</c> process.</param>
+    /// <param name="cancellationToken">Cancels reading the process table.</param>
+    /// <returns>The command's process ID, or none before <c>sudo</c> has started it or once it has exited.</returns>
+    internal static async Task<int[]> FindCommandAsync(int sudo, CancellationToken cancellationToken)
+    {
+        Dictionary<int, Entry> table = await ReadAsync(cancellationToken).ConfigureAwait(false);
+        List<int> tree = Walk(table, sudo);
+        return tree.Count == 0 || HasExited(table[tree[0]]) ? [] : [tree[0]];
     }
 
     /// <summary>
