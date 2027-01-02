@@ -1612,6 +1612,7 @@ static string ExtensionTestFramework()
 static void RunRuntimeTests(string repositoryRoot)
 {
     ConfigureRunAsAccount(repositoryRoot);
+    ReportTestVolumes();
     using WindowsSuiteSlot? slot = WindowsSuiteSlot.Acquire();
     using DiskSpaceWatch? diskSpace = DiskSpaceWatch.Start(repositoryRoot);
     string integrationTestModule = $"tests/Ankus.IntegrationTests/bin/Release/{ExtensionTestFramework()}/Ankus.IntegrationTests.dll";
@@ -1659,11 +1660,53 @@ static void ConfigureRunAsAccount(string repositoryRoot)
     }
 }
 
-static bool CanRunAs(string account)
+static bool CanRunAs(string account) => RunsQuietly("sudo", ["-n", "-u", account, "--", "true"]);
+
+// WAL cases keep a cluster's write-ahead log on a small file system. Dedicated runners lease pre-mounted ones from
+// ANKUS_TEST_VOLUMES. Otherwise Linux mounts a tmpfs through passwordless sudo and Windows attaches a virtual disk from an
+// elevated process, and a runner that can do neither, such as an unprivileged container, reports the cases inconclusive.
+// macOS attaches disk images without an administrator.
+static void ReportTestVolumes()
+{
+    if (OperatingSystem.IsMacOS())
+    {
+        return;
+    }
+
+    string? volumes = Environment.GetEnvironmentVariable("ANKUS_TEST_VOLUMES");
+    if (!string.IsNullOrEmpty(volumes))
+    {
+        Console.WriteLine($"WAL volume cases lease the file systems in {volumes}.");
+    }
+    else if (OperatingSystem.IsWindows() ? Environment.IsPrivilegedProcess : CanMountTemporaryFileSystem())
+    {
+        Console.WriteLine("WAL volume cases create their own file systems.");
+    }
+    else
+    {
+        Console.WriteLine("::warning::WAL volume cases are inconclusive: this runner has no ANKUS_TEST_VOLUMES and cannot create a file system.");
+    }
+}
+
+static bool CanMountTemporaryFileSystem()
+{
+    DirectoryInfo probe = Directory.CreateTempSubdirectory("ankus-mount-probe-");
+    try
+    {
+        return RunsQuietly("sudo", ["-n", "mount", "-t", "tmpfs", "-o", "size=1m", "ankus-probe", probe.FullName]) &&
+            RunsQuietly("sudo", ["-n", "umount", probe.FullName]);
+    }
+    finally
+    {
+        probe.Delete();
+    }
+}
+
+static bool RunsQuietly(string fileName, string[] arguments)
 {
     using Process process = new()
     {
-        StartInfo = new ProcessStartInfo("sudo", ["-n", "-u", account, "--", "true"])
+        StartInfo = new ProcessStartInfo(fileName, arguments)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,

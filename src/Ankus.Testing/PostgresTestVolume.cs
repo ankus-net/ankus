@@ -105,9 +105,14 @@ public sealed class PostgresTestVolume : IAsyncDisposable
         string parent = OperatingSystem.IsWindows() ? System.IO.Path.GetTempPath() : "/tmp";
         string mount = System.IO.Path.Join(parent, "ankus-volume-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(mount);
+        // A mount that fails removes its mount point itself.
         Func<Task> release = () =>
         {
-            Directory.Delete(mount);
+            if (Directory.Exists(mount))
+            {
+                Directory.Delete(mount);
+            }
+
             return Task.CompletedTask;
         };
         try
