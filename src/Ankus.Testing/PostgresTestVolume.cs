@@ -20,7 +20,7 @@ namespace Ankus.Testing;
 /// file system is mounted, the volume is a lease on the first one that no other process holds. A lock file beside it,
 /// named for it with <c>.lock</c> appended, keeps it to one lease at a time across processes, and the lease empties
 /// the volume when it begins and when it ends. Otherwise the volume is created: on macOS as a disk image that
-/// <c>hdiutil</c> attaches, which needs no administrator; on Linux as a <c>tmpfs</c> mounted through <c>sudo -n</c>;
+/// <c>hdiutil</c> attaches with ownership honored, which needs no administrator; on Linux as a <c>tmpfs</c> mounted through <c>sudo -n</c>;
 /// and on Windows as a virtual disk that <c>diskpart</c> attaches, which needs an elevated process. A created volume is
 /// mounted beneath <c>/tmp</c> on Linux and macOS, which every account can search, and beneath the temporary directory
 /// on Windows.
@@ -314,8 +314,10 @@ public sealed class PostgresTestVolume : IAsyncDisposable
         {
             EnsureSuccess(await RunAsync("hdiutil", ["create", "-quiet", "-size", mebibytes.ToString(CultureInfo.InvariantCulture) + "m",
                 "-fs", "HFS+", "-volname", "ankus-test", "-layout", "NONE", image]).ConfigureAwait(false), "hdiutil create");
-            EnsureSuccess(await RunAsync("hdiutil", ["attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", mount, image])
-                .ConfigureAwait(false), "hdiutil attach");
+            // An image that an account attaches ignores ownership unless told otherwise, so every entry would appear to be
+            // that account's and a server run as another account could not enter the directories it creates.
+            EnsureSuccess(await RunAsync("hdiutil", ["attach", "-quiet", "-nobrowse", "-noautoopen", "-owners", "on", "-mountpoint", mount,
+                image]).ConfigureAwait(false), "hdiutil attach");
             return release;
         }
         catch
