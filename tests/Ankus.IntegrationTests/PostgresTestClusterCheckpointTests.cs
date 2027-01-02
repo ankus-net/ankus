@@ -35,7 +35,7 @@ public sealed class PostgresTestClusterCheckpointTests(TestContext context)
         await RequireCheckpointsAsync(token);
         string? account = otherAccount ? IntegrationEnvironment.RequireRunAsAccount() : null;
         PostgresTestClusterOptions defaults = await IntegrationEnvironment.CreateOptionsAsync(token);
-        await using PostgresTestVolume? volume = walApart ? await PostgresTestVolume.CreateAsync(VolumeSize, token) : null;
+        await using PostgresTestVolume? volume = walApart ? await IntegrationEnvironment.CreateVolumeAsync(VolumeSize, token) : null;
         string dataBase = account is null ? defaults.DataDirectoryBase : await IntegrationEnvironment.CreateAccountDirectoryAsync(account, token);
         try
         {

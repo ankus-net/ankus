@@ -524,4 +524,29 @@ internal static class IntegrationEnvironment
 
     private static string RequireFile(string path)
         => File.Exists(path) ? path : throw new FileNotFoundException("The Native AOT extension was not published.", path);
+
+    /// <summary>
+    /// Creates or leases a small volume, and reports the case inconclusive where this host can do neither.
+    /// </summary>
+    /// <remarks>
+    /// Without <see cref="PostgresTestVolume.EnvironmentVariable"/>, Linux mounts a volume through <c>sudo -n</c> and
+    /// Windows attaches one from an elevated process, so an unprivileged container or an ordinary Windows session has no
+    /// volume to give. macOS attaches a disk image without an administrator, so a failure there fails the case.
+    /// </remarks>
+    /// <param name="bytes">The size to create the volume with. A leased volume keeps its own size.</param>
+    /// <param name="token">Cancels creation.</param>
+    /// <returns>The volume, which the caller disposes.</returns>
+    internal static async Task<PostgresTestVolume> CreateVolumeAsync(long bytes, CancellationToken token)
+    {
+        try
+        {
+            return await PostgresTestVolume.CreateAsync(bytes, token);
+        }
+        catch (InvalidOperationException error) when (!OperatingSystem.IsMacOS() &&
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable(PostgresTestVolume.EnvironmentVariable)))
+        {
+            Assert.Inconclusive($"This host cannot create a test volume: {error.Message}");
+            throw;
+        }
+    }
 }
