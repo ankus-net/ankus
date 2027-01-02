@@ -69,6 +69,9 @@ public sealed class PgBackgroundWorkerOptions(string name, string library, strin
     /// <summary>
     /// Gets the exact by-value native Datum word delivered to the entry.
     /// </summary>
+    /// <remarks>
+    /// A <see cref="PgMessageChannel.Handle"/> fits here, as PostgreSQL's own users pass a dynamic shared memory handle.
+    /// </remarks>
     public nuint Argument
     {
         get;
@@ -83,6 +86,20 @@ public sealed class PgBackgroundWorkerOptions(string name, string library, strin
         get;
         init;
     } = string.Empty;
+
+    /// <summary>
+    /// Gets optional bytes copied into the worker's fixed extra-data field in place of <see cref="Extra"/> text.
+    /// </summary>
+    /// <remarks>
+    /// PostgreSQL's field holds 128 bytes, and zero bytes follow shorter data. The worker reads all of them from
+    /// <see cref="PgBackgroundWorker.ExtraData"/>. PostgreSQL passes a dynamic shared memory handle this way when the
+    /// argument carries something else, such as a slot number. <see cref="Extra"/> must stay empty when this is set.
+    /// </remarks>
+    public ReadOnlyMemory<byte> ExtraData
+    {
+        get;
+        init;
+    }
 
     /// <summary>
     /// Gets the backend PID to notify when a dynamic worker starts or stops; zero disables notifications.

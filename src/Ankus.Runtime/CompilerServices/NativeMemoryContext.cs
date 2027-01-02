@@ -528,6 +528,14 @@ internal enum NativeMemoryOperation
     /// Finds a role or checks its membership and privileges.
     /// </summary>
     Role = 50,
+    /// <summary>
+    /// Creates, attaches, sends on, receives from or detaches a message queue in dynamic shared memory.
+    /// </summary>
+    MessageQueue = 51,
+    /// <summary>
+    /// Sets another process's latch or waits on this process's latch.
+    /// </summary>
+    Latch = 52,
 }
 
 /// <summary>

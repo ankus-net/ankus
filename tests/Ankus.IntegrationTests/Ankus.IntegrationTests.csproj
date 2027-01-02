@@ -3,6 +3,8 @@
   <PropertyGroup>
     <RootNamespace>Ankus.IntegrationTests</RootNamespace>
     <EnableMSTestSourceGeneration>true</EnableMSTestSourceGeneration>
+    <!-- LibraryImport generates unsafe marshalling code for the Windows process pause in BackendProcess. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- These tests compile against sample extensions, so they follow an acceptance run's retargeting, such as to net11.0. -->
     <TargetFramework Condition="'$(AnkusExtensionTargetFramework)' != ''">$(AnkusExtensionTargetFramework)</TargetFramework>
   </PropertyGroup>
@@ -20,6 +22,7 @@
     <ProjectReference Include="../Ankus.PreloadExtension/Ankus.PreloadExtension.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Ankus.GucAssignExtension/Ankus.GucAssignExtension.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Ankus.GucShowExtension/Ankus.GucShowExtension.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Ankus.MessageChannelExtension/Ankus.MessageChannelExtension.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.Enums/Ankus.Examples.Enums.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../samples/Ankus.Examples.Arrays/Ankus.Examples.Arrays.csproj" />
     <ProjectReference Include="../../samples/Ankus.Examples.Bytea/Ankus.Examples.Bytea.csproj" ReferenceOutputAssembly="false" />

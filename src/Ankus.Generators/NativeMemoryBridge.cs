@@ -83,7 +83,9 @@ internal static class NativeMemoryBridge
             ANKUS_MEMORY_ERROR_CONTEXT = 47,
             ANKUS_MEMORY_PROCESS_EXIT = 48,
             ANKUS_MEMORY_CHILD_PROCESS = 49,
-            ANKUS_MEMORY_ROLE = 50
+            ANKUS_MEMORY_ROLE = 50,
+            ANKUS_MEMORY_MESSAGE_QUEUE = 51,
+            ANKUS_MEMORY_LATCH = 52
         } AnkusMemoryOperation;
 
         typedef struct AnkusMemoryRequest
@@ -1181,7 +1183,7 @@ internal static class NativeMemoryBridge
             result->length = request->length;
         }
 
-        """ + NativeStringInfoBridge.Source + NativeListBridge.Source + NativeItemPointerMemoryBridge.Source + NativeBindingBridge.Source + NativeNodeBridge.Source + NativeRawCallBridge.Source + NativeSharedMemoryBridge.Source + NativeSpinLockBridge.Source + NativeBackgroundWorkerBridge.Source + NativeReplicationBridge.Source + NativeReplicationOriginBridge.Source + NativeQuoteBridge.Source + NativeErrorContextBridge.Source + NativeProcessExitBridge.Source + NativeChildProcessBridge.Source + NativeRoleBridge.Source + NativeRelationWriterBridge.Source + """
+        """ + NativeStringInfoBridge.Source + NativeListBridge.Source + NativeItemPointerMemoryBridge.Source + NativeBindingBridge.Source + NativeNodeBridge.Source + NativeRawCallBridge.Source + NativeSharedMemoryBridge.Source + NativeSpinLockBridge.Source + NativeBackgroundWorkerBridge.Source + NativeMessageQueueBridge.Source + NativeReplicationBridge.Source + NativeReplicationOriginBridge.Source + NativeQuoteBridge.Source + NativeErrorContextBridge.Source + NativeProcessExitBridge.Source + NativeChildProcessBridge.Source + NativeRoleBridge.Source + NativeRelationWriterBridge.Source + """
 
         /* Resizes a checked allocation in its owning context; with no-OOM it leaves the result empty on failure. */
         static void
@@ -1452,6 +1454,12 @@ internal static class NativeMemoryBridge
                 case ANKUS_MEMORY_CHILD_PROCESS:
                     ankus_memory_child_process(request, result);
                     break;
+                case ANKUS_MEMORY_MESSAGE_QUEUE:
+                    ankus_memory_message_queue(request, result);
+                    break;
+                case ANKUS_MEMORY_LATCH:
+                    ankus_memory_latch(request, result);
+                    break;
                 case ANKUS_MEMORY_REPLICATION_ORIGIN:
                     ankus_memory_replication_origin(request, result);
                     break;
@@ -1712,6 +1720,12 @@ internal static class NativeMemoryBridge
                 case ANKUS_MEMORY_WORKER:
                     message = ankus_worker_check_phase(request);
                     break;
+                case ANKUS_MEMORY_MESSAGE_QUEUE:
+                    message = ankus_queue_check(request);
+                    break;
+                case ANKUS_MEMORY_LATCH:
+                    message = ankus_latch_check(request);
+                    break;
                 case ANKUS_MEMORY_CREATE:
                 {
                     AnkusMemoryContext *entry = ankus_memory_context_by_id((uint64) request->context);
@@ -1883,16 +1897,14 @@ internal static class NativeMemoryBridge
                     /* ankus_memory_call leaves the error untouched until something fails. */
                     ankus_error_clear(error);
                     ankus_capture_error(data, error);
-                    if (ankus_worker_active &&
-                        ((request->operation == ANKUS_MEMORY_WORKER && request->flags == 10) ||
-                            request->operation == ANKUS_MEMORY_CHECK_INTERRUPTS || request->operation == ANKUS_MEMORY_REPLICATION) &&
+                    if (ankus_worker_active && ankus_memory_idle_wait(request) &&
                         data->elevel == ERROR && data->sqlerrcode == ERRCODE_QUERY_CANCELED && !IsTransactionState())
                     {
-                        /* An idle worker wait, explicit interrupt check or
-                         * connection call owns no transaction resources; a
-                         * canceled connection call has closed its connection.
-                         * The native operation has ended, so cancellation needs
-                         * no transaction abort. */
+                        /* An idle worker wait, message or latch wait, explicit
+                         * interrupt check or connection call owns no transaction
+                         * resources; a canceled connection call has closed its
+                         * connection. The native operation has ended, so
+                         * cancellation needs no transaction abort. */
                         *recovered = true;
                     }
 
@@ -1975,7 +1987,8 @@ internal static class NativeMemoryBridge
              * they invoke, while refusing new allocations and raw backend work. */
             bool cleanup = request->operation == ANKUS_MEMORY_SWITCH || request->operation == ANKUS_MEMORY_FREE ||
                 request->operation == ANKUS_MEMORY_DELETE || request->operation == ANKUS_MEMORY_CANCEL_CALLBACK ||
-                (request->operation == ANKUS_MEMORY_REPLICATION && request->flags == 6);
+                (request->operation == ANKUS_MEMORY_REPLICATION && request->flags == 6) ||
+                (request->operation == ANKUS_MEMORY_MESSAGE_QUEUE && request->flags == 5);
             if (!cleanup && ankus_recovery_failed(error))
                 return 1;
 
@@ -1999,9 +2012,7 @@ internal static class NativeMemoryBridge
             volatile bool recovered = false;
             AnkusRecoveryFrame transaction;
             bool worker_transaction = request->operation == ANKUS_MEMORY_WORKER && request->flags == 13;
-            bool worker_idle_interrupt = ankus_worker_active && !IsTransactionState() &&
-                ((request->operation == ANKUS_MEMORY_WORKER && request->flags == 10) ||
-                    request->operation == ANKUS_MEMORY_CHECK_INTERRUPTS || request->operation == ANKUS_MEMORY_REPLICATION);
+            bool worker_idle_interrupt = ankus_worker_active && !IsTransactionState() && ankus_memory_idle_wait(request);
             bool worker_boundary = worker_transaction || worker_idle_interrupt;
             if (worker_boundary)
             {

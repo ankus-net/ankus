@@ -759,6 +759,14 @@ observation, native signal/latch handling and guarded transaction callbacks.
 Workers can attach the same shared-memory descriptors as ordinary backends.
 See [background workers](https://ankus.net/background-workers/).
 
+`PgMessageChannel` passes messages of any size both ways between a backend and
+the worker it starts, through PostgreSQL's shared memory message queues in a
+dynamic shared memory segment that lasts for the session. Waits end on
+cancellation, timeouts and termination, and either side learns when the other
+goes away. `PgLatch` wakes another process by PID, including one waiting to
+receive from a channel. See
+[message queues and latches](https://ankus.net/message-queues/).
+
 Declare PostgreSQL settings with `[PgGucBool]`, `[PgGucInt]`, `[PgGucReal]`,
 `[PgGucString]`, or `[PgGucEnum]` on static partial getters. PostgreSQL owns their
 storage, startup source priority, permissions, SET/RESET behavior, and transaction restoration. See

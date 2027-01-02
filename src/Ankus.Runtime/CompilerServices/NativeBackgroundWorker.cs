@@ -12,6 +12,12 @@ namespace Ankus.CompilerServices;
 /// </summary>
 internal static unsafe class NativeBackgroundWorker
 {
+    /// <summary>
+    /// Gets the size of PostgreSQL's <c>bgw_extra</c> field, <c>BGW_EXTRALEN</c>, which is the same in every supported
+    /// version.
+    /// </summary>
+    internal const int ExtraDataLength = 128;
+
     private static readonly UTF8Encoding s_utf8 = new(false, true);
 
     [ThreadStatic]
@@ -42,7 +48,16 @@ internal static unsafe class NativeBackgroundWorker
         byte[] library = Encode(options.Library, nameof(options.Library), ascii: dynamic);
         byte[] entry = Encode(options.EntryPoint, nameof(options.EntryPoint), ascii: dynamic);
         byte[] extra = Encode(options.Extra, nameof(options.Extra), empty: true);
-        fixed (byte* nameAddress = name, typeAddress = type, libraryAddress = library, entryAddress = entry, extraAddress = extra)
+        ReadOnlySpan<byte> extraData = options.ExtraData.Span;
+        if (extraData.Length > ExtraDataLength || (extraData.Length > 0 && options.Extra.Length > 0))
+        {
+            throw new ArgumentException(
+                $"Extra data must fit PostgreSQL's {ExtraDataLength}-byte field, and the extra text it replaces must stay empty.",
+                nameof(options));
+        }
+
+        fixed (byte* nameAddress = name, typeAddress = type, libraryAddress = library, entryAddress = entry, extraAddress = extra,
+            extraDataAddress = extraData)
         {
             NativeBackgroundWorkerDefinition definition = new()
             {
@@ -56,6 +71,8 @@ internal static unsafe class NativeBackgroundWorker
                 _restartSeconds = restart,
                 _databaseAccess = options.DatabaseAccess ? 1 : 0,
                 _notifyProcessId = options.NotifyProcessId,
+                _extraData = (nint)extraDataAddress,
+                _extraLength = (nuint)extraData.Length,
             };
             NativeMemoryRequest request = new()
             {
@@ -155,6 +172,28 @@ internal static unsafe class NativeBackgroundWorker
         }
 
         return s_utf8.GetString(new ReadOnlySpan<byte>(bytes, (int)result._length));
+    }
+
+    /// <summary>
+    /// Copies the current worker's whole extra-data field into independently owned managed storage.
+    /// </summary>
+    internal static byte[] ReadExtraData()
+    {
+        byte* bytes = stackalloc byte[ExtraDataLength];
+        NativeMemoryRequest request = new()
+        {
+            _operation = NativeMemoryOperation.BackgroundWorker,
+            _flags = 17,
+            _data = (nint)bytes,
+            _length = ExtraDataLength,
+        };
+        NativeMemoryContext.Invoke(ref request, out NativeMemoryResult result);
+        if (result._length != ExtraDataLength)
+        {
+            throw new InvalidOperationException("PostgreSQL returned an invalid background-worker extra data length.");
+        }
+
+        return new ReadOnlySpan<byte>(bytes, ExtraDataLength).ToArray();
     }
 
     /// <summary>
@@ -290,7 +329,7 @@ internal static unsafe class NativeBackgroundWorker
     /// <summary>
     /// Rejects fractional or overflowing intervals so native timing values are never rounded.
     /// </summary>
-    private static int WholeUnits(TimeSpan? duration, long ticksPerUnit, string parameter)
+    internal static int WholeUnits(TimeSpan? duration, long ticksPerUnit, string parameter)
     {
         if (duration is null)
         {
@@ -420,4 +459,12 @@ internal struct NativeBackgroundWorkerDefinition
     /// Carries the requested notification process identifier.
     /// </summary>
     internal int _notifyProcessId;
+    /// <summary>
+    /// Borrows the extra-data bytes, or zero when the extra text applies.
+    /// </summary>
+    internal nint _extraData;
+    /// <summary>
+    /// Carries the number of extra-data bytes, zero when the extra text applies.
+    /// </summary>
+    internal nuint _extraLength;
 }

@@ -20,6 +20,11 @@ public sealed class PgBackgroundWorkerHandle : IDisposable
     internal PgBackgroundWorkerHandle(NativeBackgroundWorkerLease lease) => _lease = lease;
 
     /// <summary>
+    /// Gets the native registration lease, which a message queue reads to watch the same worker.
+    /// </summary>
+    internal NativeBackgroundWorkerLease Lease => _lease;
+
+    /// <summary>
     /// Gets the backend PID selected to receive transition notifications, or zero when disabled.
     /// </summary>
     public int NotifyProcessId => _lease.NotifyProcessId;
