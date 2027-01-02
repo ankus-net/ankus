@@ -121,7 +121,8 @@ internal sealed class ServerFootprint(int processId, Process? postmaster) : IDis
         else
         {
             fileName = "ps";
-            arguments = ["-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "comm=", "-o", "args="];
+            // On macOS comm is the executable's path cut to 16 characters, and ucomm is its name on both systems.
+            arguments = ["-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "ucomm=", "-o", "args="];
         }
 
         ProcessResult listing = await ListAsync(fileName, arguments, token);
