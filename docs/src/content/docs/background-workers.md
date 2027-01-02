@@ -179,7 +179,9 @@ The handle belongs to the current backend callback and thread. Disposing it,
 or returning from the callback, releases observation storage; the worker keeps
 running. Call `Terminate()` to request shutdown, then `WaitForShutdown()` to
 observe it before disposing the handle. Keep the handle within its originating
-callback; it cannot be retained for a later SQL invocation.
+callback; it cannot be retained for a later SQL invocation. A
+[message channel](/message-queues/) paired with the worker keeps watching it
+after the call ends.
 
 ## Database work and errors
 
@@ -289,6 +291,34 @@ program inherits the server's environment, working directory and output streams,
 so its messages go to the server log; give it a file to write results to. On
 Unix, a program ended by a signal returns 128 plus the signal number.
 
+### Watching disk space
+
+A logical replication slot keeps WAL until its subscriber confirms it, so a
+subscriber that stays offline for days can fill the disk that holds `pg_wal`. A
+worker can watch that disk and act, for example by dropping the slot, before
+the server stops:
+
+```csharp
+PgFileSystemSpace space = PgFileSystem.GetSpace(PgFileSystem.GetWalDirectory());
+if (space.AvailableFreeSpace < space.TotalSize / 10)
+{
+    PgLog.Write(PgLogLevel.Warning, $"The WAL disk has {space.AvailableFreeSpace} bytes left.");
+}
+```
+
+`GetWalDirectory` resolves the data directory's `pg_wal`, which
+`initdb -X` makes a symbolic link, or a junction on Windows, to another disk.
+`GetSpace` follows links, junctions and mount points to the disk that holds the
+directory itself. On Windows, `DriveInfo` reports the disk of the path's drive
+letter instead, which is wrong for a junction or a folder where a volume is
+mounted. Both methods work in backends, and in a worker before it connects
+and between transactions. A failure raises an ordinary .NET exception such as
+`DirectoryNotFoundException`, with the path and the system's message, which the
+worker can catch before it tries again. `AvailableFreeSpace` is what the server's
+account may use: on Unix it leaves out the blocks reserved for root, and on
+Windows it applies the account's disk quota. The numbers are a snapshot, and a
+network file system can block the call while it waits for the server.
+
 ## Signals and shared values
 
 Generated entries install native reload and termination handlers before calling
@@ -333,7 +363,14 @@ The extra payload preserves UTF-8, including non-ASCII characters. Static
 registration retains its original UTF-8 metadata.
 
 `Argument` preserves one native-sized unsigned value. Pass an identifier or
-other by-value data. Do not pass a process-local address. Managed static fields
-are independent in each worker. For values shared with other processes, register
-`PgAtomic<T>`, `PgShared<T>` or `PgLwLock<T>` descriptors during preload; see
-[shared memory, locks and atomics](/shared-memory/).
+other by-value data, such as a message channel's handle. Do not pass a
+process-local address. Managed static fields are independent in each worker. For
+values shared with other processes, register `PgAtomic<T>`, `PgShared<T>` or
+`PgLwLock<T>` descriptors during preload; see
+[shared memory, locks and atomics](/shared-memory/). To exchange messages with
+the backend that started a worker, see [message queues and latches](/message-queues/).
+
+`ExtraData` carries up to 128 bytes of binary data in PostgreSQL's `bgw_extra`
+field in place of the `Extra` text, which must then stay empty. The worker reads
+the whole field from `PgBackgroundWorker.ExtraData`; zero bytes follow shorter
+data.

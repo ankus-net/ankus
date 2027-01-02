@@ -556,6 +556,11 @@ privileges, and whether row-level security applies. The checks are PostgreSQL's
 own and start no subtransaction. See
 [roles and privileges](https://ankus.net/roles-and-privileges/).
 
+`PgFileSystem` reads the size and free space of the disk that holds a path, such
+as the `pg_wal` directory that `GetWalDirectory` resolves, following symbolic
+links, junctions and mount points to the disk itself. See
+[watching disk space](https://ankus.net/background-workers/#watching-disk-space).
+
 `PgBuiltInOid` supplies typed native constants, and `PgOid` classifies values
 against an explicit or active PostgreSQL major version while preserving invalid,
 custom and built-in identity. `PgOid.ToDatum` maps the invalid tag to SQL NULL;
@@ -627,7 +632,9 @@ calls outside any transaction. See
 `PgReplicationConnection` connects from a backend to another server through
 PostgreSQL's own `libpqwalreceiver`, as the built-in subscriber does, to run SQL,
 copy tables and stream logical changes with no client library. An ordinary
-connection runs SQL and copies tables without taking a WAL sender.
+connection runs SQL and copies tables without taking a WAL sender, with bind
+parameters, binary results and `COPY ... FROM STDIN`. Each call takes a
+timeout, and a worker asked to stop leaves any wait at once.
 `PgRelationWriter` applies rows as the built-in apply worker does, finds the
 row an insert would collide with and batches inserts through PostgreSQL's
 multi-insert, and `PgReplicationOrigin` tracks how far each source has been
@@ -756,6 +763,14 @@ Use `[PgBackgroundWorker]` for a PostgreSQL worker process with a managed entry.
 observation, native signal/latch handling and guarded transaction callbacks.
 Workers can attach the same shared-memory descriptors as ordinary backends.
 See [background workers](https://ankus.net/background-workers/).
+
+`PgMessageChannel` passes messages of any size both ways between a backend and
+the worker it starts, through PostgreSQL's shared memory message queues in a
+dynamic shared memory segment that lasts for the session. Waits end on
+cancellation, timeouts and termination, and either side learns when the other
+goes away. `PgLatch` wakes another process by PID, including one waiting to
+receive from a channel. See
+[message queues and latches](https://ankus.net/message-queues/).
 
 Declare PostgreSQL settings with `[PgGucBool]`, `[PgGucInt]`, `[PgGucReal]`,
 `[PgGucString]`, or `[PgGucEnum]` on static partial getters. PostgreSQL owns their

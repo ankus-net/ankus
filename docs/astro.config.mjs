@@ -86,6 +86,7 @@ export default defineConfig({
             { label: 'Transaction callbacks', slug: 'transaction-callbacks' },
             { label: 'Memory contexts', slug: 'memory-contexts' },
             { label: 'Shared memory and locks', slug: 'shared-memory' },
+            { label: 'Message queues and latches', slug: 'message-queues' },
             { label: 'StringInfo buffers', slug: 'stringinfo' },
             { label: 'Text and binary values', slug: 'text-and-binary' },
             { label: 'PostgreSQL lists', slug: 'lists' },

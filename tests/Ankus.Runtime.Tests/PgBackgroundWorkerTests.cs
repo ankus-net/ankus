@@ -619,6 +619,75 @@ public sealed unsafe class PgBackgroundWorkerTests
     }
 
     /// <summary>
+    /// Binary extra data reaches registration with its exact bytes and length, replaces the extra text, and comes back
+    /// to the worker as a copy of the whole field.
+    /// </summary>
+    [TestMethod]
+    public void WorkerExtraDataPreservesBytes()
+    {
+        using var fixture = new MemoryContextTestFixture();
+        using MemoryContextTestFixture.Scope scope = MemoryContextTestFixture.Enter();
+        byte[] data = [0, 0xFF, 7, 0, 0x80];
+        byte[] field = new byte[128];
+        data.CopyTo(field, 0);
+        field[127] = 0x5A;
+        fixture.Handler = request =>
+        {
+            if (request._flags == 1)
+            {
+                NativeBackgroundWorkerDefinition definition = *(NativeBackgroundWorkerDefinition*)request._pointer;
+                Assert.AreEqual(string.Empty, Marshal.PtrToStringUTF8(definition._extra));
+                Assert.AreEqual((nuint)data.Length, definition._extraLength);
+                Assert.AreSequenceEqual(data, new ReadOnlySpan<byte>((void*)definition._extraData, data.Length).ToArray());
+                return new() { _value = 1, _context = 71 };
+            }
+
+            if (request._flags == 17)
+            {
+                Assert.AreEqual((nuint)128, request._length);
+                field.CopyTo(new Span<byte>((void*)request._data, 128));
+                return new() { _length = 128 };
+            }
+
+            return default;
+        };
+        Assert.IsTrue(PgBackgroundWorker.TryStart(new("worker", "library", "Run") { ExtraData = data }, out PgBackgroundWorkerHandle? handle));
+        handle.Dispose();
+        Assert.AreSequenceEqual(field, PgBackgroundWorker.ExtraData.ToArray());
+        Assert.AreSequenceEqual([1, 6, 17], fixture.Requests.Select(static request => request._flags));
+        fixture.Handler = static _ => new() { _length = 127 };
+        Assert.ThrowsExactly<InvalidOperationException>(() => PgBackgroundWorker.ExtraData);
+        nuint registered = 0;
+        fixture.Handler = request =>
+        {
+            registered = ((NativeBackgroundWorkerDefinition*)request._pointer)->_extraLength;
+            return default;
+        };
+        PgBackgroundWorker.Register(new("worker", "library", "Run") { ExtraData = new byte[128] });
+        Assert.AreEqual((nuint)128, registered);
+    }
+
+    /// <summary>
+    /// Extra data longer than PostgreSQL's field, or set together with extra text, fails before registration.
+    /// </summary>
+    /// <param name="length">The extra-data length.</param>
+    /// <param name="text">The extra text.</param>
+    [TestMethod]
+    [DataRow(129, "")]
+    [DataRow(1, "text")]
+    public void WorkerExtraDataRejectsOverflowAndText(int length, string text)
+    {
+        using var fixture = new MemoryContextTestFixture();
+        using MemoryContextTestFixture.Scope scope = MemoryContextTestFixture.Enter();
+        var options = new PgBackgroundWorkerOptions("worker", "library", "Run") { ExtraData = new byte[length], Extra = text };
+        ArgumentException failure = Assert.ThrowsExactly<ArgumentException>(() => PgBackgroundWorker.TryStart(options, out _));
+        Assert.AreEqual("options", failure.ParamName);
+        Assert.IsEmpty(fixture.Requests);
+        Assert.ThrowsExactly<ArgumentException>(() => PgBackgroundWorker.Register(options));
+        Assert.IsEmpty(fixture.Requests);
+    }
+
+    /// <summary>
     /// Selects the public observation API without inspecting the lease implementation.
     /// </summary>
     private static PgBackgroundWorkerState Observe(PgBackgroundWorkerHandle handle, int operation) => operation switch

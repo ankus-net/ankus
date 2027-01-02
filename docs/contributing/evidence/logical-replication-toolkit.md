@@ -89,7 +89,7 @@ than the replica identity.
 
 | Capability | Built on | Covers |
 | --- | --- | --- |
-| Replication connection | `walrcv_*`, `WaitLatchOrSocket` | Connecting, SQL with rows, slot and streaming commands, COPY out, feedback |
+| Replication connection | The libpq `libpqwalreceiver` loads, `WaitLatchOrSocket` | Connecting with a timeout for each address, SQL with rows and bind parameters, binary values, slot and streaming commands, COPY in and out, feedback |
 | Relation writes and lookups | `execReplication.c`, executor state, `BeginCopyFrom` | Insert, update and delete with indexes, constraints and triggers; locked lookup by index or scan; bulk load from a COPY stream |
 | Replication origins | `replorigin_*` | Session origin, progress, advance |
 | Long-lived worker transactions | `StartTransactionCommand` and Ankus recovery | A transaction held across waits and messages |

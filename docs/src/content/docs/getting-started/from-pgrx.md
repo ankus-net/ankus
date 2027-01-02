@@ -224,6 +224,10 @@ replication extensions, can be written in ordinary C#:
 - [Running programs](/background-workers/#running-programs) starts a program
   such as `pg_dump` and waits for it with cancellation, where a pgrx extension
   forks or spawns it through `libc` itself.
+- [Disk space](/background-workers/#watching-disk-space) reads the free space
+  of the disk that holds a path such as `pg_wal`, following links, junctions and
+  mount points, where a pgrx extension calls `statvfs` or the Windows volume
+  functions itself.
 - [Output plugin aliases](/logical-decoding/#load-the-plugin-under-another-name)
   publish a small library that loads the extension's output plugin under a
   second name, as pglogical's `pglogical_output` does. A pgrx extension builds
@@ -232,6 +236,10 @@ replication extensions, can be written in ordinary C#:
   executor's replication helpers, finds rows with their commit origin and time,
   and tracks progress with replication origins. A pgrx extension builds executor
   state and calls those functions through `pg_sys` for each PostgreSQL version.
+- [Message queues](/message-queues/) pass messages of any size between a backend
+  and its worker through `shm_mq` in a dynamic shared memory segment, and
+  `PgLatch` wakes another process by PID. A pgrx extension calls the `shm_mq`,
+  `dsm` and latch functions through `pg_sys` itself.
 - [Roles and privileges](/roles-and-privileges/) check what any role may do on a
   table or column, and whether row-level security applies to it, where a pgrx
   extension calls `pg_sys::pg_class_aclcheck` and its relatives itself.

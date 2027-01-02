@@ -56,6 +56,15 @@ public static class PgBackgroundWorker
     public static string Extra => NativeBackgroundWorker.ReadText(2);
 
     /// <summary>
+    /// Gets a copy of the current worker's whole 128-byte extra-data field, as
+    /// <see cref="PgBackgroundWorkerOptions.ExtraData"/> filled it.
+    /// </summary>
+    /// <remarks>
+    /// A worker registered with extra text gets that text's UTF-8 bytes and a terminating zero, followed by zero bytes.
+    /// </remarks>
+    public static ReadOnlyMemory<byte> ExtraData => NativeBackgroundWorker.ReadExtraData();
+
+    /// <summary>
     /// Gets whether the postmaster is alive and termination has not been requested.
     /// </summary>
     public static bool CanContinue => NativeBackgroundWorker.Boolean(14);
