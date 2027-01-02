@@ -16,7 +16,8 @@ public sealed partial class ReplicationConnectionTests
     /// <summary>
     /// <c>connect_timeout</c> limits each address a connection tries, so an address that drops connection requests
     /// fails after the timeout with libpq's message, and a later address in the host list still connects. An invalid
-    /// timeout is refused as libpq refuses it.
+    /// timeout is refused as libpq refuses it. The host list allows each address ten seconds, because the later
+    /// address must start a backend, and a busy Windows host has taken over three seconds to start one.
     /// </summary>
     /// <param name="replication">Whether it's a replication connection or an ordinary one.</param>
     [TestMethod]
@@ -43,11 +44,11 @@ public sealed partial class ReplicationConnectionTests
         AssertElapsed(2000, failed[1]);
 
         string list = ConnectionString(connection).Replace($"host={Quote(builder.Host!)} port={builder.Port}",
-            $"host={Quote("127.0.0.1," + builder.Host)} port={listener.Port},{builder.Port} connect_timeout=2", StringComparison.Ordinal);
+            $"host={Quote("127.0.0.1," + builder.Host)} port={listener.Port},{builder.Port} connect_timeout=10", StringComparison.Ordinal);
         string[] connected = (await ScalarAsync<string>(connection, $"SELECT datatype.replication_connect_elapsed(@connection, {flag})", token,
             list)).Split('#');
         Assert.AreEqual("connected|ready", connected[0]);
-        AssertElapsed(2000, connected[1]);
+        AssertElapsed(10_000, connected[1]);
 
         string[] invalid = (await ScalarAsync<string>(connection, $"SELECT datatype.replication_connect_elapsed(@connection, {flag})", token,
             ConnectionString(connection) + " connect_timeout=soon")).Split('#');
